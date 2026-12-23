@@ -51,6 +51,8 @@ namespace AmiriOffroad.Native.Editor {
             PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android,"com.amiri.offroadnative");
             PlayerSettings.defaultInterfaceOrientation=UIOrientation.LandscapeLeft;
             PlayerSettings.Android.minSdkVersion=AndroidSdkVersions.AndroidApiLevel23;
+            // Pin the intended Android target API for compatibility testing; do not auto-select the builder's newest SDK.
+            PlayerSettings.Android.targetSdkVersion=AndroidSdkVersions.AndroidApiLevel35;
             PlayerSettings.Android.targetArchitectures=AndroidArchitecture.ARM64;
             PlayerSettings.SetScriptingBackend(NamedBuildTarget.Android,ScriptingImplementation.IL2CPP);
             var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
