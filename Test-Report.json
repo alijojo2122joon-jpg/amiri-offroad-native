@@ -27,15 +27,17 @@
   },
   "csharp_syntax": {
     "Assets/Editor/NativeSetup.cs": "syntax parse PASS; Unity compiler not run",
-    "Assets/Scripts/VehicleMotor.cs": "syntax parse PASS; Unity compiler not run for this candidate",
+    "Assets/Scripts/VehicleMotor.cs": "syntax parse PASS; Unity compiler not run for Stage 3",
     "Assets/Scripts/TerrainStream.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/MapData.cs": "syntax parse PASS; Unity compiler not run",
-    "Assets/Scripts/IslandGame.cs": "syntax parse PASS; Unity compiler not run for this candidate",
+    "Assets/Scripts/IslandGame.cs": "syntax parse PASS; Unity compiler not run for Stage 3",
     "Assets/Scripts/IslandTerrainPhysics.cs": "syntax parse PASS; Unity compiler not run for this candidate",
-    "Assets/Scripts/IslandLandmarks.cs": "syntax parse PASS; Unity compiler not run for this candidate"
+    "Assets/Scripts/IslandLandmarks.cs": "syntax parse PASS; Unity compiler not run for this candidate",
+    "Assets/Scripts/IslandNavigation.cs": "syntax parse PASS; Unity compiler not run for Stage 3"
   },
   "unity_compile": "Build #4 succeeded; Stage 2 not yet compiled",
   "android_runtime": "Build #4 opened on physical phone; Stage 2 not yet tested",
   "baseline_device": "Build #4 successfully launched on owner Realme GT3, screenshot 60 FPS while stopped; driving performance not yet verified.",
-  "stage2": "Candidate: Unity Rigidbody four terrain probes, surface grip, original landmarks and discovery rewards; pending cloud compile and mobile drive test."
+  "stage2": "Candidate: Unity Rigidbody four terrain probes, surface grip, original landmarks and discovery rewards; pending cloud compile and mobile drive test.",
+  "stage3": "Offline graph QA PASS: 3953 nodes reachable, 4144 edges; 512x512 minimap readable. Unity compile/device test not run."
 }

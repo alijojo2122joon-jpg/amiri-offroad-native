@@ -8,6 +8,7 @@
     "com.unity.modules.unitywebrequest": "1.0.0",
     "com.unity.modules.ui": "1.0.0",
     "com.unity.modules.video": "1.0.0",
-    "com.unity.modules.androidjni": "1.0.0"
+    "com.unity.modules.androidjni": "1.0.0",
+    "com.unity.modules.imageconversion": "1.0.0"
   }
 }

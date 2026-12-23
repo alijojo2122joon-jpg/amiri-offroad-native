@@ -1,4 +1,4 @@
-# Amiri Offroad – Native Unity: Island (Milestone 2 test candidate)
+# Amiri Offroad – Native Unity: Island (Milestone 3 development candidate)
 
 **Status: native source prototype. Cloud Build #4 succeeded and the owner confirmed the app opens on a Realme GT3; Stage 2 changes below still require compilation and device testing.** The original HTML game remains unchanged. This is a separate offline, native C# Unity 6 project. No WebView or browser is used at runtime. The Unity Editor, Android toolchain, and device execution are not available on the machine that prepared this package. C# syntax and data integrity were checked; actual Unity compilation, material rendering, touch behavior, physics feel and FPS must still be verified.
 
@@ -39,3 +39,6 @@ This milestone adapts the original Cruiser's acceleration, material grip and fou
 ### Asset credits
 Original game / terrain data: Amiri Offroad, https://github.com/alijojo2122joon-jpg/amiri-offroad.
 The original Cruiser model is credited in the game's source to **DR1KING100K**, “Land Cruiser 2006” on Sketchfab, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Modified by the original game (badges removed), then converted from GLB to FBX and used with adapted scale, wheel pivots, materials and LODs here.
+
+## Stage 3 — navigation and progress (development candidate)
+Adds a locally baked minimap, tap-to-select trail navigation for all 15 existing landmarks, route distance, odometer, saved location and heading, and safe checkpoint restore. Offline graph data includes 3,953 nodes and 4,144 edges. The updater, SDK 35, prior discovery saves and Android package ID are preserved. Source candidate only; do not promote to android-test-release until Stage 2 has passed its cloud compile and phone driving/update tests.
