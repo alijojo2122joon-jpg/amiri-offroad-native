@@ -55,5 +55,6 @@
     "video": "Original MP4 confirmed stereo AAC 44.1kHz; VideoPlayer direct audio enabled."
   },
   "stage3original": "Original-style map: zoom/pan, discovery gating, local Persian place-name atlas, fast travel only to discovered points, road rescue and autosave. Route graph offline 3,953 nodes all connected; Unity/runtime not tested.",
-  "garage": "Original test-free 3-level engine/suspension/tyres/brake upgrades, original max speed/grip/brake/pressure formulas and original paint/rim palette; material name filters verified against Blender-imported original CruiserMid FBX. C# syntax pass only; Unity and interactive tests pending."
+  "garage": "Original test-free 3-level engine/suspension/tyres/brake upgrades, original max speed/grip/brake/pressure formulas and original paint/rim palette; material name filters verified against Blender-imported original CruiserMid FBX. C# syntax pass only; Unity and interactive tests pending.",
+  "visualOriginal": "Terrain shader detail, seamless road miter endpoints, height sampling, pine geometry improvement. Original controls and tuning preserved rather than replaced by generic HUD. Offline road miter QA and syntax/shader structure pass; actual Unity and mobile FPS remain untested."
 }

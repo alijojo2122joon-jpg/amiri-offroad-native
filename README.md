@@ -48,3 +48,6 @@ Supports tap-to-select discovery markers, touch pan/pinch and zoom/center/all co
 
 ## Original garage and tuning — development candidate
 Three levels of engine, suspension, tire and brake upgrades, original test-free convention and handling formulas. Paint and rim colors use the original palette and matched Cruiser material names (source model inspected), tire pressure 55–100%, persistent PlayerPrefs, stationary garage with vehicle preview. Persian static labels are shaped and rasterized for the native GUI. The old game remains untouched. Pending Unity compilation and mobile testing; do not promote before physics and map candidates pass.
+
+## Terrain visual refinement candidate
+Restores original driving interface and settings from the preceding milestones while improving the weak visuals: gravel texture, terrain shading detail, seamless miter-joined trails and varied pine geometry. Same map and positions, no new draw calls for individual trees. Source/mesh QA only; mobile performance validation required.
