@@ -45,3 +45,6 @@ Uses the original car's mass-scaled rotational inertia (rather than the defaults
 
 ## Original-style map and progress candidate
 Supports tap-to-select discovery markers, touch pan/pinch and zoom/center/all controls, original Dari POI labels (pre-rendered with Noto Sans Arabic), fast travel only to discovered locations, trail rescue rather than always resetting to camp, saved position and odometer. The physical steering/pedal hotfix and audio updater are retained. Driving input is suspended while map is open to prevent automatic reverse. This development candidate is not released until the physics hotfix is tested on the phone.
+
+## Original garage and tuning — development candidate
+Three levels of engine, suspension, tire and brake upgrades, original test-free convention and handling formulas. Paint and rim colors use the original palette and matched Cruiser material names (source model inspected), tire pressure 55–100%, persistent PlayerPrefs, stationary garage with vehicle preview. Persian static labels are shaped and rasterized for the native GUI. The old game remains untouched. Pending Unity compilation and mobile testing; do not promote before physics and map candidates pass.

@@ -34,7 +34,10 @@
     "Assets/Scripts/IslandTerrainPhysics.cs": "syntax parse PASS; Unity compiler not run for this candidate",
     "Assets/Scripts/IslandLandmarks.cs": "syntax parse PASS; Unity compiler not run for this candidate",
     "Assets/Scripts/NativeUpdateGate.cs": "syntax parse PASS; new Unity compile and physical phone validation pending",
-    "Assets/Scripts/IslandNavigation.cs": "syntax parse PASS; Unity compiler not run"
+    "Assets/Scripts/IslandNavigation.cs": "syntax parse PASS; Unity compiler not run",
+    "Assets/Scripts/CarTuning.cs": "syntax parse PASS; Unity compiler not run",
+    "Assets/Scripts/GaragePanel.cs": "syntax parse PASS; Unity compiler not run",
+    "Assets/Scripts/OriginalLabels.cs": "syntax parse PASS; Unity compiler not run"
   },
   "unity_compile": "Build #5 succeeded, hotfix pending",
   "android_runtime": "Build #5 user reports bounce, steering and pedals issues; hotfix pending",
@@ -51,5 +54,6 @@
     "controls": "Exact original wheel image; original 390-degree steering lock, return while rolling, analog pedals, P/R/N/D and automatic reverse.",
     "video": "Original MP4 confirmed stereo AAC 44.1kHz; VideoPlayer direct audio enabled."
   },
-  "stage3original": "Original-style map: zoom/pan, discovery gating, local Persian place-name atlas, fast travel only to discovered points, road rescue and autosave. Route graph offline 3,953 nodes all connected; Unity/runtime not tested."
+  "stage3original": "Original-style map: zoom/pan, discovery gating, local Persian place-name atlas, fast travel only to discovered points, road rescue and autosave. Route graph offline 3,953 nodes all connected; Unity/runtime not tested.",
+  "garage": "Original test-free 3-level engine/suspension/tyres/brake upgrades, original max speed/grip/brake/pressure formulas and original paint/rim palette; material name filters verified against Blender-imported original CruiserMid FBX. C# syntax pass only; Unity and interactive tests pending."
 }

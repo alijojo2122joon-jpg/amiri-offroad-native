@@ -9,8 +9,8 @@ namespace AmiriOffroad.Native {
         [Serializable] public class Lake {public float x,z,a,b,angle,level;}
         [Serializable] public class Places {public Place[] places;public Lake[] lakes;}
         MapData map; Places data; TerrainStream stream; VehicleMotor motor; Camera cam; Material water;
-        Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; IslandNavigation navigation; float saveAt,odometer;Vector3 lastSavePoint; float fps,frameAverage; bool[] discovered;
-        Rect wheelRect,gas,brake,gear,view,reset,quality;Texture2D wheelImage;float wheelAngle,lastAngle,pedalGas,pedalBrake;int wheelFinger=-1,gasFinger=-1,brakeFinger=-1;const float WheelLock=390f; int qualityLevel=1; bool autoQuality=true; float autoAt=15;
+        Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; IslandNavigation navigation;GaragePanel garage; float saveAt,odometer;Vector3 lastSavePoint; float fps,frameAverage; bool[] discovered;
+        Rect wheelRect,gas,brake,gear,view,reset,quality,garageButton;Texture2D wheelImage;float wheelAngle,lastAngle,pedalGas,pedalBrake;int wheelFinger=-1,gasFinger=-1,brakeFinger=-1;const float WheelLock=390f; int qualityLevel=1; bool autoQuality=true; float autoAt=15;
         string status=""; float statusUntil; GUIStyle button, label;
         Material terrainMat,roadMat;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -36,7 +36,7 @@ namespace AmiriOffroad.Native {
             MakeWater(0,0,5600,5600,0,0,"Sea");
             foreach(var l in data.lakes)MakeWater(l.x,l.z,l.a*1.06f,l.b*1.06f,l.angle,l.level,"Lake");
             ApplyQuality(1);
-            landmarks=new GameObject("Island landmarks").AddComponent<IslandLandmarks>();landmarks.Init(data.places,map,motor.transform,discovered,roadMat);navigation=new GameObject("Island navigation").AddComponent<IslandNavigation>();navigation.Init(data.places,motor.transform,discovered,FastTravel);lastSavePoint=motor.transform.position;
+            landmarks=new GameObject("Island landmarks").AddComponent<IslandLandmarks>();landmarks.Init(data.places,map,motor.transform,discovered,roadMat);navigation=new GameObject("Island navigation").AddComponent<IslandNavigation>();navigation.Init(data.places,motor.transform,discovered,FastTravel);lastSavePoint=motor.transform.position;garage=new GameObject("Island garage").AddComponent<GaragePanel>();garage.Init(motor);
         }
         float GetWaterLevel(float x,float z){
             foreach(var l in data.lakes){float dx=x-l.x,dz=z-l.z,c=Mathf.Cos(l.angle),s=Mathf.Sin(l.angle);float u=(dx*c-dz*s)/l.a,v=(dx*s+dz*c)/l.b;if(u*u+v*v<1.05f*1.05f)return l.level;}
@@ -56,7 +56,7 @@ namespace AmiriOffroad.Native {
             brake=new Rect(w-2.18f*pedalW-m,h-pedalH*.82f-m,pedalW,pedalH*.82f);
             gas=new Rect(w-pedalW-m,h-pedalH-m,pedalW,pedalH);
             gear=new Rect(w-2.45f*pedalW-m,h-pedalH-m-h*.095f,2.45f*pedalW,h*.075f);view=new Rect(w-s-m,m,s,s*.6f);
-            reset=new Rect(w-2.1f*s-m,m,s,s*.6f);quality=new Rect(w-3.2f*s-m,m,s,s*.6f);
+            reset=new Rect(w-2.1f*s-m,m,s,s*.6f);quality=new Rect(w-3.2f*s-m,m,s,s*.6f);garageButton=new Rect(w-3.2f*s-m,m+s*.72f,s*1.8f,s*.52f);
         }
         void RestoreProgress(){
             odometer=Mathf.Max(0,PlayerPrefs.GetFloat("amiri.native.island.odo",0));
@@ -89,7 +89,7 @@ namespace AmiriOffroad.Native {
         }
         void Update(){
             if(!motor)return;if(NativeUpdateGate.IsBlocked){motor.Throttle=0;motor.Steering=0;motor.Brake=1;ClearPointers();return;}Layout();Vector3 current=motor.transform.position;float distance=Vector3.Distance(lastSavePoint,current);if(motor.Ready&&distance<5)odometer+=distance;lastSavePoint=current;if(Time.unscaledTime>=saveAt){saveAt=Time.unscaledTime+10;SaveProgress();}
-            if(navigation&&navigation.IsOpen){motor.InputSuspended=true;motor.Throttle=0;motor.Steering=0;motor.Brake=1;ClearPointers();return;}motor.InputSuspended=false;
+            if((navigation&&navigation.IsOpen)||(garage&&garage.IsOpen)){motor.InputSuspended=true;motor.Throttle=0;motor.Steering=0;motor.Brake=1;ClearPointers();return;}motor.InputSuspended=false;
             float throttle=0,steer=0,stop=0;
             #if ENABLE_LEGACY_INPUT_MANAGER
             if(Input.GetKey(KeyCode.W)||Input.GetKey(KeyCode.UpArrow))throttle=1;
@@ -126,7 +126,7 @@ namespace AmiriOffroad.Native {
         void Pedal(Rect rect,string title,float value,Color color){
             GUI.Box(rect,"",button);var prev=GUI.color;GUI.color=color;
             if(value>0)GUI.DrawTexture(new Rect(rect.x+5,rect.yMax-5-(rect.height-10)*value,rect.width-10,(rect.height-10)*value),Texture2D.whiteTexture);GUI.color=prev;
-            GUI.Label(new Rect(rect.x+6,rect.y+8,rect.width-12,rect.height-10),title,label);
+            OriginalLabels.Draw(new Rect(rect.x+6,rect.y+8,rect.width-12,Mathf.Min(rect.height*.35f,Screen.height*.065f)),title=="GAS"?22:7,title);
         }
         void GearSelector(){
             int[] values={2,-1,0,1};string[] names={"P","R","N","D"};float w=gear.width/4;var old=GUI.color;
@@ -138,6 +138,7 @@ namespace AmiriOffroad.Native {
         void LateUpdate(){
             if(!motor||!cam)return;
             var t=motor.transform;var p=t.position;
+            if(garage&&garage.IsOpen){float angle=Time.unscaledTime*.12f;Vector3 at=p+new Vector3(Mathf.Sin(angle)*7,3,Mathf.Cos(angle)*7);at.y=Mathf.Max(at.y,map.Ground(at.x,at.z)+.7f);cam.transform.position=Vector3.Lerp(cam.transform.position,at,1-Mathf.Exp(-Time.unscaledDeltaTime*5));cam.transform.LookAt(p+Vector3.up);return;}
             Vector3 levelForward=Vector3.ProjectOnPlane(t.forward,Vector3.up).normalized;if(levelForward.sqrMagnitude<.01f)levelForward=Vector3.forward;Vector3 target=camMode==0?p-levelForward*8+Vector3.up*3.8f:p+t.forward*.9f+Vector3.up*1.8f;
             target.y=Mathf.Max(target.y,map.Ground(target.x,target.z)+.65f);
             float f=1-Mathf.Exp(-Time.unscaledDeltaTime*6);cam.transform.position=Vector3.Lerp(cam.transform.position,target,f);
@@ -145,7 +146,7 @@ namespace AmiriOffroad.Native {
             if((focus-cam.transform.position).sqrMagnitude>1)cam.transform.rotation=Quaternion.Slerp(cam.transform.rotation,Quaternion.LookRotation(focus-cam.transform.position),f);
         }
         void OnGUI(){
-            if(!motor||NativeUpdateGate.IsBlocked)return;Layout();if(navigation&&navigation.IsOpen){navigation.GUIOverlay();return;}if(button==null){button=new GUIStyle(GUI.skin.button);label=new GUIStyle(GUI.skin.label){normal={textColor=Color.white}};}
+            if(!motor||NativeUpdateGate.IsBlocked)return;Layout();if(garage&&garage.IsOpen){garage.Draw(coins);return;}if(navigation&&navigation.IsOpen){navigation.GUIOverlay();return;}if(button==null){button=new GUIStyle(GUI.skin.button);label=new GUIStyle(GUI.skin.label){normal={textColor=Color.white}};}
             button.fontSize=Mathf.RoundToInt(Mathf.Min(Screen.width,Screen.height)*.039f);label.fontSize=Mathf.RoundToInt(button.fontSize*.9f);
             GUI.Box(new Rect(10,10,Screen.width*.38f,button.fontSize*4.3f),"");
             GUI.Label(new Rect(18,15,Screen.width*.38f,button.fontSize*1.2f),$"ISLAND  •  {Mathf.RoundToInt(Mathf.Abs(motor.Speed)*3.6f)} km/h",label);
@@ -154,7 +155,7 @@ namespace AmiriOffroad.Native {
             if(wheelImage){var oldMatrix=GUI.matrix;var oldColor=GUI.color;GUI.color=new Color(1,1,1,wheelFinger==-1?.72f:.98f);GUIUtility.RotateAroundPivot(wheelAngle,wheelRect.center);GUI.DrawTexture(wheelRect,wheelImage,ScaleMode.ScaleToFit,true);GUI.matrix=oldMatrix;GUI.color=oldColor;}else GUI.Box(wheelRect,"STEER",button);
             Pedal(gas,"GAS",pedalGas,new Color(.2f,.7f,.4f,.75f));Pedal(brake,"BRAKE",pedalBrake,new Color(.8f,.25f,.2f,.75f));GearSelector();
             if(GUI.Button(view,"CAM",button))camMode=1-camMode;
-            if(GUI.Button(reset,"RESCUE",button))Rescue();
+            if(GUI.Button(reset,"RESCUE",button))Rescue();if(OriginalLabels.Button(garageButton,0,"GARAGE",button)&&Mathf.Abs(motor.Speed)<1){garage.Open();ClearPointers();}
             if(GUI.Button(quality,autoQuality?"AUTO":qualityLevel==0?"LOW":qualityLevel==1?"MED":"HIGH",button)){
                 if(autoQuality){autoQuality=false;ApplyQuality(0);}
                 else if(qualityLevel==2){autoQuality=true;ApplyQuality(1);}
