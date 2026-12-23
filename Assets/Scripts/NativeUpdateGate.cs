@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Networking;
+using UnityEngine.Video;
 
 namespace AmiriOffroad.Native {
     // Pre-release distribution only. The store edition must use its store update flow.
@@ -24,6 +25,8 @@ namespace AmiriOffroad.Native {
         public static bool IsBlocked { get; private set; }
         Action launch;
         Camera gateCamera;
+        VideoPlayer backgroundVideo;
+        VideoClip backgroundClip;
         Release required;
         int installed;
         bool started, checking, downloading, verifying, launched;
@@ -85,8 +88,28 @@ namespace AmiriOffroad.Native {
                 gateCamera.backgroundColor = new Color(.035f,.055f,.085f);
                 gateCamera.cullingMask = 0;
             }
+            if (required != null) StartBackground();
+        }
+        void StartBackground() {
+            if (backgroundVideo) return;
+            backgroundClip = Resources.Load<VideoClip>("Update/update-background");
+            if (!backgroundClip) return;
+            backgroundVideo = gameObject.AddComponent<VideoPlayer>();
+            backgroundVideo.playOnAwake = false; backgroundVideo.source = VideoSource.VideoClip;
+            backgroundVideo.clip = backgroundClip; backgroundVideo.isLooping = true;
+            backgroundVideo.renderMode = VideoRenderMode.APIOnly;
+            backgroundVideo.audioOutputMode = VideoAudioOutputMode.None;
+            backgroundVideo.timeUpdateMode = VideoTimeUpdateMode.UnscaledGameTime;
+            backgroundVideo.skipOnDrop = true;
+            backgroundVideo.errorReceived += (vp, error) => Debug.LogWarning("Update background: " + error);
+            backgroundVideo.Play();
+        }
+        void StopBackground() {
+            if (backgroundVideo) { backgroundVideo.Stop(); backgroundVideo.clip = null; Destroy(backgroundVideo); backgroundVideo = null; }
+            if (backgroundClip) { Resources.UnloadAsset(backgroundClip); backgroundClip = null; }
         }
         void ContinueGame() {
+            StopBackground();
             if (IsBlocked) { IsBlocked = false; Time.timeScale = previousTimeScale; }
             if (gateCamera) { gateCamera.enabled = false; Destroy(gateCamera.gameObject); }
             if (!launched) { launched = true; launch?.Invoke(); }
@@ -201,7 +224,14 @@ namespace AmiriOffroad.Native {
             if (!IsBlocked) return;
             float w = Screen.width, h = Screen.height; float s = Mathf.Min(w,h);
             var prior = GUI.color; GUI.depth = -1000;
-            GUI.color = new Color(.035f,.055f,.085f,1); GUI.DrawTexture(new Rect(0,0,w,h),Texture2D.whiteTexture); GUI.color = prior;
+            GUI.color = new Color(.035f,.055f,.085f,1); GUI.DrawTexture(new Rect(0,0,w,h),Texture2D.whiteTexture);
+            if (backgroundVideo && backgroundVideo.isPrepared && backgroundVideo.texture) {
+                GUI.color = Color.white;
+                GUI.DrawTexture(new Rect(0,0,w,h), backgroundVideo.texture, ScaleMode.ScaleAndCrop, false);
+                GUI.color = new Color(.015f,.025f,.045f,.62f);
+                GUI.DrawTexture(new Rect(0,0,w,h),Texture2D.whiteTexture);
+            }
+            GUI.color = prior;
             if (headline == null) {
                 headline = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, wordWrap = true };
                 body = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, wordWrap = true };
