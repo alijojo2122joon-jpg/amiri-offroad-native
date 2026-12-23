@@ -1,6 +1,6 @@
-# Amiri Offroad – Native Unity: Island (Milestone 1)
+# Amiri Offroad – Native Unity: Island (Milestone 2 test candidate)
 
-**Status: native source prototype. Cloud Build #2 succeeded; Android installation and runtime still require verification.** The original HTML game remains unchanged. This is a separate offline, native C# Unity 6 project. No WebView or browser is used at runtime. The Unity Editor, Android toolchain, and device execution are not available on the machine that prepared this package. C# syntax and data integrity were checked; actual Unity compilation, material rendering, touch behavior, physics feel and FPS must still be verified.
+**Status: native source prototype. Cloud Build #4 succeeded and the owner confirmed the app opens on a Realme GT3; Stage 2 changes below still require compilation and device testing.** The original HTML game remains unchanged. This is a separate offline, native C# Unity 6 project. No WebView or browser is used at runtime. The Unity Editor, Android toolchain, and device execution are not available on the machine that prepared this package. C# syntax and data integrity were checked; actual Unity compilation, material rendering, touch behavior, physics feel and FPS must still be verified.
 
 ## Run it
 1. Install **Unity 6 (6000.0.87f1 or a compatible patched 6000.0 LTS version)** in Unity Hub. Add **Android Build Support**, including Android SDK & NDK Tools and OpenJDK, if APK testing is desired.
@@ -28,7 +28,14 @@ Unity Android prerequisites: https://docs.unity3d.com/6000.0/Documentation/Manua
 این فایل کدِ نسخهٔ آزمایشی یونیتی است، نه APK آماده. نقشهٔ جزیرهٔ اصلی از کد قبلی استخراج شده، مدل ماشین همان Cruiser قبلی است؛ کنترل پایهٔ رانندگی و لود مرحله‌ای محیط در کد جدید نوشته شده. در Unity Hub پوشهٔ پروژه را باز کنید، بعد از import از منوی Amiri Offroad گزینهٔ Prepare test project را بزنید؛ سپس Play. برای فایل نصب اندروید Build Android test APK را بزنید. نصب Android Build Support ضروری است. اول روی گوشی‌های مختلف تست می‌کنیم، بعد کاملش می‌کنیم.
 
 ## Unity Cloud Build (Android)
-Connect this repository, branch main, project subdirectory blank (root). Choose Android APK, a compatible available Unity 6000.0 LTS version, free tier builder, auto-build OFF, auto-generated debug keystore. In Build target > Advanced settings > Script hooks > Pre-export method, enter `AmiriOffroad.Native.Editor.NativeSetup.Prepare`. It generates and configures the runtime scene, URP materials, renderer and player settings before the first cloud build. Do not run a build until the pre-export hook is configured. Build #2 compiled; the install error is under investigation. Build #3 targets SDK 35 and adds the test-only mandatory updater.
+Connect this repository, branch android-test-release for controlled automatic builds, project subdirectory blank (root). Choose Android APK, a compatible available Unity 6000.0 LTS version, free tier builder, auto-build ON for android-test-release only, auto-generated debug keystore. In Build target > Advanced settings > Script hooks > Pre-export method, enter `AmiriOffroad.Native.Editor.NativeSetup.Prepare`. It generates and configures the runtime scene, URP materials, renderer and player settings before the first cloud build. Do not run a build until the pre-export hook is configured. Build #4 includes SDK 35 and the test-only mandatory updater, and opens on the owner's phone. Keep the feed disabled until the next APK and signer are verified; production release is separate.
 
 ## Test-only in-app updater
 See [updates/README.md](updates/README.md). The original update background clip is bundled locally and plays only on the update gate. Do not publish a mandatory update before verifying the APK and signing continuity.
+
+## Stage 2 experimental changes
+This milestone adapts the original Cruiser's acceleration, material grip and four independent spring/tyre probes to a native Unity Rigidbody, including per-wheel compression, tyre friction circle, approximate hull terrain contact, reverse, brake, and surface feedback. The landmark scene includes native geometry for the original lighthouse and cabins, flags and discovery marker; the original 26 m discovery threshold and 1,500 coin reward are preserved. These changes still require a new Unity compile and physical device drive test. They do not contain the final collision system, traffic, multiplayer or tuning. This is a checkpoint for next iteration, not a release.
+
+### Asset credits
+Original game / terrain data: Amiri Offroad, https://github.com/alijojo2122joon-jpg/amiri-offroad.
+The original Cruiser model is credited in the game's source to **DR1KING100K**, “Land Cruiser 2006” on Sketchfab, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Modified by the original game (badges removed), then converted from GLB to FBX and used with adapted scale, wheel pivots, materials and LODs here.

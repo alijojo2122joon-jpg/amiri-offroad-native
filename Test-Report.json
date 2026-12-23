@@ -4,12 +4,12 @@
     561,
     561
   ],
-  "sample_spacing_m": 10.0,
+  "sample_spacing_m": 10,
   "world_extent_m": [
-    5600.0,
-    5600.0
+    5600,
+    5600
   ],
-  "min_height_m": -26.0,
+  "min_height_m": -26,
   "max_height_m": 667.3689575195312,
   "trail_count": 42,
   "trail_vertices": 15621,
@@ -27,11 +27,15 @@
   },
   "csharp_syntax": {
     "Assets/Editor/NativeSetup.cs": "syntax parse PASS; Unity compiler not run",
-    "Assets/Scripts/VehicleMotor.cs": "syntax parse PASS; Unity compiler not run",
+    "Assets/Scripts/VehicleMotor.cs": "syntax parse PASS; Unity compiler not run for this candidate",
     "Assets/Scripts/TerrainStream.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/MapData.cs": "syntax parse PASS; Unity compiler not run",
-    "Assets/Scripts/IslandGame.cs": "syntax parse PASS; Unity compiler not run"
+    "Assets/Scripts/IslandGame.cs": "syntax parse PASS; Unity compiler not run for this candidate",
+    "Assets/Scripts/IslandTerrainPhysics.cs": "syntax parse PASS; Unity compiler not run for this candidate",
+    "Assets/Scripts/IslandLandmarks.cs": "syntax parse PASS; Unity compiler not run for this candidate"
   },
-  "unity_compile": "NOT RUN: editor missing",
-  "android_runtime": "NOT RUN: Unity Android build and physical phone required"
+  "unity_compile": "Build #4 succeeded; Stage 2 not yet compiled",
+  "android_runtime": "Build #4 opened on physical phone; Stage 2 not yet tested",
+  "baseline_device": "Build #4 successfully launched on owner Realme GT3, screenshot 60 FPS while stopped; driving performance not yet verified.",
+  "stage2": "Candidate: Unity Rigidbody four terrain probes, surface grip, original landmarks and discovery rewards; pending cloud compile and mobile drive test."
 }
