@@ -1,0 +1,34 @@
+name: Publish verified Android test build
+on:
+  push:
+    branches:
+      - android-apk-publication
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/android-apk-publication'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Assemble and verify pre-release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat chunks/part-* > amiri-offroad-v5.apk
+          test "$(stat -c%s amiri-offroad-v5.apk)" = 29994419
+          echo "e0ec109b030cd688d9ec5522951c9c2f430ca8464b17eab4aafc71be54543a0b  amiri-offroad-v5.apk" | sha256sum --check
+      - name: Upload public test asset as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view test-build-5 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Test release already exists; not overwriting it."
+            exit 0
+          fi
+          gh release create test-build-5 amiri-offroad-v5.apk --repo "$GITHUB_REPOSITORY" --target main --prerelease --title "Amiri Offroad Native — Android test 5" --notes "Development test only. Unity Build #5, stage 2 native driving physics and landmarks. Not a Google Play release."
