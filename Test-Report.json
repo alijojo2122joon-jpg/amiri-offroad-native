@@ -32,9 +32,32 @@
     "Assets/Scripts/TerrainStream.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/IslandLandmarks.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/MapData.cs": "syntax parse PASS; Unity compiler not run",
-    "Assets/Scripts/IslandGame.cs": "syntax parse PASS; Unity compiler not run"
+    "Assets/Scripts/IslandGame.cs": "syntax parse PASS; Unity compiler not run",
+    "Assets/Scripts/IslandNavigation.cs": "syntax parse PASS; Unity compiler not run"
   },
   "unity_compile": "NOT RUN: editor missing",
   "android_runtime": "NOT RUN: Unity Android build and physical phone required",
-  "stage2": "Experimental native suspension and landmark source; no Unity compile or device test"
+  "stage2": "Experimental native suspension and landmark source; no Unity compile or device test",
+  "navigation_graph": {
+    "nodes": 3953,
+    "edges": 4144,
+    "reachable_landmarks": 15,
+    "route_from_camp_m": [
+      0,
+      3197,
+      1749,
+      1709,
+      3060,
+      3613,
+      5376,
+      5446,
+      4383,
+      5500,
+      6445,
+      6003,
+      8068,
+      3099,
+      6032
+    ]
+  }
 }

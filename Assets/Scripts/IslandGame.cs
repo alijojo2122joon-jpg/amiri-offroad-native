@@ -9,7 +9,7 @@ namespace AmiriOffroad.Native {
         [Serializable] public class Lake {public float x,z,a,b,angle,level;}
         [Serializable] public class Places {public Place[] places;public Lake[] lakes;}
         MapData map; Places data; TerrainStream stream; VehicleMotor motor; Camera cam; Material water;
-        Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; float fps,frameAverage; bool[] discovered;
+        Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; IslandNavigation navigation; float saveAt; float odometer; Vector3 lastSavePoint; float fps,frameAverage; bool[] discovered;
         Rect left,right,gas,brake,gear,view,reset,quality; int qualityLevel=1; bool autoQuality=true; float autoAt=15;
         string status=""; float statusUntil; GUIStyle button, label;
         Material terrainMat,roadMat;
@@ -31,11 +31,12 @@ namespace AmiriOffroad.Native {
             spawn=data.places[0].Position;spawn.y=map.Ground(spawn.x,spawn.z)+.04f;
             var model=Resources.Load<GameObject>("CarModels/CruiserMid");if(!model){Debug.LogError("Original car model missing");enabled=false;return;}
             motor=new GameObject("Player Cruiser").AddComponent<VehicleMotor>();motor.Init(map,stream,spawn,model,Resources.Load<GameObject>("CarModels/CruiserLow"));stream.Viewer=motor.transform;motor.WaterLevel=GetWaterLevel;
-            cam.transform.position=spawn+new Vector3(0,4,-9);cam.transform.LookAt(spawn+Vector3.up);
+            RestoreProgress();
+            cam.transform.position=motor.transform.position+new Vector3(0,4,-9);cam.transform.LookAt(motor.transform.position+Vector3.up);
             MakeWater(0,0,5600,5600,0,0,"Sea");
             foreach(var l in data.lakes)MakeWater(l.x,l.z,l.a*1.06f,l.b*1.06f,l.angle,l.level,"Lake");
             ApplyQuality(1);
-            landmarks=new GameObject("Island landmarks").AddComponent<IslandLandmarks>();landmarks.Init(data.places,map,motor.transform,discovered,roadMat);
+            landmarks=new GameObject("Island landmarks").AddComponent<IslandLandmarks>();landmarks.Init(data.places,map,motor.transform,discovered,roadMat);navigation=new GameObject("Island navigation").AddComponent<IslandNavigation>();navigation.Init(data.places,motor.transform,discovered);lastSavePoint=motor.transform.position;
         }
         float GetWaterLevel(float x,float z){
             foreach(var l in data.lakes){float dx=x-l.x,dz=z-l.z,c=Mathf.Cos(l.angle),s=Mathf.Sin(l.angle);float u=(dx*c-dz*s)/l.a,v=(dx*s+dz*c)/l.b;if(u*u+v*v<1.05f*1.05f)return l.level;}
@@ -55,8 +56,23 @@ namespace AmiriOffroad.Native {
             gear=new Rect(w-s-m,h-2.1f*s-m,s,s*.8f);view=new Rect(w-s-m,m,s,s*.6f);
             reset=new Rect(w-2.1f*s-m,m,s,s*.6f);quality=new Rect(w-3.2f*s-m,m,s,s*.6f);
         }
+        void RestoreProgress(){
+            odometer=PlayerPrefs.GetFloat("amiri.native.island.odo",0);
+            if(PlayerPrefs.GetInt("amiri.native.island.resume",0)==0)return;
+            float x=PlayerPrefs.GetFloat("amiri.native.island.x",spawn.x),z=PlayerPrefs.GetFloat("amiri.native.island.z",spawn.z),yaw=PlayerPrefs.GetFloat("amiri.native.island.yaw",0);
+            if(float.IsFinite(x)&&float.IsFinite(z)&&float.IsFinite(yaw)&&map.Contains(x,z)&&map.Ground(x,z)>GetWaterLevel(x,z)+.2f&&map.GroundNormal(x,z).y>.6f)motor.ResetAt(new Vector3(x,map.Ground(x,z)+.1f,z),yaw);
+        }
+        void SaveProgress(){
+            if(!motor||!motor.Ready)return;Vector3 p=motor.transform.position;
+            if(!map.Contains(p.x,p.z)||p.y<map.Ground(p.x,p.z)-.2f||map.Ground(p.x,p.z)<GetWaterLevel(p.x,p.z)+.2f||map.GroundNormal(p.x,p.z).y<.6f)return;
+            PlayerPrefs.SetFloat("amiri.native.island.x",p.x);PlayerPrefs.SetFloat("amiri.native.island.z",p.z);PlayerPrefs.SetFloat("amiri.native.island.yaw",motor.transform.eulerAngles.y);PlayerPrefs.SetFloat("amiri.native.island.odo",odometer);PlayerPrefs.SetInt("amiri.native.island.resume",1);PlayerPrefs.Save();
+        }
+        void OnApplicationPause(bool paused){if(paused)SaveProgress();}
+        void OnApplicationQuit(){SaveProgress();}
         void Update(){
-            if(!motor)return;Layout();
+            if(!motor)return;Layout();Vector3 current=motor.transform.position;if(motor.Ready&&Vector3.Distance(lastSavePoint,current)<5)odometer+=Vector3.Distance(lastSavePoint,current);lastSavePoint=current;
+            if(Time.unscaledTime>=saveAt){saveAt=Time.unscaledTime+10;SaveProgress();}
+            if(navigation!=null&&navigation.IsOpen){motor.Throttle=0;motor.Steering=0;motor.Brake=1;return;}
             float throttle=0,steer=0,stop=0;
             #if ENABLE_LEGACY_INPUT_MANAGER
             if(Input.GetKey(KeyCode.W)||Input.GetKey(KeyCode.UpArrow))throttle=1;
@@ -88,7 +104,7 @@ namespace AmiriOffroad.Native {
             if((focus-cam.transform.position).sqrMagnitude>1)cam.transform.rotation=Quaternion.Slerp(cam.transform.rotation,Quaternion.LookRotation(focus-cam.transform.position),f);
         }
         void OnGUI(){
-            if(!motor)return;Layout();if(button==null){button=new GUIStyle(GUI.skin.button);label=new GUIStyle(GUI.skin.label){normal={textColor=Color.white}};}
+            if(!motor)return;Layout();if(navigation!=null&&navigation.IsOpen){navigation.GUIOverlay();return;}if(button==null){button=new GUIStyle(GUI.skin.button);label=new GUIStyle(GUI.skin.label){normal={textColor=Color.white}};}
             button.fontSize=Mathf.RoundToInt(Mathf.Min(Screen.width,Screen.height)*.039f);label.fontSize=Mathf.RoundToInt(button.fontSize*.9f);
             GUI.Box(new Rect(10,10,Screen.width*.38f,button.fontSize*4.3f),"");
             GUI.Label(new Rect(18,15,Screen.width*.38f,button.fontSize*1.2f),$"ISLAND  •  {Mathf.RoundToInt(Mathf.Abs(motor.Speed)*3.6f)} km/h",label);
@@ -97,12 +113,13 @@ namespace AmiriOffroad.Native {
             GUI.Box(left,"LEFT",button);GUI.Box(right,"RIGHT",button);GUI.Box(gas,"GAS",button);GUI.Box(brake,"BRAKE",button);
             if(GUI.Button(gear,motor.Gear==1?"D":"R",button))ToggleGear();
             if(GUI.Button(view,"CAM",button))camMode=1-camMode;
-            if(GUI.Button(reset,"RESET",button)){motor.ResetAt(spawn);stream.ForceRefresh();}
+            if(GUI.Button(reset,"RESET",button)){motor.ResetAt(spawn);stream.ForceRefresh();PlayerPrefs.SetInt("amiri.native.island.resume",0);PlayerPrefs.Save();}
             if(GUI.Button(quality,autoQuality?"AUTO":qualityLevel==0?"LOW":qualityLevel==1?"MED":"HIGH",button)){
                 if(autoQuality){autoQuality=false;ApplyQuality(0);}
                 else if(qualityLevel==2){autoQuality=true;ApplyQuality(1);}
                 else ApplyQuality(qualityLevel+1);
             }
+            if(navigation)navigation.GUIOverlay();
         }
     }
 }

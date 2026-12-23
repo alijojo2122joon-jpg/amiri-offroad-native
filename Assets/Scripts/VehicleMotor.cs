@@ -41,8 +41,8 @@ namespace AmiriOffroad.Native {
         }
         AudioSource Loop(string clip,float volume){var a=gameObject.AddComponent<AudioSource>();a.clip=Resources.Load<AudioClip>("Audio/"+clip);a.loop=true;a.spatialBlend=0;a.volume=volume;if(a.clip)a.Play();return a;}
         public void SetLowDetail(bool low){if(detailGroup)detailGroup.ForceLOD(low?1:-1);}
-        public void ResetAt(Vector3 p){
-            body.isKinematic=true;body.useGravity=false;body.position=p;body.rotation=Quaternion.identity;Speed=0;steer=0;foreach(var w in wheels){w.compression=0;w.spin=0;}
+        public void ResetAt(Vector3 p,float yaw=0){
+            body.isKinematic=true;body.useGravity=false;body.position=p;body.rotation=Quaternion.Euler(0,yaw,0);Speed=0;steer=0;foreach(var w in wheels){w.compression=0;w.spin=0;}
         }
         void FixedUpdate(){
             if(Map==null||body==null)return;float dt=Time.fixedDeltaTime;Vector3 p=body.position;

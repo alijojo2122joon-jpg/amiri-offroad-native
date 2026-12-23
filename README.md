@@ -36,3 +36,6 @@ This separate branch adapts the original Cruiser's acceleration, material grip a
 ### Asset credits
 Original game / terrain data: Amiri Offroad, https://github.com/alijojo2122joon-jpg/amiri-offroad.
 The original Cruiser model is credited in the game's source to **DR1KING100K**, “Land Cruiser 2006” on Sketchfab, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Modified by the original game (badges removed), then converted from GLB to FBX and used with adapted scale, wheel pivots, materials and LODs here.
+
+## Stage 3 experimental branch
+Adds an offline mini-map and full landmark map using actual island elevation and trail data. A compact road graph (3,953 nodes and 4,144 edges) has verified routes from camp to every one of the 15 landmarks; route drawing and A* path selection are implemented in native C#. No network is required, and the graph is computed once offline. Adds local position/yaw/odometer/POI/route persistence, with safe-ground validation before restoration. The map texture is prepared only when the selected trail changes. Source and graph verified offline; neither Unity compile nor phone runtime has been verified. Keep the existing build branch untouched until stage-1 results and secure-version build are known.
