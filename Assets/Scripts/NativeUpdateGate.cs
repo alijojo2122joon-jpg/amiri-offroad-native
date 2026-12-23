@@ -98,7 +98,12 @@ namespace AmiriOffroad.Native {
             backgroundVideo.playOnAwake = false; backgroundVideo.source = VideoSource.VideoClip;
             backgroundVideo.clip = backgroundClip; backgroundVideo.isLooping = true;
             backgroundVideo.renderMode = VideoRenderMode.APIOnly;
-            backgroundVideo.audioOutputMode = VideoAudioOutputMode.None;
+            backgroundVideo.audioOutputMode = VideoAudioOutputMode.Direct;
+            if(backgroundClip.audioTrackCount>0){
+                backgroundVideo.controlledAudioTrackCount=1;
+                backgroundVideo.EnableAudioTrack(0,true);
+                backgroundVideo.prepareCompleted += vp => {if(vp.audioTrackCount>0){vp.SetDirectAudioMute(0,false);if(vp.canSetDirectAudioVolume)vp.SetDirectAudioVolume(0,1f);}};
+            }
             backgroundVideo.timeUpdateMode = VideoTimeUpdateMode.UnscaledGameTime;
             backgroundVideo.skipOnDrop = true;
             backgroundVideo.errorReceived += (vp, error) => Debug.LogWarning("Update background: " + error);
@@ -183,7 +188,7 @@ namespace AmiriOffroad.Native {
             using (var request = UnityWebRequest.Get(expected.downloadUrl)) {
                 request.downloadHandler.Dispose();
                 request.downloadHandler = new DownloadHandlerFile(temp) { removeFileOnAbort = true };
-                request.timeout = 240; request.redirectLimit = 6;
+                request.timeout = 1200; request.redirectLimit = 6;
                 var op = request.SendWebRequest();
                 while (!op.isDone) {
                     if (request.downloadedBytes > (ulong)expected.sizeBytes) { request.Abort(); break; }

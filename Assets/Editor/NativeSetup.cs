@@ -12,6 +12,8 @@ namespace AmiriOffroad.Native.Editor {
         [MenuItem("Amiri Offroad/1. Prepare test project")]
         public static void Prepare(){
             Directory.CreateDirectory("Assets/Scenes");Directory.CreateDirectory("Assets/Resources/Materials");AssetDatabase.Refresh();
+            var videoImporter=AssetImporter.GetAtPath("Assets/Resources/Update/update-background.mp4") as VideoClipImporter;
+            if(videoImporter!=null&&!videoImporter.importAudio){videoImporter.importAudio=true;videoImporter.SaveAndReimport();}
             var rd=AssetDatabase.LoadAssetAtPath<UniversalRendererData>("Assets/Resources/Materials/MobileRenderer.asset");
             if(!rd){rd=ScriptableObject.CreateInstance<UniversalRendererData>();AssetDatabase.CreateAsset(rd,"Assets/Resources/Materials/MobileRenderer.asset");}
             var urp=AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(PipelinePath);

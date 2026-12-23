@@ -10,14 +10,14 @@ namespace AmiriOffroad.Native {
         [Serializable] public class Places {public Place[] places;public Lake[] lakes;}
         MapData map; Places data; TerrainStream stream; VehicleMotor motor; Camera cam; Material water;
         Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; float fps,frameAverage; bool[] discovered;
-        Rect left,right,gas,brake,gear,view,reset,quality; int qualityLevel=1; bool autoQuality=true; float autoAt=15;
+        Rect wheelRect,gas,brake,gear,view,reset,quality;Texture2D wheelImage;float wheelAngle,lastAngle,pedalGas,pedalBrake;int wheelFinger=-1,gasFinger=-1,brakeFinger=-1;const float WheelLock=390f; int qualityLevel=1; bool autoQuality=true; float autoAt=15;
         string status=""; float statusUntil; GUIStyle button, label;
         Material terrainMat,roadMat;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot(){NativeUpdateGate.CheckThenLaunch(Launch);}
         static void Launch(){if(FindAnyObjectByType<IslandGame>()==null)new GameObject("Amiri Offroad | Island prototype").AddComponent<IslandGame>();}
         void Start(){
-            Application.targetFrameRate=60; QualitySettings.vSyncCount=0;Time.fixedDeltaTime=1f/50;
+            wheelImage=Resources.Load<Texture2D>("HUD/SteeringWheel");Application.targetFrameRate=60; QualitySettings.vSyncCount=0;Time.fixedDeltaTime=1f/50;
             Screen.sleepTimeout=SleepTimeout.NeverSleep;
             var source=Resources.Load<TextAsset>("Worlds/island");var places=Resources.Load<TextAsset>("Worlds/island_places");
             if(!source||!places){Debug.LogError("Island resources missing");enabled=false;return;}
@@ -51,13 +51,15 @@ namespace AmiriOffroad.Native {
             RenderSettings.fogStartDistance=q==0?190:260;RenderSettings.fogEndDistance=q==0?430:630;
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp){urp.renderScale=q==0?.75f:q==1?.88f:1f;}}
         void Layout(){float w=Screen.width,h=Screen.height,s=Mathf.Min(w,h)*.21f,m=s*.15f;
-            left=new Rect(m,h-s-m,s,s);right=new Rect(m+s*1.1f,h-s-m,s,s);
-            brake=new Rect(w-2.1f*s-m,h-s-m,s,s);gas=new Rect(w-s-m,h-s-m,s,s);
-            gear=new Rect(w-s-m,h-2.1f*s-m,s,s*.8f);view=new Rect(w-s-m,m,s,s*.6f);
+            float wheelSize=h*.38f,pedalW=h*.12f,pedalH=h*.28f;
+            wheelRect=new Rect(m,h-wheelSize-m,wheelSize,wheelSize);
+            brake=new Rect(w-2.18f*pedalW-m,h-pedalH*.82f-m,pedalW,pedalH*.82f);
+            gas=new Rect(w-pedalW-m,h-pedalH-m,pedalW,pedalH);
+            gear=new Rect(w-2.45f*pedalW-m,h-pedalH-m-h*.095f,2.45f*pedalW,h*.075f);view=new Rect(w-s-m,m,s,s*.6f);
             reset=new Rect(w-2.1f*s-m,m,s,s*.6f);quality=new Rect(w-3.2f*s-m,m,s,s*.6f);
         }
         void Update(){
-            if(!motor)return;if(NativeUpdateGate.IsBlocked){motor.Throttle=0;motor.Steering=0;motor.Brake=1;return;}Layout();
+            if(!motor)return;if(NativeUpdateGate.IsBlocked){motor.Throttle=0;motor.Steering=0;motor.Brake=1;ClearPointers();return;}Layout();
             float throttle=0,steer=0,stop=0;
             #if ENABLE_LEGACY_INPUT_MANAGER
             if(Input.GetKey(KeyCode.W)||Input.GetKey(KeyCode.UpArrow))throttle=1;
@@ -65,10 +67,12 @@ namespace AmiriOffroad.Native {
             if(Input.GetKey(KeyCode.A)||Input.GetKey(KeyCode.LeftArrow))steer=-1;
             if(Input.GetKey(KeyCode.D)||Input.GetKey(KeyCode.RightArrow))steer=1;
             if(Input.GetKeyDown(KeyCode.R))ToggleGear();
-            for(int i=0;i<Input.touchCount;i++){Touch touch=Input.GetTouch(i);if(touch.phase==TouchPhase.Canceled||touch.phase==TouchPhase.Ended)continue;ReadPointer(new Vector2(touch.position.x,Screen.height-touch.position.y),ref throttle,ref steer,ref stop);}
-            if(Input.touchCount==0&&Input.GetMouseButton(0))ReadPointer(new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y),ref throttle,ref steer,ref stop);
+            for(int i=0;i<Input.touchCount;i++){Touch t=Input.GetTouch(i);Pointer(t.fingerId,new Vector2(t.position.x,Screen.height-t.position.y),t.phase==TouchPhase.Began,t.phase==TouchPhase.Canceled||t.phase==TouchPhase.Ended);}
+            if(Input.touchCount==0){if(Input.GetMouseButtonDown(0)||Input.GetMouseButton(0)||Input.GetMouseButtonUp(0))Pointer(-2,new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y),Input.GetMouseButtonDown(0),Input.GetMouseButtonUp(0));}
             #endif
-            motor.Throttle=throttle;motor.Steering=steer;motor.Brake=stop;
+            if(wheelFinger==-1){float ret=Mathf.Min(6,Mathf.Abs(motor.Speed)*.32f);wheelAngle*=Mathf.Exp(-Time.unscaledDeltaTime*ret);if(Mathf.Abs(wheelAngle)<.6f)wheelAngle=0;}
+            motor.WheelInput=Mathf.Abs(steer)<.01f;
+            motor.Throttle=Mathf.Max(throttle,pedalGas);motor.Steering=Mathf.Clamp(steer+wheelAngle/WheelLock,-1,1);motor.Brake=Mathf.Max(stop,pedalBrake);
             frameAverage=Mathf.Lerp(frameAverage,Time.unscaledDeltaTime,.04f);fps=1/Mathf.Max(.001f,frameAverage);
             if(autoQuality&&motor.Ready&&Time.unscaledTime>autoAt){
                 autoAt=Time.unscaledTime+15;
@@ -77,15 +81,37 @@ namespace AmiriOffroad.Native {
             }
             for(int i=0;i<data.places.Length;i++){if(discovered[i])continue;Vector3 delta=motor.transform.position-data.places[i].Position;if(delta.x*delta.x+delta.z*delta.z<26*26){discovered[i]=true;found++;coins+=1500;if(landmarks)landmarks.RefreshVisibility();status="+1500  |  Discovered "+found+" / "+data.places.Length;statusUntil=Time.unscaledTime+4;PlayerPrefs.SetInt("amiri.native.island.poi."+i,1);PlayerPrefs.Save();}}
         }
-        void ReadPointer(Vector2 p,ref float throttle,ref float steer,ref float stop){if(left.Contains(p))steer=-1;if(right.Contains(p))steer=1;if(gas.Contains(p))throttle=1;if(brake.Contains(p))stop=1;}
-        void ToggleGear(){if(Mathf.Abs(motor.Speed)>1)return;motor.Gear=motor.Gear==1?-1:1;}
+        float TouchAngle(Vector2 p)=>Mathf.Atan2(p.y-wheelRect.center.y,p.x-wheelRect.center.x)*Mathf.Rad2Deg;
+        void Pointer(int id,Vector2 p,bool began,bool ended){
+            if(ended){if(id==wheelFinger)wheelFinger=-1;if(id==gasFinger){gasFinger=-1;pedalGas=0;}if(id==brakeFinger){brakeFinger=-1;pedalBrake=0;}return;}
+            if(began){if(wheelFinger==-1&&wheelRect.Contains(p)){wheelFinger=id;lastAngle=TouchAngle(p);}
+                else if(gasFinger==-1&&gas.Contains(p))gasFinger=id;
+                else if(brakeFinger==-1&&brake.Contains(p))brakeFinger=id;}
+            if(id==wheelFinger&&(p-wheelRect.center).sqrMagnitude>wheelRect.width*wheelRect.width*.006f){float a=TouchAngle(p);wheelAngle=Mathf.Clamp(wheelAngle+Mathf.DeltaAngle(lastAngle,a),-WheelLock,WheelLock);lastAngle=a;}
+            if(id==gasFinger)pedalGas=Mathf.Clamp((gas.yMax-p.y)/gas.height,.08f,1);
+            if(id==brakeFinger)pedalBrake=Mathf.Clamp((brake.yMax-p.y)/brake.height,.08f,1);
+        }
+        void ClearPointers(){wheelFinger=gasFinger=brakeFinger=-1;pedalGas=pedalBrake=0;}
+        void OnApplicationFocus(bool focused){if(!focused)ClearPointers();}
+        void Pedal(Rect rect,string title,float value,Color color){
+            GUI.Box(rect,"",button);var prev=GUI.color;GUI.color=color;
+            if(value>0)GUI.DrawTexture(new Rect(rect.x+5,rect.yMax-5-(rect.height-10)*value,rect.width-10,(rect.height-10)*value),Texture2D.whiteTexture);GUI.color=prev;
+            GUI.Label(new Rect(rect.x+6,rect.y+8,rect.width-12,rect.height-10),title,label);
+        }
+        void GearSelector(){
+            int[] values={2,-1,0,1};string[] names={"P","R","N","D"};float w=gear.width/4;var old=GUI.color;
+            for(int i=0;i<4;i++){GUI.color=motor.Gear==values[i]?new Color(1,.74f,.35f):Color.white;
+                if(GUI.Button(new Rect(gear.x+i*w,gear.y,w-2,gear.height),names[i],button))motor.SelectGear(values[i]);}
+            GUI.color=old;
+        }
+        void ToggleGear(){motor.SelectGear(motor.Gear==1?-1:1);}
         void LateUpdate(){
             if(!motor||!cam)return;
             var t=motor.transform;var p=t.position;
-            Vector3 target=camMode==0?p-t.forward*8+Vector3.up*3.8f:p+t.forward*.9f+Vector3.up*1.8f;
+            Vector3 levelForward=Vector3.ProjectOnPlane(t.forward,Vector3.up).normalized;if(levelForward.sqrMagnitude<.01f)levelForward=Vector3.forward;Vector3 target=camMode==0?p-levelForward*8+Vector3.up*3.8f:p+t.forward*.9f+Vector3.up*1.8f;
             target.y=Mathf.Max(target.y,map.Ground(target.x,target.z)+.65f);
             float f=1-Mathf.Exp(-Time.unscaledDeltaTime*6);cam.transform.position=Vector3.Lerp(cam.transform.position,target,f);
-            Vector3 focus=camMode==0?p+t.forward*5+Vector3.up*.9f:p+t.forward*30+Vector3.up*1.4f;
+            Vector3 focus=camMode==0?p+levelForward*5+Vector3.up*.9f:p+t.forward*30+Vector3.up*1.4f;
             if((focus-cam.transform.position).sqrMagnitude>1)cam.transform.rotation=Quaternion.Slerp(cam.transform.rotation,Quaternion.LookRotation(focus-cam.transform.position),f);
         }
         void OnGUI(){
@@ -95,10 +121,10 @@ namespace AmiriOffroad.Native {
             GUI.Label(new Rect(18,15,Screen.width*.38f,button.fontSize*1.2f),$"ISLAND  •  {Mathf.RoundToInt(Mathf.Abs(motor.Speed)*3.6f)} km/h",label);
             GUI.Label(new Rect(18,15+button.fontSize*1.3f,Screen.width*.38f,button.fontSize*1.2f),$"{fps:0} FPS   |   POI {found}/{data.places.Length}   |   $ {coins}",label);
             GUI.Label(new Rect(18,15+button.fontSize*2.6f,Screen.width*.38f,button.fontSize*1.2f),!motor.Ready?"Loading terrain...":Time.unscaledTime<statusUntil?status:motor.SurfaceName+"  |  "+motor.GroundedWheels+"/4 wheels",label);
-            GUI.Box(left,"LEFT",button);GUI.Box(right,"RIGHT",button);GUI.Box(gas,"GAS",button);GUI.Box(brake,"BRAKE",button);
-            if(GUI.Button(gear,motor.Gear==1?"D":"R",button))ToggleGear();
+            if(wheelImage){var oldMatrix=GUI.matrix;var oldColor=GUI.color;GUI.color=new Color(1,1,1,wheelFinger==-1?.72f:.98f);GUIUtility.RotateAroundPivot(wheelAngle,wheelRect.center);GUI.DrawTexture(wheelRect,wheelImage,ScaleMode.ScaleToFit,true);GUI.matrix=oldMatrix;GUI.color=oldColor;}else GUI.Box(wheelRect,"STEER",button);
+            Pedal(gas,"GAS",pedalGas,new Color(.2f,.7f,.4f,.75f));Pedal(brake,"BRAKE",pedalBrake,new Color(.8f,.25f,.2f,.75f));GearSelector();
             if(GUI.Button(view,"CAM",button))camMode=1-camMode;
-            if(GUI.Button(reset,"RESET",button)){motor.ResetAt(spawn);stream.ForceRefresh();}
+            if(GUI.Button(reset,"RESET",button)){motor.ResetAt(spawn);wheelAngle=0;ClearPointers();stream.ForceRefresh();}
             if(GUI.Button(quality,autoQuality?"AUTO":qualityLevel==0?"LOW":qualityLevel==1?"MED":"HIGH",button)){
                 if(autoQuality){autoQuality=false;ApplyQuality(0);}
                 else if(qualityLevel==2){autoQuality=true;ApplyQuality(1);}

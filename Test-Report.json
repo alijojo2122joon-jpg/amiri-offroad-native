@@ -26,16 +26,28 @@
     "sha256": "fdef018cc4174af89eb6aab5c200654186821890d6429e3b7f2f3dd349cf4ea1"
   },
   "csharp_syntax": {
-    "Assets/Editor/NativeSetup.cs": "syntax parse PASS; Unity compiler not run",
-    "Assets/Scripts/VehicleMotor.cs": "syntax parse PASS; Unity compiler not run for this candidate",
+    "Assets/Editor/NativeSetup.cs": "syntax parse PASS; new Unity compile and physical phone validation pending",
+    "Assets/Scripts/VehicleMotor.cs": "syntax parse PASS; new Unity compile and physical phone validation pending",
     "Assets/Scripts/TerrainStream.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/MapData.cs": "syntax parse PASS; Unity compiler not run",
-    "Assets/Scripts/IslandGame.cs": "syntax parse PASS; Unity compiler not run for this candidate",
+    "Assets/Scripts/IslandGame.cs": "syntax parse PASS; new Unity compile and physical phone validation pending",
     "Assets/Scripts/IslandTerrainPhysics.cs": "syntax parse PASS; Unity compiler not run for this candidate",
-    "Assets/Scripts/IslandLandmarks.cs": "syntax parse PASS; Unity compiler not run for this candidate"
+    "Assets/Scripts/IslandLandmarks.cs": "syntax parse PASS; Unity compiler not run for this candidate",
+    "Assets/Scripts/NativeUpdateGate.cs": "syntax parse PASS; new Unity compile and physical phone validation pending"
   },
-  "unity_compile": "Build #4 succeeded; Stage 2 not yet compiled",
-  "android_runtime": "Build #4 opened on physical phone; Stage 2 not yet tested",
+  "unity_compile": "Build #5 succeeded, hotfix pending",
+  "android_runtime": "Build #5 user reports bounce, steering and pedals issues; hotfix pending",
   "baseline_device": "Build #4 successfully launched on owner Realme GT3, screenshot 60 FPS while stopped; driving performance not yet verified.",
-  "stage2": "Candidate: Unity Rigidbody four terrain probes, surface grip, original landmarks and discovery rewards; pending cloud compile and mobile drive test."
+  "stage2": "Candidate: Unity Rigidbody four terrain probes, surface grip, original landmarks and discovery rewards; pending cloud compile and mobile drive test.",
+  "physics_hotfix": {
+    "reason": "Original colliderless Rigidbody default inertia 1 kg m²; real source's normalized mass-scaled values now explicit.",
+    "inertia_kg_m2": [
+      4780,
+      4525,
+      1760
+    ],
+    "offline_stress": "Approximate numerical model (not Unity runtime): flat 57.1 km/h then stops, steering 51 km/h max tilt 4.13 degrees then stops, 15 degree climb 28.1 km/h then stops; four wheel contacts throughout idealized scenarios.",
+    "controls": "Exact original wheel image; original 390-degree steering lock, return while rolling, analog pedals, P/R/N/D and automatic reverse.",
+    "video": "Original MP4 confirmed stereo AAC 44.1kHz; VideoPlayer direct audio enabled."
+  }
 }
