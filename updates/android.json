@@ -1,10 +1,10 @@
 {
-  "enabled": false,
+  "enabled": true,
   "packageId": "com.amiri.offroadnative",
-  "versionCode": 0,
-  "versionName": "",
-  "sizeBytes": 0,
-  "sha256": "",
-  "downloadUrl": "",
-  "notes": "No approved Android test update is currently offered."
+  "versionCode": 5,
+  "versionName": "1.0 · Build 5",
+  "sizeBytes": 29994419,
+  "sha256": "e0ec109b030cd688d9ec5522951c9c2f430ca8464b17eab4aafc71be54543a0b",
+  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-5/amiri-offroad-v5.apk",
+  "notes": "Stage 2 test: independent suspension, tyre grip, engine audio, original island landmarks and discovery rewards."
 }
