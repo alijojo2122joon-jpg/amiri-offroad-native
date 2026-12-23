@@ -5,7 +5,7 @@ namespace AmiriOffroad.Native {
     // Four-wheel native forces using the original Cruiser's normalized spring and inertial constants.
     public sealed class VehicleMotor : MonoBehaviour {
         public MapData Map; public TerrainStream Stream;
-        public float Throttle,Steering,Brake,Speed;public bool WheelInput;
+        public float Throttle,Steering,Brake,Speed;public bool WheelInput,InputSuspended;
         public int Gear=1;public bool Ready;
         bool autoReverse;float reverseHold;
         public string GearLabel=>Gear==1?"D":Gear==-1?"R":Gear==0?"N":"P";
@@ -67,9 +67,9 @@ namespace AmiriOffroad.Native {
             Speed=Vector3.Dot(body.linearVelocity,forward);
             float gas=Mathf.Clamp01(Throttle),brake=Mathf.Clamp01(Brake);
             // Same easy automatic reverse convention as the old game. The gear button still selects explicitly.
-            if(gas>.3f&&(Gear==0||Gear==2)){Gear=1;autoReverse=false;}
-            if(Gear==1&&brake>.3f&&gas<.1f&&Mathf.Abs(Speed)<.35f){reverseHold+=dt;if(reverseHold>.45f){Gear=-1;autoReverse=true;reverseHold=0;}}else reverseHold=0;
-            if(Gear==-1&&autoReverse){if(gas>.3f&&Speed>-.6f){Gear=1;autoReverse=false;}else{float g=gas;gas=brake;brake=g;}}
+            if(!InputSuspended&&gas>.3f&&(Gear==0||Gear==2)){Gear=1;autoReverse=false;}
+            if(!InputSuspended&&Gear==1&&brake>.3f&&gas<.1f&&Mathf.Abs(Speed)<.35f){reverseHold+=dt;if(reverseHold>.45f){Gear=-1;autoReverse=true;reverseHold=0;}}else reverseHold=0;
+            if(!InputSuspended&&Gear==-1&&autoReverse){if(gas>.3f&&Speed>-.6f){Gear=1;autoReverse=false;}else{float g=gas;gas=brake;brake=g;}}
             steer=Mathf.Lerp(steer,Mathf.Clamp(Steering,-1,1),Mathf.Min(1,dt*(WheelInput?14:5)));
             steeringDemand=steer*.6f/(WheelInput?1:1+Speed*Speed/300f);
             float count=Mathf.Max(1,wheels.Count),staticLoad=body.mass*9.81f/count;

@@ -27,13 +27,14 @@
   },
   "csharp_syntax": {
     "Assets/Editor/NativeSetup.cs": "syntax parse PASS; new Unity compile and physical phone validation pending",
-    "Assets/Scripts/VehicleMotor.cs": "syntax parse PASS; new Unity compile and physical phone validation pending",
+    "Assets/Scripts/VehicleMotor.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/TerrainStream.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/MapData.cs": "syntax parse PASS; Unity compiler not run",
-    "Assets/Scripts/IslandGame.cs": "syntax parse PASS; new Unity compile and physical phone validation pending",
+    "Assets/Scripts/IslandGame.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/IslandTerrainPhysics.cs": "syntax parse PASS; Unity compiler not run for this candidate",
     "Assets/Scripts/IslandLandmarks.cs": "syntax parse PASS; Unity compiler not run for this candidate",
-    "Assets/Scripts/NativeUpdateGate.cs": "syntax parse PASS; new Unity compile and physical phone validation pending"
+    "Assets/Scripts/NativeUpdateGate.cs": "syntax parse PASS; new Unity compile and physical phone validation pending",
+    "Assets/Scripts/IslandNavigation.cs": "syntax parse PASS; Unity compiler not run"
   },
   "unity_compile": "Build #5 succeeded, hotfix pending",
   "android_runtime": "Build #5 user reports bounce, steering and pedals issues; hotfix pending",
@@ -49,5 +50,6 @@
     "offline_stress": "Approximate numerical model (not Unity runtime): flat 57.1 km/h then stops, steering 51 km/h max tilt 4.13 degrees then stops, 15 degree climb 28.1 km/h then stops; four wheel contacts throughout idealized scenarios.",
     "controls": "Exact original wheel image; original 390-degree steering lock, return while rolling, analog pedals, P/R/N/D and automatic reverse.",
     "video": "Original MP4 confirmed stereo AAC 44.1kHz; VideoPlayer direct audio enabled."
-  }
+  },
+  "stage3original": "Original-style map: zoom/pan, discovery gating, local Persian place-name atlas, fast travel only to discovered points, road rescue and autosave. Route graph offline 3,953 nodes all connected; Unity/runtime not tested."
 }

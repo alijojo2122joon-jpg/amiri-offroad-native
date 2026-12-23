@@ -42,3 +42,6 @@ The original Cruiser model is credited in the game's source to **DR1KING100K**, 
 
 ## Physics and input stabilization — next test
 Uses the original car's mass-scaled rotational inertia (rather than the defaults for a colliderless Rigidbody), measured Cruiser wheel centers, improved stable contact forces, original steering-wheel artwork, 390-degree steering and speed-based self-centering, analogue brake/gas and P/R/N/D including the original auto reverse behavior. Original update video AAC audio is enabled; engine loops mute during update. Offline numerical smoke model passes idealized flat/turning/climb/braking cases; Unity compilation and real mobile driving verification remain necessary. Stage 3 and visual polish remain separate until this test passes.
+
+## Original-style map and progress candidate
+Supports tap-to-select discovery markers, touch pan/pinch and zoom/center/all controls, original Dari POI labels (pre-rendered with Noto Sans Arabic), fast travel only to discovered locations, trail rescue rather than always resetting to camp, saved position and odometer. The physical steering/pedal hotfix and audio updater are retained. Driving input is suspended while map is open to prevent automatic reverse. This development candidate is not released until the physics hotfix is tested on the phone.
