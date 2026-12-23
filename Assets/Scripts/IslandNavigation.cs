@@ -68,13 +68,13 @@ namespace AmiriOffroad.Native {
             if(!IsOpen){
                 var r=new Rect(w*.5f-s*.5f,Mathf.Max(8,h*.05f),s,s);float u=U(player.position.x),v=U(player.position.z),zoom=.22f;
                 var uv=new Rect(Mathf.Clamp(u-zoom/2,0,1-zoom),Mathf.Clamp(v-zoom/2,0,1-zoom),zoom,zoom);
-                DrawMap(r,uv,false);if(GUI.Button(new Rect(r.x,r.yMax,r.width,Mathf.Max(28,h*.065f)),selected<0?"MAP":(distance/1000).ToString("0.0")+" km • MAP"))IsOpen=true;
+                DrawMap(r,uv,false);if(GUI.Button(new Rect(r.x,r.yMax,r.width,Mathf.Max(28,h*.065f)),selected<0?"MAP":(distance/1000).ToString("0.0")+" km • MAP",MobileHud.Button(Mathf.RoundToInt(h*.026f))))IsOpen=true;
             }else{
-                GUI.Box(new Rect(0,0,w,h),"");float mapSize=Mathf.Min(h*.83f,w*.65f);var r=new Rect(w*.45f-mapSize*.5f,h*.1f,mapSize,mapSize);DrawMap(r,new Rect(0,0,1,1),true);
+                Color old=GUI.color;GUI.color=new Color(.025f,.045f,.055f,.95f);GUI.DrawTexture(new Rect(0,0,w,h),Texture2D.whiteTexture);GUI.color=old;float mapSize=Mathf.Min(h*.83f,w*.65f);var r=new Rect(w*.45f-mapSize*.5f,h*.1f,mapSize,mapSize);DrawMap(r,new Rect(0,0,1,1),true);
                 float panelX=r.xMax+18,panelW=Mathf.Max(100,w-panelX-15);
-                GUI.Label(new Rect(panelX,h*.15f,panelW,40),selected<0?"Tap a numbered place":selected<Names.Length?Names[selected]:$"Place {selected+1}");
-                if(selected>=0){GUI.Label(new Rect(panelX,h*.24f,panelW,44),hasPath?(distance/1000).ToString("0.0")+" km by trail":"No trail — direct bearing");if(GUI.Button(new Rect(panelX,h*.34f,panelW,h*.09f),"CLEAR ROUTE"))SetTarget(-1);}
-                if(GUI.Button(new Rect(panelX,h*.48f,panelW,h*.12f),"BACK TO DRIVE"))IsOpen=false;
+                GUI.Label(new Rect(panelX,h*.15f,panelW,40),selected<0?"Tap a numbered place":selected<Names.Length?Names[selected]:$"Place {selected+1}",MobileHud.Label(Mathf.RoundToInt(h*.026f)));
+                if(selected>=0){GUI.Label(new Rect(panelX,h*.24f,panelW,44),hasPath?(distance/1000).ToString("0.0")+" km by trail":"No trail — direct bearing",MobileHud.Label(Mathf.RoundToInt(h*.024f)));if(GUI.Button(new Rect(panelX,h*.34f,panelW,h*.09f),"CLEAR ROUTE",MobileHud.Button(Mathf.RoundToInt(h*.026f))))SetTarget(-1);}
+                if(GUI.Button(new Rect(panelX,h*.48f,panelW,h*.12f),"BACK TO DRIVE",MobileHud.Button(Mathf.RoundToInt(h*.026f))))IsOpen=false;
             }
         }
         void OnDestroy(){if(mapTexture)Destroy(mapTexture);}

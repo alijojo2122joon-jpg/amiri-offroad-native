@@ -42,3 +42,6 @@ The original Cruiser model is credited in the game's source to **DR1KING100K**, 
 
 ## Stage 3 — navigation and progress (development candidate)
 Adds a locally baked minimap, tap-to-select trail navigation for all 15 existing landmarks, route distance, odometer, saved location and heading, and safe checkpoint restore. Offline graph data includes 3,953 nodes and 4,144 edges. The updater, SDK 35, prior discovery saves and Android package ID are preserved. Source candidate only; do not promote to android-test-release until Stage 2 has passed its cloud compile and phone driving/update tests.
+
+## Stage 4 — visual and interface polish (development candidate)
+A compact translucent rounded driving HUD with pressed-state feedback, dark map overlay, mipmapped 256×256 world-space terrain/gravel detail, varied three-tier pine silhouettes, and joined road edges sampled to rendered ground height. Uses one existing mesh per streamed forest tile and no additional scene lights; detail and foliage cost still need measured on phone. The original island and rules remain unchanged. Do not promote until preceding milestone tests pass.

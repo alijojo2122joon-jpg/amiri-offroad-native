@@ -6,6 +6,7 @@ using UnityEngine;
 namespace AmiriOffroad.Native {
     public sealed class TerrainStream : MonoBehaviour {
         const float Tile=192;
+        const float Grid=6f;
         public MapData Map {get;private set;}
         public Transform Viewer;
         Material terrain, road;
@@ -53,9 +54,10 @@ namespace AmiriOffroad.Native {
             foreach(int i in map.RoadSegmentsIn(k.x,k.y,Tile)){
                 Vector3 a=map.Route[i],b=map.Route[i+1];Vector3 forward=(b-a);forward.y=0;
                 if(forward.sqrMagnitude<.001f)continue;
-                Vector3 s=Vector3.Cross(Vector3.up,forward.normalized)*3.5f;
+                Vector3 sa=RoadSide(map,i),sb=RoadSide(map,i+1);
                 var o=new Vector3(x0,0,z0);int j=rv.Count;
-                rv.Add(a-s-o+Vector3.up*.06f);rv.Add(a+s-o+Vector3.up*.06f);rv.Add(b-s-o+Vector3.up*.06f);rv.Add(b+s-o+Vector3.up*.06f);
+                rv.Add(OnRoadSurface(map,a-sa)-o);rv.Add(OnRoadSurface(map,a+sa)-o);
+                rv.Add(OnRoadSurface(map,b-sb)-o);rv.Add(OnRoadSurface(map,b+sb)-o);
                 rt.AddRange(new[]{j,j+2,j+1,j+1,j+2,j+3});
             }
             // Deterministic, low-poly conifers with one combined mesh per tile rather than hundreds of GameObjects.
@@ -67,18 +69,36 @@ namespace AmiriOffroad.Native {
                 if(zz< -1150||zz>1250||h<22||h>195||map.GroundNormal(xx,zz).y<.8f)continue;
                 if(map.NearRoad(xx,zz,out _,out float d)&&d<13)continue;
                 if(Mathf.Abs(xx)<35&&Mathf.Abs(zz+1900)<40)continue;
-                float sz=3.8f+(float)rand.NextDouble()*4.5f;
+                float sz=4.2f+(float)rand.NextDouble()*5.6f;
+                float shade=.82f+(float)rand.NextDouble()*.35f;
                 Vector3 basePos=new Vector3(xx-x0,h-.15f,zz-z0);
                 if(h<40&&rand.NextDouble()<.5)continue;
-                Cone(fv,ft,fc,basePos,.21f,sz*.6f,new Color(.31f,.22f,.14f));
-                Cone(fv,ft,fc,basePos+Vector3.up*sz*.20f,sz*.24f,sz*.63f,new Color(.13f,.24f,.14f));
-                Cone(fv,ft,fc,basePos+Vector3.up*sz*.42f,sz*.17f,sz*.61f,new Color(.19f,.31f,.18f));
+                Cone(fv,ft,fc,basePos,.18f,sz*.55f,new Color(.32f,.22f,.14f));
+                Cone(fv,ft,fc,basePos+Vector3.up*sz*.19f,sz*.23f,sz*.53f,new Color(.14f,.25f,.15f)*shade);
+                Cone(fv,ft,fc,basePos+Vector3.up*sz*.36f,sz*.18f,sz*.50f,new Color(.16f,.29f,.17f)*shade);
+                Cone(fv,ft,fc,basePos+Vector3.up*sz*.58f,sz*.125f,sz*.45f,new Color(.19f,.32f,.18f)*shade);
             }
             return new MeshData{V=v,C=c,T=indices,RV=rv.ToArray(),RT=rt.ToArray(),FV=fv.ToArray(),FT=ft.ToArray(),FC=fc.ToArray()};
         }
+        // Share mitered endpoints between consecutive road segments; no triangular cracks on turns.
+        static Vector3 RoadSide(MapData map,int i){
+            Vector3 p=map.Route[i],inDir=Vector3.zero,outDir=Vector3.zero;
+            if(i>0&&MapData.Valid(map.Route[i-1])){inDir=p-map.Route[i-1];inDir.y=0;inDir=inDir.normalized;}
+            if(i+1<map.Route.Length&&MapData.Valid(map.Route[i+1])){outDir=map.Route[i+1]-p;outDir.y=0;outDir=outDir.normalized;}
+            if(inDir.sqrMagnitude<.5f)inDir=outDir;if(outDir.sqrMagnitude<.5f)outDir=inDir;
+            Vector3 tangent=(inDir+outDir).normalized;if(tangent.sqrMagnitude<.5f)tangent=outDir;
+            Vector3 side=Vector3.Cross(Vector3.up,tangent).normalized;
+            float width=3.5f/Mathf.Max(.65f,Mathf.Abs(Vector3.Dot(side,Vector3.Cross(Vector3.up,outDir))));return side*width;
+        }
+        // Sample the exact rendered terrain triangles, rather than raw route heights.
+        static Vector3 OnRoadSurface(MapData map,Vector3 p){
+            float x0=Mathf.Floor(p.x/Grid)*Grid,z0=Mathf.Floor(p.z/Grid)*Grid,u=(p.x-x0)/Grid,v=(p.z-z0)/Grid;
+            float a=map.Ground(x0,z0),b=map.Ground(x0,z0+Grid),c=map.Ground(x0+Grid,z0),d=map.Ground(x0+Grid,z0+Grid);
+            p.y=(u+v<=1?a+(c-a)*u+(b-a)*v:d+(b-d)*(1-u)+(c-d)*(1-v))+.13f;return p;
+        }
         static void Cone(List<Vector3> v,List<int> t,List<Color> c,Vector3 at,float radius,float height,Color color){
-            int j=v.Count;const int faces=6;
-            for(int i=0;i<faces;i++){float a=i*Mathf.PI*2/faces;v.Add(at+new Vector3((float)Math.Cos(a)*radius,0,(float)Math.Sin(a)*radius));c.Add(color);}
+            int j=v.Count;const int faces=8;float yaw=Mathf.Sin(at.x*14.7f+at.z*3.1f)*Mathf.PI;
+            for(int i=0;i<faces;i++){float a=yaw+i*Mathf.PI*2/faces;float r=radius*(.91f+.09f*Mathf.Cos(i*2.7f+yaw));v.Add(at+new Vector3((float)Math.Cos(a)*r,0,(float)Math.Sin(a)*r));c.Add(color);}
             v.Add(at+Vector3.up*height);c.Add(color);for(int i=0;i<faces;i++){t.Add(j+i);t.Add(j+faces);t.Add(j+(i+1)%faces);}
         }
         void Apply(Vector2Int k,MeshData d){

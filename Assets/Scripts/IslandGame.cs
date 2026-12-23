@@ -105,13 +105,12 @@ namespace AmiriOffroad.Native {
             if((focus-cam.transform.position).sqrMagnitude>1)cam.transform.rotation=Quaternion.Slerp(cam.transform.rotation,Quaternion.LookRotation(focus-cam.transform.position),f);
         }
         void OnGUI(){
-            if(!motor||NativeUpdateGate.IsBlocked)return;Layout();if(navigation!=null&&navigation.IsOpen){navigation.GUIOverlay();return;}if(button==null){button=new GUIStyle(GUI.skin.button);label=new GUIStyle(GUI.skin.label){normal={textColor=Color.white}};}
-            button.fontSize=Mathf.RoundToInt(Mathf.Min(Screen.width,Screen.height)*.039f);label.fontSize=Mathf.RoundToInt(button.fontSize*.9f);
-            GUI.Box(new Rect(10,10,Screen.width*.38f,button.fontSize*4.3f),"");
+            if(!motor||NativeUpdateGate.IsBlocked)return;Layout();if(navigation!=null&&navigation.IsOpen){navigation.GUIOverlay();return;}int f=Mathf.RoundToInt(Mathf.Min(Screen.width,Screen.height)*.032f);button=MobileHud.Button(f);label=MobileHud.Label(Mathf.RoundToInt(f*.85f));
+            MobileHud.Panel(new Rect(10,10,Screen.width*.38f,button.fontSize*4.3f));
             GUI.Label(new Rect(18,15,Screen.width*.38f,button.fontSize*1.2f),$"ISLAND  •  {Mathf.RoundToInt(Mathf.Abs(motor.Speed)*3.6f)} km/h",label);
             GUI.Label(new Rect(18,15+button.fontSize*1.3f,Screen.width*.38f,button.fontSize*1.2f),$"{fps:0} FPS   |   POI {found}/{data.places.Length}   |   $ {coins}",label);
             GUI.Label(new Rect(18,15+button.fontSize*2.6f,Screen.width*.38f,button.fontSize*1.2f),!motor.Ready?"Loading terrain...":Time.unscaledTime<statusUntil?status:motor.SurfaceName+"  |  "+motor.GroundedWheels+"/4 wheels  |  "+(odometer/1000).ToString("0.0")+" km",label);
-            GUI.Box(left,"LEFT",button);GUI.Box(right,"RIGHT",button);GUI.Box(gas,"GAS",button);GUI.Box(brake,"BRAKE",button);
+            MobileHud.Control(left,"LEFT",motor.Steering<-.1f,f);MobileHud.Control(right,"RIGHT",motor.Steering>.1f,f);MobileHud.Control(gas,"GAS",motor.Throttle>.1f,f);MobileHud.Control(brake,"BRAKE",motor.Brake>.1f,f);
             if(GUI.Button(gear,motor.Gear==1?"D":"R",button))ToggleGear();
             if(GUI.Button(view,"CAM",button))camMode=1-camMode;
             if(GUI.Button(reset,"RESET",button)){motor.ResetAt(spawn);lastSavePoint=spawn;stream.ForceRefresh();PlayerPrefs.SetInt("amiri.native.island.resume",0);PlayerPrefs.Save();}

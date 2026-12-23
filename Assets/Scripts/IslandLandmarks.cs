@@ -35,7 +35,7 @@ namespace AmiriOffroad.Native {
         static GameObject Part(Transform root,PrimitiveType type,string name,Vector3 pos,Vector3 scale,Material mat){
             var g=GameObject.CreatePrimitive(type);g.name=name;g.transform.SetParent(root,false);g.transform.localPosition=pos;g.transform.localScale=scale;var r=g.GetComponent<Renderer>();r.sharedMaterial=mat;r.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;Destroy(g.GetComponent<Collider>());return g;
         }
-        static Material ColorMat(Material source,string name,Color c){var m=new Material(source){name=name};m.SetColor("_Tint",c);return m;}
+        static Material ColorMat(Material source,string name,Color c){var m=new Material(source){name=name};m.SetColor("_Tint",c);if(m.HasProperty("_RoadDetail"))m.SetFloat("_RoadDetail",0);return m;}
         void Update(){if(Time.unscaledTime<next)return;next=Time.unscaledTime+.35f;RefreshVisibility();}
         public void RefreshVisibility(){
             if(!player||groups==null)return;

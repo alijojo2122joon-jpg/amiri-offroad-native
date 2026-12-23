@@ -21,6 +21,8 @@ namespace AmiriOffroad.Native.Editor {
             }
             urp.renderScale=.88f;urp.msaaSampleCount=1;urp.shadowDistance=0;urp.useSRPBatcher=true;
             GraphicsSettings.defaultRenderPipeline=urp;QualitySettings.renderPipeline=urp;QualitySettings.antiAliasing=0;
+            var detailImporter=AssetImporter.GetAtPath("Assets/Resources/Materials/SurfaceDetail.png") as TextureImporter;
+            if(detailImporter!=null){detailImporter.sRGBTexture=false;detailImporter.wrapMode=TextureWrapMode.Repeat;detailImporter.mipmapEnabled=true;detailImporter.anisoLevel=2;detailImporter.maxTextureSize=256;detailImporter.SaveAndReimport();}
             MaterialAsset("Terrain","Amiri/MobileVertexColor",Color.white);
             MaterialAsset("Road","Amiri/MobileRoad",new Color(.48f,.39f,.28f));
             MaterialAsset("Water","Amiri/MobileRoad",new Color(.20f,.40f,.50f));
@@ -63,7 +65,10 @@ namespace AmiriOffroad.Native.Editor {
         static void MaterialAsset(string name,string shader,Color color){
             string path="Assets/Resources/Materials/"+name+".mat";var mat=AssetDatabase.LoadAssetAtPath<Material>(path);
             if(!mat){var s=Shader.Find(shader);if(!s)throw new System.Exception("Shader not found: "+shader);mat=new Material(s);AssetDatabase.CreateAsset(mat,path);}
-            mat.SetColor("_Tint",color);EditorUtility.SetDirty(mat);
+            mat.SetColor("_Tint",color);
+            if(mat.HasProperty("_Detail")){var detail=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Materials/SurfaceDetail.png");if(detail)mat.SetTexture("_Detail",detail);}
+            if(mat.HasProperty("_RoadDetail"))mat.SetFloat("_RoadDetail",name=="Road"?1:0);
+            EditorUtility.SetDirty(mat);
         }
         [MenuItem("Amiri Offroad/2. Build Android test APK")]
         public static void BuildApk(){
