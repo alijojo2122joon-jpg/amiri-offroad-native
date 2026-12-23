@@ -3,11 +3,11 @@
 **Status: source prototype, not a compiled Android app.** The original HTML game remains unchanged. This is a separate offline, native C# Unity 6 project. No WebView or browser is used at runtime. The Unity Editor, Android toolchain, and device execution are not available on the machine that prepared this package. C# syntax and data integrity were checked; actual Unity compilation, material rendering, touch behavior, physics feel and FPS must still be verified.
 
 ## Run it
-1. Install **Unity 6 (6000.0.38f1 or a compatible 6000.0 LTS patch)** in Unity Hub. Add **Android Build Support**, including Android SDK & NDK Tools and OpenJDK, if APK testing is desired.
+1. Install **Unity 6 (6000.0.87f1 or a compatible 6000.0 LTS patch)** in Unity Hub. Add **Android Build Support**, including Android SDK & NDK Tools and OpenJDK, if APK testing is desired.
 2. Unzip this package; in Unity Hub choose **Add → Add project from disk**, and select the directory containing Assets, Packages, ProjectSettings.
 3. Wait for Universal RP 17 packages and both FBX models to import. In Unity choose **Amiri Offroad → 1. Prepare test project**. This creates the scene, URP settings, shader materials and build settings. If using a newer Unity patch, resolve its package dependencies first. This menu is for preparing the prototype; it replaces its generated scene.
 4. Press **Play**. Keyboard W/up = gas, S/down/space = brake, A/D or arrows = steering, R = switch forward/reverse when stopped. In the Game tab choose a landscape resolution. Mobile has touch buttons for steering, gas, brake, camera, gear, reset and quality.
-5. Choose **Amiri Offroad → 2. Build Android test APK**. The editor will attempt a development build in Builds/AmiriOffroad-Island-Test.apk using Android ARM64, package af.amiri.offroad.native. Install this on a test Android device. It is a distinct package from the current game. Do not publish a development APK to Google Play.
+5. Choose **Amiri Offroad → 2. Build Android test APK**. The editor will attempt a development build in Builds/AmiriOffroad-Island-Test.apk using Android ARM64, package com.amiri.offroadnative. Install this on a test Android device. It is a distinct package from the current game. Do not publish a development APK to Google Play.
 6. Record startup, driving for 3 minutes, steering, climbing and memory/temperatures across at least two phones. The on-screen FPS is an approximate rolling measurement, not a promise of 60 FPS. Check the Console/Profiler for errors or frame spikes. Report device model, settings, and where any hitch occurs. AAB and proper signing are future release work.
 
 Unity Android prerequisites: https://docs.unity3d.com/6000.0/Documentation/Manual/android-sdksetup.html
@@ -29,3 +29,10 @@ Unity Android prerequisites: https://docs.unity3d.com/6000.0/Documentation/Manua
 
 ## Unity Cloud Build (Android)
 Connect this repository, branch main, project subdirectory blank (root). Choose Android APK, a compatible available Unity 6000.0 LTS version, free tier builder, auto-build OFF, auto-generated debug keystore. In Build target > Advanced settings > Script hooks > Pre-export method, enter `AmiriOffroad.Native.Editor.NativeSetup.Prepare`. It generates and configures the runtime scene, URP materials, renderer and player settings before the first cloud build. Do not run a build until the pre-export hook is configured. Source is a prototype, not validated by a cloud compile yet.
+
+## Stage 2 experimental branch
+This separate branch adapts the original Cruiser's acceleration, material grip and four independent spring/tyre probes to a native Unity Rigidbody, including per-wheel compression, tyre friction circle, approximate hull terrain contact, reverse, brake, and surface feedback. The landmark scene includes native geometry for the original lighthouse and cabins, flags and discovery marker; the original 26 m discovery threshold and 1,500 coin reward are preserved. It remains UNCOMPILED and UNTESTED pending the first mobile APK; does not replace the existing main build or contain the final collision system, traffic, multiplayer or tuning. This is a checkpoint for next iteration, not a release.
+
+### Asset credits
+Original game / terrain data: Amiri Offroad, https://github.com/alijojo2122joon-jpg/amiri-offroad.
+The original Cruiser model is credited in the game's source to **DR1KING100K**, “Land Cruiser 2006” on Sketchfab, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Modified by the original game (badges removed), then converted from GLB to FBX and used with adapted scale, wheel pivots, materials and LODs here.

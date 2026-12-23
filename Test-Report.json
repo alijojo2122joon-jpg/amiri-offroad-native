@@ -27,11 +27,14 @@
   },
   "csharp_syntax": {
     "Assets/Editor/NativeSetup.cs": "syntax parse PASS; Unity compiler not run",
+    "Assets/Scripts/IslandTerrainPhysics.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/VehicleMotor.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/TerrainStream.cs": "syntax parse PASS; Unity compiler not run",
+    "Assets/Scripts/IslandLandmarks.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/MapData.cs": "syntax parse PASS; Unity compiler not run",
     "Assets/Scripts/IslandGame.cs": "syntax parse PASS; Unity compiler not run"
   },
   "unity_compile": "NOT RUN: editor missing",
-  "android_runtime": "NOT RUN: Unity Android build and physical phone required"
+  "android_runtime": "NOT RUN: Unity Android build and physical phone required",
+  "stage2": "Experimental native suspension and landmark source; no Unity compile or device test"
 }

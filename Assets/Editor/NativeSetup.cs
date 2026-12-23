@@ -48,7 +48,7 @@ namespace AmiriOffroad.Native.Editor {
                 }
             }
             PlayerSettings.productName="Amiri Offroad Native";PlayerSettings.companyName="Amiri";
-            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android,"af.amiri.offroad.native");
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android,"com.amiri.offroadnative");
             PlayerSettings.defaultInterfaceOrientation=UIOrientation.LandscapeLeft;
             PlayerSettings.Android.minSdkVersion=AndroidSdkVersions.AndroidApiLevel23;
             PlayerSettings.Android.targetArchitectures=AndroidArchitecture.ARM64;
