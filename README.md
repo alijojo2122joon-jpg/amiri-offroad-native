@@ -1,1 +1,1 @@
-Temporary pre-release transfer branch. Split APK parts are the exact verified Unity build #5 binary. This branch is not a Unity build target. Publishing job checks exact size and SHA-256, then creates a GitHub pre-release asset without activating the update feed.
+Verified Android development test Build #6. This branch only assembles the already verified APK. Not a Google Play release.
