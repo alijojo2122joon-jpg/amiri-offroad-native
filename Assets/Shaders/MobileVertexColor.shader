@@ -5,6 +5,7 @@ Shader "Amiri/MobileVertexColor" {
   _NGrass("Original grass normal",2D)="bump" {} _NSoil("Original soil normal",2D)="bump" {} _NGravel("Original gravel normal",2D)="bump" {} _NRock("Original rock normal",2D)="bump" {}
   _SkyPebbles("Rounded wet trail stones",2D)="gray"{} _SkyPebbleNormal("Stone relief",2D)="bump"{}
   _SkyTrailMaskSize("Trail mask size",Float)=194
+  _SkyTimber("Weathered timber",Float)=0 _SkyWood("Timber grain",2D)="gray"{}
   _RoadMask("Road mask",2D)="black"{} _PhotoQuality("Photo detail level",Range(0,2))=1 _Wet("Wetness",Range(0,1))=0 _SnowAmount("Snow cover",Range(0,1))=0 _SkyMasonry("Sky bridge stone",Float)=0
  }
  SubShader {Tags {"RenderType"="Opaque" "RenderPipeline"="UniversalPipeline"} Pass {
@@ -17,7 +18,7 @@ Shader "Amiri/MobileVertexColor" {
  #include "VehicleLighting.hlsl"
  #include "WorldLighting.hlsl"
   TEXTURE2D(_Detail);SAMPLER(sampler_Detail);TEXTURE2D(_RoadMask);SAMPLER(sampler_RoadMask);
-  TEXTURE2D(_SkyPebbles);SAMPLER(sampler_SkyPebbles);TEXTURE2D(_SkyPebbleNormal);SAMPLER(sampler_SkyPebbleNormal);
+  TEXTURE2D(_SkyPebbles);SAMPLER(sampler_SkyPebbles);TEXTURE2D(_SkyPebbleNormal);SAMPLER(sampler_SkyPebbleNormal);TEXTURE2D(_SkyWood);SAMPLER(sampler_SkyWood);
   TEXTURE2D(_Grass);SAMPLER(sampler_Grass);
   TEXTURE2D(_Soil);SAMPLER(sampler_Soil);
   TEXTURE2D(_Gravel);SAMPLER(sampler_Gravel);
@@ -28,7 +29,7 @@ Shader "Amiri/MobileVertexColor" {
   TEXTURE2D(_NGravel);SAMPLER(sampler_NGravel);
   TEXTURE2D(_NRock);SAMPLER(sampler_NRock);
   CBUFFER_START(UnityPerMaterial)
-   half4 _Tint;half _PhotoQuality;half _Wet;half _SnowAmount;half _SkyMasonry;float _SkyTrailMaskSize;
+   half4 _Tint;half _PhotoQuality;half _Wet;half _SnowAmount;half _SkyMasonry;float _SkyTrailMaskSize;half _SkyTimber;
   CBUFFER_END
   struct A{float4 pos:POSITION;float3 normal:NORMAL;float4 color:COLOR;float2 uv:TEXCOORD0;};
   struct V{float4 pos:SV_POSITION;half4 color:COLOR;half3 norm:TEXCOORD0;half fog:TEXCOORD1;float3 world:TEXCOORD2;float2 uv:TEXCOORD3;};
@@ -166,7 +167,17 @@ Shader "Amiri/MobileVertexColor" {
      float2 brick=frac(tile);
      half joint=smoothstep(.018,.075,min(min(brick.x,1-brick.x),min(brick.y,1-brick.y)));
      half mottled=SAMPLE_TEXTURE2D(_Rock,sampler_Rock,rockuv*.23).g;
-     dc=lerp(half3(.095,.115,.122),dc*(.75+.68*mottled),joint);
+     half mossLine=(1-smoothstep(.15,.80,joint))*smoothstep(.26,.64,mottled);
+     half3 mortar=lerp(half3(.070,.088,.087),half3(.13,.25,.085),mossLine);
+     half mossFace=smoothstep(.58,.84,mottled)*smoothstep(.12,.75,n.y);
+     half3 blockTone=lerp(dc*(.66+.78*mottled),half3(.14,.25,.09),mossFace*.44);
+     dc=lerp(mortar,blockTone,joint);
+   }
+   if(_SkyTimber>.5){
+     float2 boardUV=float2(i.world.x*.31,i.world.z*.94);
+     half3 grain=calibrated(SAMPLE_TEXTURE2D(_SkyWood,sampler_SkyWood,boardUV).rgb,half3(.577,.412,.299),half3(.295,.150,.080));
+     half dampGloss=pow(saturate(dot(reflect(-normalize(_AmiriLightDirection.xyz),n),normalize(_WorldSpaceCameraPos.xyz-i.world))),24);
+     dc=dc*grain*.73+dampGloss*.026;rel=half3(1,1,1);
    }
    half3 col=dc*rel*_Tint.rgb*AmiriWorldLight(n)*(1-.30*_Wet*i.color.a);
    col+=dc*rel*_Tint.rgb*AmiriHeadlamps(i.world,n);

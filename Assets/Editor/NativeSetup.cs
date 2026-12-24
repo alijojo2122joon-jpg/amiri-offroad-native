@@ -47,6 +47,11 @@ namespace AmiriOffroad.Native.Editor {
             if(!terrainMat||!pebbleColor||!pebbleNormal)throw new System.Exception("Stone trail textures missing");
             terrainMat.SetTexture("_SkyPebbles",pebbleColor);terrainMat.SetTexture("_SkyPebbleNormal",pebbleNormal);EditorUtility.SetDirty(terrainMat);
             MaterialAsset("SkyTrailGrass","Amiri/SkyTrailGrass",Color.white);
+            var woodGrainImporter=AssetImporter.GetAtPath("Assets/Resources/Materials/SkyWeatheredWood.png") as TextureImporter;
+            if(woodGrainImporter!=null){woodGrainImporter.sRGBTexture=true;woodGrainImporter.wrapMode=TextureWrapMode.Repeat;woodGrainImporter.mipmapEnabled=true;woodGrainImporter.anisoLevel=4;woodGrainImporter.maxTextureSize=512;woodGrainImporter.textureCompression=TextureImporterCompression.Compressed;woodGrainImporter.SaveAndReimport();}
+            var weatheredWood=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Materials/SkyWeatheredWood.png");
+            if(!weatheredWood)throw new System.Exception("Weathered plank texture missing");
+            terrainMat.SetTexture("_SkyWood",weatheredWood);EditorUtility.SetDirty(terrainMat);
             MaterialAsset("Road","Amiri/MobileRoad",new Color(.48f,.39f,.28f));
             var waterImporter=AssetImporter.GetAtPath("Assets/Resources/Materials/Original/WaterRipples.png") as TextureImporter;
             if(waterImporter!=null){waterImporter.sRGBTexture=false;waterImporter.wrapMode=TextureWrapMode.Repeat;waterImporter.mipmapEnabled=true;waterImporter.maxTextureSize=256;waterImporter.textureCompression=TextureImporterCompression.Uncompressed;waterImporter.SaveAndReimport();}

@@ -222,7 +222,7 @@ namespace AmiriOffroad.Native {
         }
         void Build(Material terrain){
             float offset=(stage%3-1)*.067f;
-            float a=.43f+offset,b=Mathf.PI+.49f-offset;
+            float a=stage==1?.86f:.43f+offset,b=Mathf.PI+.49f-offset;
             AddFall(a,0);AddFall(b,1);
             for(int k=0;k<2;k++){
                 float ang=k==0?a:b;

@@ -17,7 +17,7 @@ namespace AmiriOffroad.Native {
         static readonly string[] AppearanceKeys={"_PhotoQuality","_Wet","_SnowAmount"};
         readonly Island[] islands=new Island[Count];
         readonly Bridge[] bridges=new Bridge[Count-1];
-        Material terrainSource,roadSource,landMaterial,deckMaterial,stoneMaterial,crystalMaterial;
+        Material terrainSource,roadSource,landMaterial,deckMaterial,stoneMaterial,crystalMaterial,timberMaterial;
         bool initialized;
         int bridgePhase,checkpointPhase;
         public int StageCount=>Count;
@@ -118,7 +118,8 @@ namespace AmiriOffroad.Native {
             float side=S(RoadWidth[i]+2.9f,RoadWidth[i]+17f,Mathf.Abs(x-RoadX(i,z)));
             float protectedOffset=Mathf.Abs(x-RoadX(i,z));
             scenic+=KarstHeight(i,x,zz)*S(RoadWidth[i]+8f,RoadWidth[i]+21f,protectedOffset);
-            float basin=SkyCrystalBasin.Sculpt(i,x,z,Mathf.Lerp(RoadY(i,z),scenic,side),protectedOffset,RoadWidth[i]);
+            float ridge=SkyRidgeFeature.Sculpt(i,x,z,Mathf.Lerp(RoadY(i,z),scenic,side),RoadX(i,z),RoadWidth[i]);
+            float basin=SkyCrystalBasin.Sculpt(i,x,z,ridge,protectedOffset,RoadWidth[i]);
             return SkyShallowFord.Sculpt(i,x,z,basin);
         }
         public void Init(Material terrain,Material road){
@@ -128,7 +129,7 @@ namespace AmiriOffroad.Native {
             else if(road)landMaterial=new Material(road);
             if(terrain)deckMaterial=new Material(terrain);
             else if(road)deckMaterial=new Material(road);
-            if(deckMaterial){stoneMaterial=new Material(deckMaterial);stoneMaterial.SetFloat("_SkyMasonry",1);}
+            if(deckMaterial){stoneMaterial=new Material(deckMaterial);stoneMaterial.SetFloat("_SkyMasonry",1);timberMaterial=new Material(deckMaterial);timberMaterial.SetFloat("_SkyTimber",1);}
             var waterTemplate=Resources.Load<Material>("Materials/SkyCrystalWater");if(waterTemplate)crystalMaterial=new Material(waterTemplate);
             initialized=true;
             ResetStage(0);
@@ -233,6 +234,7 @@ namespace AmiriOffroad.Native {
                     if(deckMaterial&&deckMaterial.HasProperty(k))deckMaterial.SetFloat(k,value);
                     if(stoneMaterial&&stoneMaterial.HasProperty(k))stoneMaterial.SetFloat(k,value);
                     if(crystalMaterial&&crystalMaterial.HasProperty(k))crystalMaterial.SetFloat(k,value);
+                    if(timberMaterial&&timberMaterial.HasProperty(k))timberMaterial.SetFloat(k,value);
                 }
             }
         }
@@ -243,6 +245,7 @@ namespace AmiriOffroad.Native {
             public bool[] V;
             public GameObject Root;
             public Texture2D Mask;
+            public SkyRidgeFeature.Boardwalk Deck;
             public readonly List<Mesh> Meshes=new List<Mesh>();
             bool WetVertex(int vertex,bool ford,float level){
                 if(H[vertex]>=level)return false;
@@ -254,9 +257,14 @@ namespace AmiriOffroad.Native {
                 if(fx<0||fz<0||fx>NX-1||fz>NZ-1)return false;
                 int ix=Mathf.Min(NX-2,Mathf.FloorToInt(fx)),iz=Mathf.Min(NZ-2,Mathf.FloorToInt(fz));
                 int a=iz*NX+ix,b=a+NX,c=a+1,d=b+1;
-                return fx-ix+fz-iz<=1f?(WetVertex(a,ford,level)||WetVertex(b,ford,level)||WetVertex(c,ford,level)):(WetVertex(c,ford,level)||WetVertex(b,ford,level)||WetVertex(d,ford,level));
+                return fx-ix+fz-iz<=1f?(V[a]&&V[b]&&V[c]&&(WetVertex(a,ford,level)||WetVertex(b,ford,level)||WetVertex(c,ford,level))):(V[c]&&V[b]&&V[d]&&(WetVertex(c,ford,level)||WetVertex(b,ford,level)||WetVertex(d,ford,level)));
             }
             public bool Sample(float x,float z,out float height,out Vector3 normal){
+                bool found=SampleTerrain(x,z,out height,out normal);
+                if(Deck!=null&&Deck.Sample(x,z,out float h,out Vector3 n)&&(!found||h>height)){height=h;normal=n;found=true;}
+                return found;
+            }
+            public bool SampleTerrain(float x,float z,out float height,out Vector3 normal){
                 height=0;normal=Vector3.up;
                 float fx=(x-MinX)/Grid,fz=(z-MinZ)/Grid;
                 if(fx<0||fz<0||fx>NX-1||fz>NZ-1)return false;
@@ -337,7 +345,7 @@ namespace AmiriOffroad.Native {
             var boundary=new Dictionary<ulong,BoundaryEdge>();
             for(int j=0;j<a.NZ;j++)for(int k=0;k<a.NX;k++){
                 float x=a.MinX+k*Grid,z=a.MinZ+j*Grid,h=TopHeight(i,x,z),r=RadiusFactor(i,x,z);
-                int ix=j*a.NX+k;a.H[ix]=h;a.V[ix]=r<=1;
+                int ix=j*a.NX+k;a.H[ix]=h;a.V[ix]=r<=1&&SkyRidgeFeature.KeepTerrain(i,x,z,RoadX(i,z));
                 p.Add(new Vector3(x,h,z));uv.Add(new Vector2(k/(a.NX-1f),j/(a.NZ-1f)));
                 float patch=.5f+.5f*Mathf.Sin(x*.11f+z*.073f+i);
                 Color lush=Color.Lerp(new Color(.105f,.18f,.09f,1),new Color(.25f,.34f,.15f,1),patch);
@@ -376,14 +384,16 @@ namespace AmiriOffroad.Native {
             a.Mask.SetPixels32(px);a.Mask.Apply(false,true);
             var block=new MaterialPropertyBlock();block.SetTexture("_RoadMask",a.Mask);block.SetFloat("_SkyTrailMaskSize",M);rend.SetPropertyBlock(block);
             CreateCliff(a,p,boundary);
+            a.Deck=SkyRidgeFeature.CreateBoardwalk(root.transform,i,timberMaterial,z=>RoadX(i,z),z=>RoadY(i,z),a.Meshes);
             SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes);
             SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes,true);
             CreateForest(a);
             CreateTrailGrass(a);
             CreateCheckpoints(a);
             SkyIslandDecor.Populate(root.transform,i,Center(i),RX[i],
-                landMaterial,(x,z)=>a.Sample(x,z,out _,out _),
-                (x,z)=>a.Sample(x,z,out float h,out _)?h:float.NaN);
+                landMaterial,(x,z)=>a.SampleTerrain(x,z,out _,out _),
+                (x,z)=>a.SampleTerrain(x,z,out float h,out _)?h:float.NaN);
+            SkyRidgeFeature.Populate(root.transform,i,Center(i),RX[i],landMaterial,stoneMaterial,a.Meshes);
         }
         static Vector3 CliffPoint(int i,Vector3 top,float t){
             Vector3 center=Center(i);
@@ -456,6 +466,7 @@ namespace AmiriOffroad.Native {
             if(!woodland)return;
             var cards=new WoodlandCards();uint seed=unchecked((uint)(44291+a.Index*731));
             var canopy=new List<SkyCanopyShafts.Tree>(96);
+            var vines=new List<SkyRidgeFeature.VineTree>(6);
             int trees=0,under=0;
             float cz=CenterZ(a.Index);
             // Deterministic grouped native branches and fern cards, no extra textures
@@ -466,7 +477,7 @@ namespace AmiriOffroad.Native {
                 float x=xx+(Rand(ref seed)-.5f)*5f,z=zz+(Rand(ref seed)-.5f)*5f;
                 float r=RadiusFactor(a.Index,x,z),dx=Mathf.Abs(x-RoadX(a.Index,z));
                 if(SkyCrystalBasin.Radius(a.Index,x,z)<1.02f||SkyShallowFord.Radius(a.Index,x,z)<1.12f||r>.93f||dx<RoadWidth[a.Index]+5.6f||Mathf.Abs(z-cz)>76f&&Mathf.Abs(x)<20f)continue;
-                if(!a.Sample(x,z,out float h,out Vector3 n)||n.y<.69f)continue;
+                if(!a.SampleTerrain(x,z,out float h,out Vector3 n)||n.y<.69f)continue;
                 if(Rand(ref seed)<.10f+S(.75f,.93f,r)*.5f)continue;
                 float s=Mathf.Lerp(1.55f,2.65f,Rand(ref seed)),yaw=Rand(ref seed)*Mathf.PI*2f,tint=Rand(ref seed);
                 int species=dx<16f?7:Rand(ref seed)<.72f?6:1;
@@ -476,6 +487,7 @@ namespace AmiriOffroad.Native {
                 }
                 cards.Add(new Vector3(x,h-.16f,z),species,s,yaw,tint);trees++;
                 canopy.Add(new SkyCanopyShafts.Tree(new Vector3(x,h-.16f,z),s,species));
+                if(species==7&&vines.Count<6)vines.Add(new SkyRidgeFeature.VineTree(new Vector3(x,h-.16f,z),s,yaw,tint));
                 if(under<45&&Rand(ref seed)<.68f){
                     float fx=x+Mathf.Cos(yaw)*2.8f,fz=z+Mathf.Sin(yaw)*2.8f;
                     if(SkyCrystalBasin.Radius(a.Index,fx,fz)>1.02f&&SkyShallowFord.Radius(a.Index,fx,fz)>1.10f&&Mathf.Abs(fx-RoadX(a.Index,fz))>RoadWidth[a.Index]+2.8f&&a.Sample(fx,fz,out float fh,out _)){
@@ -485,9 +497,10 @@ namespace AmiriOffroad.Native {
             }
             if(cards.Vertices.Count>0)MakeMesh(a.Root.transform,"Lush floating canopy and ferns",woodland,
                 cards.Vertices,cards.Indices,cards.Colors,cards.UV,a.Meshes,cards.Normals);
+            SkyRidgeFeature.CreateVines(a.Root.transform,a.Index,vines,landMaterial,a.Meshes,z=>RoadX(a.Index,z),z=>RoadY(a.Index,z),RoadWidth[a.Index],(x,z)=>a.SampleTerrain(x,z,out float vh,out _)?vh:float.NaN);
             if(canopy.Count>0){
                 var rays=new GameObject("Canopy sunlight and drifting mist");rays.transform.SetParent(a.Root.transform,false);
-                rays.AddComponent<SkyCanopyShafts>().Init(canopy,(x,z)=>a.Sample(x,z,out float h,out _)?h:float.NaN,()=>VisualQuality);
+                rays.AddComponent<SkyCanopyShafts>().Init(canopy,(x,z)=>a.SampleTerrain(x,z,out float h,out _)?h:float.NaN,()=>VisualQuality);
             }
         }
         void CreateTrailGrass(Island a){
@@ -500,11 +513,12 @@ namespace AmiriOffroad.Native {
             for(int strip=-1;strip<=1;strip++){
                 float jitter=(Rand(ref seed)-.5f)*.65f,zz=z+jitter;
                 float xx=RoadX(a.Index,zz)+(strip==0?(Rand(ref seed)-.5f)*.58f:strip*(RoadWidth[a.Index]-.23f+Rand(ref seed)*1.02f));
-                if(SkyShallowFord.Radius(a.Index,xx,zz)<1.11f||!a.Sample(xx,zz,out float h,out Vector3 n)||n.y<.65f)continue;
+                if(a.Deck!=null&&a.Deck.Sample(xx,zz,out _,out _))continue;
+                if(SkyShallowFord.Radius(a.Index,xx,zz)<1.11f||!a.SampleTerrain(xx,zz,out float h,out Vector3 n)||n.y<.65f)continue;
                 int blades=strip==0?4:3;
                 for(int k=0;k<blades;k++){
                     float spin=Rand(ref seed)*Mathf.PI*2f,dx=(Rand(ref seed)-.5f)*.13f,dz=(Rand(ref seed)-.5f)*.17f;
-                    if(!a.Sample(xx+dx,zz+dz,out float hh,out _))continue;
+                    if(!a.SampleTerrain(xx+dx,zz+dz,out float hh,out _))continue;
                     float tall=Mathf.Lerp(.065f,strip==0?.14f:.205f,Rand(ref seed)),wide=Mathf.Lerp(.018f,.035f,Rand(ref seed));
                     Vector3 side=new Vector3(Mathf.Cos(spin),0,Mathf.Sin(spin))*wide,baseP=new Vector3(xx+dx,hh+.01f,zz+dz);
                     Vector3 tip=baseP+Vector3.up*tall+new Vector3(Mathf.Sin(spin),0,-Mathf.Cos(spin))*tall*.29f;
@@ -521,7 +535,7 @@ namespace AmiriOffroad.Native {
             for(int gate=0;gate<2;gate++){
                 float z=CheckpointZ(a.Index,gate),x=RoadX(a.Index,z);
                 for(int side=-1;side<=1;side+=2){
-                    float px=x+side*(RoadWidth[a.Index]+.9f);
+                    float px=x+side*(a.Deck!=null?SkyRidgeFeature.WalkHalfWidth-.20f:RoadWidth[a.Index]+.9f);
                     if(!a.Sample(px,z,out float h,out _))continue;
                     float h0=h-.04f,h1=h+3.4f,half=.13f;
                     int k=p.Count;
@@ -586,7 +600,7 @@ namespace AmiriOffroad.Native {
                     }
                 }
             }
-            MakeMesh(b.Root.transform,i==0?"Weathered narrow plank deck":"Ancient stone arch bridge",i==1&&stoneMaterial?stoneMaterial:deckMaterial,p,t,c,null,b.Meshes);
+            MakeMesh(b.Root.transform,i==0?"Weathered narrow plank deck":"Ancient stone arch bridge",i==1&&stoneMaterial?stoneMaterial:timberMaterial,p,t,c,null,b.Meshes);
         }
         static void AddStoneArch(Bridge b,List<Vector3> p,List<int> t,List<Color> c){
             for(int j=0;j<b.X.Length-1;j++){
@@ -632,6 +646,7 @@ namespace AmiriOffroad.Native {
             if(deckMaterial)Destroy(deckMaterial);
             if(stoneMaterial)Destroy(stoneMaterial);
             if(crystalMaterial)Destroy(crystalMaterial);
+            if(timberMaterial)Destroy(timberMaterial);
         }
     }
 }
