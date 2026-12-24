@@ -25,11 +25,16 @@ namespace AmiriOffroad.Native.Editor {
             GraphicsSettings.defaultRenderPipeline=urp;QualitySettings.renderPipeline=urp;QualitySettings.antiAliasing=0;
             var detailImporter=AssetImporter.GetAtPath("Assets/Resources/Materials/SurfaceDetail.png") as TextureImporter;
             if(detailImporter!=null){detailImporter.sRGBTexture=false;detailImporter.wrapMode=TextureWrapMode.Repeat;detailImporter.mipmapEnabled=true;detailImporter.anisoLevel=2;detailImporter.maxTextureSize=256;detailImporter.SaveAndReimport();}
+            foreach(string n in new[]{"grass","soil","grav","rock","snow","n_grass","n_soil","n_grav","n_rock"}){
+                var path="Assets/Resources/Materials/Original/"+n+".jpg";var imp=AssetImporter.GetAtPath(path) as TextureImporter;
+                if(imp!=null){imp.sRGBTexture=!n.StartsWith("n_");imp.wrapMode=TextureWrapMode.Repeat;imp.mipmapEnabled=true;imp.anisoLevel=4;imp.maxTextureSize=1024;imp.textureCompression=TextureImporterCompression.Compressed;imp.SaveAndReimport();}
+            }
             MaterialAsset("Terrain","Amiri/MobileVertexColor",Color.white);
             MaterialAsset("Road","Amiri/MobileRoad",new Color(.48f,.39f,.28f));
             MaterialAsset("Water","Amiri/MobileRoad",new Color(.20f,.40f,.50f));
             MaterialAsset("Sky","Amiri/MobileSky",Color.white);
             MaterialAsset("CarShadow","Amiri/MobileContactShadow",Color.white);
+            MaterialAsset("WeatherParticle","Amiri/WeatherParticle",Color.white);
             // Ensure imported FBX materials use a supported URP shader, keeping imported textures.
             foreach(string fbx in new[]{"CruiserMid","CruiserLow"}){
                 string path="Assets/Resources/CarModels/"+fbx+".fbx";
@@ -74,6 +79,9 @@ namespace AmiriOffroad.Native.Editor {
             if(!mat){var s=Shader.Find(shader);if(!s)throw new System.Exception("Shader not found: "+shader);mat=new Material(s);AssetDatabase.CreateAsset(mat,path);}
             if(mat.HasProperty("_Tint"))mat.SetColor("_Tint",color);
             if(mat.HasProperty("_Detail")){var detail=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Materials/SurfaceDetail.png");if(detail)mat.SetTexture("_Detail",detail);}
+            string[] props={"_Grass","_Soil","_Gravel","_Rock","_Snow","_NGrass","_NSoil","_NGravel","_NRock"};
+            string[] names={"grass","soil","grav","rock","snow","n_grass","n_soil","n_grav","n_rock"};
+            for(int i=0;i<props.Length;i++)if(mat.HasProperty(props[i])){var tex=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Materials/Original/"+names[i]+".jpg");if(tex)mat.SetTexture(props[i],tex);}
             if(mat.HasProperty("_RoadDetail"))mat.SetFloat("_RoadDetail",name=="Road"?1:0);
             EditorUtility.SetDirty(mat);
         }
