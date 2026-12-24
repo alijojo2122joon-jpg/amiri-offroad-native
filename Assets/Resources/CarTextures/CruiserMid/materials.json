@@ -541,13 +541,23 @@
     },
     {
       "file": "tex_01.jpg",
-      "sha256": "737d000296d84c1473490d4978ac4cc4ef2de3a3d3ae8aea218b2c89757a3955",
-      "bytes": 23689
+      "sha256": "1880c5082164ee19610a3bbdeced7e26872358fbd7f17800ada7e2faacaed9f5",
+      "bytes": 100482,
+      "source": "cruiser.glb",
+      "dimensions": [
+        1024,
+        1024
+      ]
     },
     {
       "file": "tex_02.jpg",
-      "sha256": "0fa075f41e4fcb68a6d9826211c11a7fec76417055f9bfbd0de9b9031c04314c",
-      "bytes": 59464
+      "sha256": "ed24c999e248b1df71e3992a2cda3baf8fdfae3ed4e3fe0c855f4c8c67c674e8",
+      "bytes": 176680,
+      "source": "cruiser.glb",
+      "dimensions": [
+        1024,
+        1024
+      ]
     },
     {
       "file": "tex_03.jpg",
@@ -561,8 +571,13 @@
     },
     {
       "file": "tex_05.jpg",
-      "sha256": "c9ac13f4a7fde454c57522c5ed4de420d422021f1c216fa6a04c7e8f92a13cd8",
-      "bytes": 36054
+      "sha256": "6e76e0ecae91a8029ae232de344ac5922293a9c30fa29d080fbc4fb73caab2fa",
+      "bytes": 115297,
+      "source": "cruiser.glb",
+      "dimensions": [
+        1024,
+        1024
+      ]
     },
     {
       "file": "tex_06.jpg",
@@ -571,8 +586,13 @@
     },
     {
       "file": "tex_07.jpg",
-      "sha256": "5d1b7e3db5ff13fb3058f8d3b0160d7b09ad70ec915db0fa168f5078f9a60578",
-      "bytes": 7200
+      "sha256": "ed27aecafe39e5b54db5d03900642c45a70f3814b4e78834f85ebe46e16b59b6",
+      "bytes": 23211,
+      "source": "cruiser.glb",
+      "dimensions": [
+        1024,
+        1024
+      ]
     },
     {
       "file": "tex_08.jpg",
@@ -581,8 +601,13 @@
     },
     {
       "file": "tex_09.jpg",
-      "sha256": "0ff13d37b874d0aa4e7990ef94daf208bfd32c135bde4c38956d5a0e1e705ae3",
-      "bytes": 15170
+      "sha256": "4fdef311bf00399608de86169867170c92050fe8bfb5ae0dabc33271699d008d",
+      "bytes": 56215,
+      "source": "cruiser.glb",
+      "dimensions": [
+        1024,
+        1024
+      ]
     },
     {
       "file": "tex_10.jpg",
