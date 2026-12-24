@@ -1,1 +1,1 @@
-Verified Android development test Build #7. This branch only assembles exact already verified APK. Not a Google Play release.
+Verified Unity Android test Build #10, 31,009,545 bytes. Publication-only branch; no Unity build triggered. Assemble chunks in lexicographic order, verify SHA-256 before prerelease upload.
