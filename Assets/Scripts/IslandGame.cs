@@ -141,7 +141,7 @@ namespace AmiriOffroad.Native {
             GUI.color=Color.white;GUI.DrawTexture(rect,value>.025f?HudSkin.PedalDown:HudSkin.Pedal,ScaleMode.StretchToFill,true);
             float inner=Mathf.Max(4,rect.width*.12f),maxBar=rect.height*.50f,barHeight=maxBar*Mathf.Clamp01(value);
             float trackW=Mathf.Max(3,rect.width*.075f),trackX=rect.xMax-inner-trackW,trackY=rect.yMax-inner-maxBar;
-            HudSkin.Fill(new Rect(trackX,trackY,trackW,maxBar),new Color(.10f,.15f,.16f,.85f));
+            HudSkin.Fill(new Rect(trackX,trackY,trackW,maxBar),new Color(.42f,.49f,.45f,.85f));
             if(value>0)HudSkin.Fill(new Rect(trackX,trackY+maxBar-barHeight,trackW,barHeight),new Color(color.r*.85f+.12f,color.g*.85f+.12f,color.b*.85f+.12f,1));
             GUI.color=Color.white;OriginalLabels.Draw(new Rect(rect.x+inner,rect.y+rect.height*.06f,rect.width-inner*2,rect.height*.25f),title=="GAS"?22:7,title);
             GUI.color=old;
@@ -180,19 +180,19 @@ namespace AmiriOffroad.Native {
         void DrawTelemetry(){
             Rect safe=DrivingUI.SafeRect();float h=safe.height,w=safe.width,x=safe.x+h*.022f,y=safe.y+h*.022f,pw=Mathf.Min(w*.29f,h*.60f),ph=h*.205f;
             if(speedStyle==null){
-                speedStyle=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=Color.white},alignment=TextAnchor.MiddleLeft};
-                hudSmall=new GUIStyle(GUI.skin.label){normal={textColor=new Color(.80f,.88f,.90f)},alignment=TextAnchor.MiddleLeft};
-                hudGear=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=new Color(.60f,.91f,.66f)},alignment=TextAnchor.MiddleCenter};
+                speedStyle=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=HudSkin.Text},alignment=TextAnchor.MiddleLeft};
+                hudSmall=new GUIStyle(GUI.skin.label){normal={textColor=HudSkin.Muted},alignment=TextAnchor.MiddleLeft};
+                hudGear=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=new Color(.16f,.46f,.34f)},alignment=TextAnchor.MiddleCenter};
             }
             speedStyle.fontSize=Mathf.RoundToInt(h*.072f);hudSmall.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.024f));hudGear.fontSize=Mathf.RoundToInt(h*.049f);
             HudSkin.DrawCard(new Rect(x,y,pw,ph));
-            HudFill(new Rect(x+h*.009f,y+h*.016f,h*.004f,ph-h*.032f),new Color(.41f,.84f,.72f,.95f));
+            HudFill(new Rect(x+h*.009f,y+h*.016f,h*.004f,ph-h*.032f),new Color(.27f,.61f,.48f,.95f));
             Rect big=new Rect(x+h*.016f,y+h*.006f,pw*.56f,h*.095f);
             GUI.Label(big,Mathf.RoundToInt(Mathf.Abs(motor.Speed)*(ui.Mph?2.23694f:3.6f)).ToString("0"),speedStyle);
             GUI.Label(new Rect(x+pw*.46f,y+h*.046f,pw*.29f,h*.036f),ui.Mph?"mph":"km/h",hudSmall);
             var gearChip=new Rect(x+pw*.77f,y+h*.016f,pw*.17f,h*.075f);HudSkin.DrawCard(gearChip);GUI.Label(gearChip,motor.GearLabel,hudGear);
             float bx=x+h*.016f,by=y+h*.105f,bw=pw-h*.032f,bh=h*.009f;
-            float rev=Mathf.Clamp01(motor.EngineRpm/5000);HudSkin.Meter(new Rect(bx,by,bw,bh),rev,rev>.83f?new Color(.95f,.45f,.24f):new Color(.41f,.84f,.72f));
+            float rev=Mathf.Clamp01(motor.EngineRpm/5000);HudSkin.Meter(new Rect(bx,by,bw,bh),rev,rev>.83f?new Color(.95f,.45f,.24f):new Color(.27f,.61f,.48f));
             string info=(ui.Fps?fps.ToString("0")+" FPS  •  ":"")+"POI "+found+"/"+data.places.Length+"  •  $"+coins;
             GUI.Label(new Rect(bx,y+h*.12f,bw,h*.033f),info,hudSmall);
             string surface=!motor.Ready?"Loading terrain…":Time.unscaledTime<statusUntil?status:motor.SurfaceName+" • "+motor.GroundedWheels+"/4 • "+(odometer/1000).ToString("0.0")+" km";

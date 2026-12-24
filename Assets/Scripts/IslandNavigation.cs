@@ -7,7 +7,7 @@ namespace AmiriOffroad.Native {
     public sealed class IslandNavigation : MonoBehaviour {
         Vector2[] nodes;List<int>[] edges;IslandGame.Place[] places;Transform player;bool[] found;
         Texture2D mapTexture,placeNames;Action<int> fastTravel;Vector2 center=new(.5f,.5f);float span=1;Rect fullRect;int panFinger=-1;Vector2 panLast;float pinchLast;bool wasPinch,dragging;float suppressUntil;Color32[] originalPixels,drawPixels;int size;List<int> route;int selected=-1;float nextReroute;Vector2 lastRouteAt;
-        float distance;bool hasPath;GUIStyle markerStyle;
+        float distance;bool hasPath;GUIStyle markerStyle,mapLabel;
         static readonly string[] Names={"Beach Camp","Lighthouse","Palm Beach","Mirror Lake","Wind Hill","Hunter Cabin","East Rocks","Pine Lake","Dark Forest","Mountain Shelter","Snow Peak","Frozen Lake","Northern Cape","Old Mine","West Bay"};
         const float Origin=-2800,Extent=5600;
         public bool IsOpen {get;private set;}
@@ -54,7 +54,7 @@ namespace AmiriOffroad.Native {
             float scroll=Input.mouseScrollDelta.y;if(Mathf.Abs(scroll)>.01f&&fullRect.Contains(GUIPos(Input.mousePosition)))Zoom(Mathf.Pow(1.3f,scroll),GUIPos(Input.mousePosition));
 #endif
         }
-        void DrawName(int i,Rect rect){if(placeNames&&i>=0&&i<15){float x=(i%3)/3f,y=1-(i/3+1)/5f;GUI.DrawTextureWithTexCoords(rect,placeNames,new Rect(x,y,1/3f,1/5f),true);}else GUI.Label(rect,i<Names.Length?Names[i]:$"Place {i+1}");}
+        void DrawName(int i,Rect rect,bool dark=false){if(placeNames&&i>=0&&i<15){float x=(i%3)/3f,y=1-(i/3+1)/5f;Color old=GUI.color;if(dark)GUI.color=HudSkin.Text;GUI.DrawTextureWithTexCoords(rect,placeNames,new Rect(x,y,1/3f,1/5f),true);GUI.color=old;}else if(dark&&mapLabel!=null)GUI.Label(rect,i<Names.Length?Names[i]:$"Place {i+1}",mapLabel);else GUI.Label(rect,i<Names.Length?Names[i]:$"Place {i+1}");}
         sealed class MinHeap {
             readonly List<(int node,float score)> h=new();
             public int Count=>h.Count;
@@ -101,10 +101,10 @@ namespace AmiriOffroad.Native {
                 var uv=new Rect(Mathf.Clamp(u-zoom/2,0,1-zoom),Mathf.Clamp(v-zoom/2,0,1-zoom),zoom,zoom);
                 HudSkin.DrawCard(new Rect(r.x-5,r.y-5,r.width+10,r.height+Mathf.Max(28,h*.06f)+10));DrawMap(r,uv,false);var mapButton=HudSkin.Button();mapButton.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.023f));if(GUI.Button(new Rect(r.x,r.yMax,r.width,Mathf.Max(28,h*.06f)),selected<0?"MAP":(distance/1000).ToString("0.0")+" km • MAP",mapButton)){IsOpen=true;center=new(.5f,.5f);span=1;}
             }else{
-                HudSkin.Fill(new Rect(0,0,w,h),new Color(.018f,.035f,.043f,.95f));float mapSize=Mathf.Min(h*.83f,w*.65f);var r=new Rect(w*.42f-mapSize*.5f,h*.1f,mapSize,mapSize);fullRect=r;DrawMap(r,ViewUV(),true);
-                float panelX=r.xMax+18,panelW=Mathf.Max(100,w-panelX-15);HudSkin.DrawCard(new Rect(panelX-6,h*.08f,panelW+12,h*.87f));var mapAction=HudSkin.Button();mapAction.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.027f));
-                if(selected<0)GUI.Label(new Rect(panelX,h*.12f,panelW,40),"Tap a discovery marker");else if(found[selected])DrawName(selected,new Rect(panelX,h*.12f,panelW,45));else GUI.Label(new Rect(panelX,h*.12f,panelW,40),"Undiscovered location");
-                if(selected>=0){GUI.Label(new Rect(panelX,h*.24f,panelW,44),hasPath?(distance/1000).ToString("0.0")+" km by trail":"No trail — direct bearing");if(GUI.Button(new Rect(panelX,h*.34f,panelW,h*.09f),"CLEAR ROUTE",mapAction))SetTarget(-1);}
+                HudSkin.Fill(new Rect(0,0,w,h),new Color(.86f,.86f,.82f,.98f));float mapSize=Mathf.Min(h*.83f,w*.65f);var r=new Rect(w*.42f-mapSize*.5f,h*.1f,mapSize,mapSize);fullRect=r;DrawMap(r,ViewUV(),true);
+                float panelX=r.xMax+18,panelW=Mathf.Max(100,w-panelX-15);HudSkin.DrawCard(new Rect(panelX-6,h*.08f,panelW+12,h*.87f));var mapAction=HudSkin.Button();mapAction.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.027f));if(mapLabel==null)mapLabel=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,wordWrap=true,normal={textColor=HudSkin.Text}};mapLabel.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.024f));
+                if(selected<0)GUI.Label(new Rect(panelX,h*.12f,panelW,40),"Tap a discovery marker",mapLabel);else if(found[selected])DrawName(selected,new Rect(panelX,h*.12f,panelW,45),true);else GUI.Label(new Rect(panelX,h*.12f,panelW,40),"Undiscovered location",mapLabel);
+                if(selected>=0){GUI.Label(new Rect(panelX,h*.24f,panelW,44),hasPath?(distance/1000).ToString("0.0")+" km by trail":"No trail — direct bearing",mapLabel);if(GUI.Button(new Rect(panelX,h*.34f,panelW,h*.09f),"CLEAR ROUTE",mapAction))SetTarget(-1);}
                 if(selected>=0&&found[selected]&&GUI.Button(new Rect(panelX,h*.47f,panelW,h*.09f),"TRAVEL HERE",mapAction)){fastTravel?.Invoke(selected);IsOpen=false;}
                 if(GUI.Button(new Rect(panelX,h*.60f,panelW*.30f,h*.09f),"+",mapAction))Zoom(1.5f,r.center);
                 if(GUI.Button(new Rect(panelX+panelW*.34f,h*.60f,panelW*.30f,h*.09f),"-",mapAction))Zoom(1/1.5f,r.center);
