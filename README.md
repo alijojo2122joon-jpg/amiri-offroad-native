@@ -1,1 +1,1 @@
-Verified Android test build 12. Publication-only branch. APK assembled from chunks; not an official store release.
+Verified Android development build 13. Isolated publication branch, not Unity source.

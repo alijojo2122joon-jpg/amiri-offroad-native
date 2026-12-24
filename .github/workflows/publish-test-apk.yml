@@ -18,17 +18,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat chunks/part-* > amiri-offroad-v12.apk
-          test "$(stat -c%s amiri-offroad-v12.apk)" = 39540145
-          echo "7ba3a2b57d4137d1705e31aa5e415f99557483f93681e58295cfbfa6b2e30992  amiri-offroad-v12.apk" | sha256sum --check
+          cat chunks/part-* > amiri-offroad-v13.apk
+          test "$(stat -c%s amiri-offroad-v13.apk)" = 39764228
+          echo "2535284ab938a2f60df86701f1cc81003facc28e6d454019554b4bc4c10b129c  amiri-offroad-v13.apk" | sha256sum --check
       - name: Upload public test asset as a pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view test-build-12 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view test-build-13 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Test release already exists; not overwriting it."
             exit 0
           fi
-          gh release create test-build-12 amiri-offroad-v12.apk --repo "$GITHUB_REPOSITORY" --target main --prerelease --title "Amiri Offroad Native — Android test 12" --notes "Development test only. Unity Build #12: mountain terrain, cabin steering, wider snowfall, lighting, dashboard, engine audio, camera feel and mobile terrain optimization. Not a Google Play release."
+          gh release create test-build-13 amiri-offroad-v13.apk --repo "$GITHUB_REPOSITORY" --target main --prerelease --title "Amiri Offroad Native — Android test 13" --notes "Development test only. Unity Build #13: shared road-terrain collision surface, mountain routes, controls, labels, wheel effects and adaptive terrain detail. Not a Google Play release."
