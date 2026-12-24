@@ -12,6 +12,7 @@ Shader "Amiri/MobileVertexColor" {
   #pragma multi_compile_fog
   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+ #include "VehicleLighting.hlsl"
   TEXTURE2D(_Detail);SAMPLER(sampler_Detail);
   TEXTURE2D(_Grass);SAMPLER(sampler_Grass);
   TEXTURE2D(_Soil);SAMPLER(sampler_Soil);
@@ -79,6 +80,7 @@ Shader "Amiri/MobileVertexColor" {
    }
    Light sun=GetMainLight();half l=.43+.57*saturate(dot(n,sun.direction));half3 lit=lerp(half3(.24,.29,.39),sun.color,saturate(l));
    half3 col=dc*rel*_Tint.rgb*(.8*l+.20)*max(lit,.21)*(1-.30*_Wet*i.color.a);
+   col+=dc*rel*_Tint.rgb*AmiriHeadlamps(i.world,n);
    return half4(MixFog(col,i.fog),1);
   }
   ENDHLSL

@@ -54,7 +54,7 @@ namespace AmiriOffroad.Native.Editor {
                 mat.SetOverrideTag("RenderType",glass?"Transparent":"Opaque");mat.renderQueue=glass?(int)RenderQueue.Transparent:(int)RenderQueue.Geometry;
                 if(glass)mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");else mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 mat.DisableKeyword("_ALPHATEST_ON");mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                bool lamp=lower=="flsh"||lower.Contains("generic_detail2")||lower.Contains("vehiclelights128");
+                bool lamp=lower=="flsh"||lower=="ligh"||lower=="glass_tail_light"||lower=="xt_5_red"||lower.Contains("generic_detail2")||lower.Contains("vehiclelights128");
                 if(lamp){mat.EnableKeyword("_EMISSION");mat.SetTexture("_EmissionMap",tex);mat.SetColor("_EmissionColor",Color.black);}
                 EditorUtility.SetDirty(mat);mappings[p.name]=mat;importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material),p.name),mat);
             }

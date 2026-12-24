@@ -21,6 +21,10 @@ namespace AmiriOffroad.Native {
         public Vector3 DriverCamera{get;private set;}=new Vector3(-.40f,1.52f,.05f);public Vector3 HoodCamera{get;private set;}=new Vector3(0,1.38f,1.10f);
         public float WeatherGrip=1;public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
         Light[] headlights;AudioSource effects;Transform cabinSteering;
+        readonly List<LampSurface> lamps=new();MaterialPropertyBlock lampBlock;int lampState=-1;
+        sealed class LampSurface{public Renderer Renderer;public int Slot,Kind;}
+        static readonly int BeamLeft=Shader.PropertyToID("_AmiriHeadlampLeft"),BeamRight=Shader.PropertyToID("_AmiriHeadlampRight"),BeamDir=Shader.PropertyToID("_AmiriHeadlampDirection");
+        static readonly int Emission=Shader.PropertyToID("_EmissionColor");
         Rigidbody body;LODGroup detailGroup;AudioSource idle,engine,gravel;float steer,steeringDemand;int forcedLOD=-2;
         static readonly string[] Keys={"wheel_fr","wheel_fl","wheel_rr","wheel_rl"};
         static readonly Vector3[] Hull={new(-.92f,.25f,-2.2f),new(.92f,.25f,-2.2f),new(-.92f,.25f,2.2f),new(.92f,.25f,2.2f),new(-.94f,1.35f,-1.2f),new(.94f,1.35f,-1.2f),new(-.94f,1.5f,1.2f),new(.94f,1.5f,1.2f)};
@@ -38,7 +42,7 @@ namespace AmiriOffroad.Native {
             idle=Loop("r_idle",.15f);engine=Loop("r_fast",0);gravel=Loop("gravel",0);
             effects=gameObject.AddComponent<AudioSource>();effects.spatialBlend=0;effects.playOnAwake=false;
             headlights=new Light[2];for(int i=0;i<2;i++){var go=new GameObject("Cruiser headlight");go.transform.SetParent(transform,false);go.transform.localPosition=new Vector3(i==0?-.78f:.78f,.88f,2.35f);go.transform.localRotation=Quaternion.Euler(4,0,0);var light=go.AddComponent<Light>();light.type=LightType.Spot;light.range=38;light.spotAngle=52;light.intensity=2.5f;light.color=new Color(1,.92f,.77f);light.shadows=LightShadows.None;light.enabled=false;headlights[i]=light;}
-            foreach(var v in GetComponentsInChildren<Renderer>(true)){var mats=v.sharedMaterials;for(int i=0;i<mats.Length;i++){var m=mats[i];if(m&&IsOriginalLamp(m.name)&&m.HasProperty("_EmissionColor"))m.EnableKeyword("_EMISSION");}}
+            CacheLamps();UpdateLamps();
 
             Settle(spawn,0);ApplyTuning();
         }
@@ -97,11 +101,44 @@ namespace AmiriOffroad.Native {
         public void ToggleEngine(){EngineOn=!EngineOn;autoReverse=false;reverseHold=0;if(EngineOn)PlayEffect("r_start",.8f);}
         public void Horn(){PlayEffect("horn",.85f);}
         void PlayEffect(string name,float volume){if(!effects||NativeUpdateGate.IsBlocked)return;var clip=Resources.Load<AudioClip>("Audio/"+name);if(clip)effects.PlayOneShot(clip,volume);}
-        static bool IsOriginalLamp(string name){string n=name.ToLowerInvariant();return n=="flsh"||n.Contains("generic_detail2")||n.Contains("vehiclelights128")||n.Contains("headlight");}
-        public void ToggleLights(){
-            LightsOn=!LightsOn;if(headlights!=null)foreach(var l in headlights)if(l)l.enabled=LightsOn;
-            foreach(var v in GetComponentsInChildren<Renderer>(true)){var mats=v.sharedMaterials;for(int i=0;i<mats.Length;i++){var m=mats[i];if(!m||!IsOriginalLamp(m.name)||!m.HasProperty("_EmissionColor"))continue;var b=new MaterialPropertyBlock();v.GetPropertyBlock(b,i);b.SetColor("_EmissionColor",LightsOn?(m.name.ToLowerInvariant().Contains("vehiclelights128")?new Color(.9f,.12f,.08f):new Color(1.25f,1.08f,.83f)):Color.black);v.SetPropertyBlock(b,i);}}
+        void CacheLamps(){
+            lampBlock=new MaterialPropertyBlock();
+            foreach(var r in GetComponentsInChildren<Renderer>(true)){
+                string rn=r.name.ToLowerInvariant();int kind=rn.Contains("headlight")?1:rn.Contains("taillight_lightback")?3:rn.Contains("taillight")?2:0;
+                if(kind==0)continue;
+                var materials=r.sharedMaterials;for(int i=0;i<materials.Length;i++){
+                    var m=materials[i];if(!m||!m.HasProperty(Emission))continue;
+                    m.EnableKeyword("_EMISSION");lamps.Add(new LampSurface{Renderer=r,Slot=i,Kind=kind});
+                }
+            }
+            Debug.Log("Original Cruiser lamp slots: "+lamps.Count);
         }
+        public void ToggleLights(){LightsOn=!LightsOn;UpdateLamps();}
+        void UpdateLamps(){
+            bool braking=Brake>.12f&&Gear!=2&&!InputSuspended;bool reverse=Gear==-1;
+            int next=(LightsOn?1:0)|(braking?2:0)|(reverse?4:0);
+            if(lampState!=next){
+                lampState=next;if(headlights!=null)foreach(var l in headlights)if(l)l.enabled=LightsOn;
+                foreach(var lamp in lamps){
+                    if(!lamp.Renderer)continue;
+                    Color c=Color.black;
+                    if(lamp.Kind==1&&LightsOn)c=new Color(2.7f,2.35f,1.7f);
+                    else if(lamp.Kind==2)c=braking?new Color(3.1f,.055f,.025f):LightsOn?new Color(.84f,.035f,.018f):Color.black;
+                    else if(lamp.Kind==3)c=reverse?new Color(2.25f,2.12f,1.9f):Color.black;
+                    lamp.Renderer.GetPropertyBlock(lampBlock,lamp.Slot);lampBlock.SetColor(Emission,c);lamp.Renderer.SetPropertyBlock(lampBlock,lamp.Slot);lampBlock.Clear();
+                }
+            }
+            // Terrain and road use a lightweight custom URP shader (not the
+            // additional-light Lit pass). Send the physical beams explicitly.
+            if(headlights!=null&&headlights.Length==2&&headlights[0]&&headlights[1]){
+                Vector3 l=headlights[0].transform.position,r=headlights[1].transform.position,d=headlights[0].transform.forward;
+                Shader.SetGlobalVector(BeamLeft,new Vector4(l.x,l.y,l.z,LightsOn?1:0));
+                Shader.SetGlobalVector(BeamRight,new Vector4(r.x,r.y,r.z,0));
+                Shader.SetGlobalVector(BeamDir,new Vector4(d.x,d.y,d.z,0));
+            }
+        }
+        void LateUpdate(){UpdateLamps();}
+        void OnDestroy(){Shader.SetGlobalVector(BeamLeft,Vector4.zero);}
         float WheelSteer(Wheel w){float angle=steeringDemand;if(Mathf.Abs(angle)<.001f)return angle;const float wb=2.82f;float radius=wb/Mathf.Tan(Mathf.Abs(angle));float actual=Mathf.Atan(wb/Mathf.Max(1.2f,radius-Mathf.Sign(angle)*w.at.x))*Mathf.Sign(angle);return Mathf.Lerp(angle,actual,.65f);}
         void Update(){bool blocked=NativeUpdateGate.IsBlocked;if(idle)idle.mute=blocked||!EngineOn;if(engine)engine.mute=blocked||!EngineOn;if(gravel)gravel.mute=blocked;if(effects)effects.mute=blocked;}
         void FixedUpdate(){
