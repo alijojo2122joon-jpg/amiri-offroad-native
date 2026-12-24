@@ -1,0 +1,13 @@
+{
+  "changed_samples": 6398,
+  "max_lift_m": 63.998085021972656,
+  "max_cut_m": -24.0,
+  "min_modified_height": 20.0797061920166,
+  "route_32m_exact": true,
+  "water_and_high_mountains_exact": true,
+  "waterfall_reserve_exact": true,
+  "route_bytes_exact": true,
+  "new_island": false,
+  "forest_ridges": 8,
+  "forest_gullies": 4
+}

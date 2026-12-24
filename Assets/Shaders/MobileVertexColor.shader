@@ -99,6 +99,15 @@ Shader "Amiri/MobileVertexColor" {
     half strata=.93+.07*sin(i.world.y*1.7+macro.r*5.2);
     half3 chalk=lerp(half3(.48,.49,.45),half3(.76,.71,.60),macro.r)*strata;
     dc=lerp(dc,chalk,limestone*.76);
+    // Interior forest floor: moss-covered rock, damp organic soil and
+    // patchy leaf litter beneath actual geometry. No extra texture fetch.
+    half forest=(1-smoothstep(1420,1920,abs(i.world.x)))*smoothstep(-130,100,i.world.z)*(1-smoothstep(930,1240,i.world.z));
+    forest*=smoothstep(13,35,i.world.y)*(1-smoothstep(185,250,i.world.y))*(1-_SnowAmount);
+    half moss=forest*smoothstep(.35,.70,macro.g)*smoothstep(.24,.80,n.y);
+    half leaf=forest*(1-rock)*smoothstep(.31,.72,macro.r)*.36;
+    dc=lerp(dc,half3(.18,.29,.15),moss*.54);
+    dc=lerp(dc,half3(.30,.24,.15),leaf);
+    rel=lerp(rel,rel*.78,forest*(.30+.30*_Wet));
     half roadMask=SAMPLE_TEXTURE2D(_RoadMask,sampler_RoadMask,(i.uv*192.0+1.0)/194.0).r;
     half roadMix=smoothstep(.08,.29,roadMask);
     if(roadMix>.005){
