@@ -8,7 +8,7 @@ namespace AmiriOffroad.Native {
         readonly Color nightTop=Hex("#0b1630"),nightMid=Hex("#1a2a48"),nightHor=Hex("#283a55"),dayTop=Hex("#4a8fd0"),dayMid=Hex("#9cc6e4"),dayHor=Hex("#e6e3d2");
         readonly Color rain=Hex("#7d8790"),snow=Hex("#d9dee3"),sand=Hex("#b8875a"),fog=Hex("#c6cbcf"),dusk=Hex("#f4a96e");
         Light sun;Material sky,terrain,road,water;Transform player;Camera viewCamera;ParticleSystem precipitation,widePrecipitation;Material particleMat;
-        AudioSource rainAudio,windAudio;public Weather Current{get;private set;}=Weather.Clear;public float Amount{get;private set;}public float Wet{get;private set;}public float SnowCover{get;private set;}
+        AudioSource rainAudio,rainRoofAudio,windAudio;public bool Cabin;public float VehicleSpeed;float rainGain,roofGain,windGain;public Weather Current{get;private set;}=Weather.Clear;public float Amount{get;private set;}public float Wet{get;private set;}public float SnowCover{get;private set;}
         public int WeatherChoice {get;set;}public int HourChoice{get;set;}public int Quality{get;set;}=1;
         public float Hour{get;private set;}
         float snowThreshold;float tick;bool blocked;float reflectionAt;Cubemap reflection;Color[] reflectionPixels;Color lastReflectionTop,lastReflectionHorizon;
@@ -21,7 +21,7 @@ namespace AmiriOffroad.Native {
         public void Init(Light l,Material skyMat,Material t,Material r,Material w,Transform view,Camera cam){
             sun=l;sky=skyMat;terrain=t;road=r;water=w;player=view;viewCamera=cam;
             uint seed=901;float[] a=new float[500];for(int i=0;i<a.Length;i++){float angle=Rand(ref seed)*6.283f,rad=Mathf.Sqrt(Rand(ref seed))*2600;a[i]=Noise((40000+Mathf.Cos(angle)*rad)*.0007f,(-20000+Mathf.Sin(angle)*rad)*.0007f);}Array.Sort(a);snowThreshold=a[150];
-            rainAudio=Loop("rain");windAudio=Loop("r_windin");
+            rainAudio=Loop("mix_rain");rainRoofAudio=Loop("mix_rainroof");windAudio=Loop("mix_r_windin");
             var template=Resources.Load<Material>("Materials/WeatherParticle");
             if(template)particleMat=new Material(template);
             precipitation=CreateEmitter("Near weather",40,8,800);
@@ -97,7 +97,7 @@ namespace AmiriOffroad.Native {
             if(Noise(x*.0007f,z*.0007f)>snowThreshold){uint seed=(uint)(7717+Math.Floor(clock/24));float ds=7+Rand(ref seed)*9,ns=19+Rand(ref seed)*9;return Mathf.Repeat(Hour-ds,24)<2||Mathf.Repeat(Hour-ns,24)<2?Weather.Snow:Weather.Clear;}
             if(p.y>70&&Noise(x*.0011f+3.1f,z*.0011f+1.7f)>.6f)return Weather.Sand;return Weather.Rain;
         }
-        void Update(){if(!player||!sun)return;float dt=Time.unscaledDeltaTime;blocked=NativeUpdateGate.IsBlocked;Apply(dt);}
+        void Update(){if(!player||!sun)return;float dt=Time.unscaledDeltaTime;blocked=NativeUpdateGate.IsBlocked;Shader.SetGlobalMatrix("_AmiriCarWorldToLocal",player.worldToLocalMatrix);Shader.SetGlobalFloat("_AmiriCabinClip",1);Apply(dt);}
         void Apply(float dt){
             double clock=(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()/1000.0/1200+.371)*24;
             int hour=Mathf.Clamp(HourChoice,0,hours.Length-1);Hour=hour==0?(float)(clock%24):hours[hour];
@@ -118,7 +118,12 @@ namespace AmiriOffroad.Native {
             if(sky){sky.SetColor("_Top",top);sky.SetColor("_Mid",mid);sky.SetColor("_Horizon",hor);sky.SetVector("_SunDirection",dir);sky.SetFloat("_SunVisible",day*(1-wa*.9f)*(1-vis*.85f));}
             if(water){water.SetColor("_SkyHorizon",hor);water.SetColor("_SkyMid",mid);water.SetFloat("_PhotoQuality",Quality);}RenderSettings.fogColor=hor;float far=Quality==0?430:Quality==1?630:1180;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(Quality==0?190:Quality==1?260:420,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
             terrain.SetFloat("_Wet",Wet);terrain.SetFloat("_SnowAmount",SnowCover);terrain.SetFloat("_PhotoQuality",Quality);road.SetFloat("_Wet",Wet);road.SetFloat("_SnowAmount",SnowCover);
-            if(rainAudio){rainAudio.mute=blocked;rainAudio.volume=.24f*ra;}if(windAudio){windAudio.mute=blocked;windAudio.volume=.16f*Mathf.Max(sa,sn);}
+            float audioLerp=1-Mathf.Exp(-dt*4);
+            rainGain=Mathf.Lerp(rainGain,ra*(Cabin?.06f:.55f),audioLerp);
+            roofGain=Mathf.Lerp(roofGain,ra*(Cabin?.40f:.035f),audioLerp);
+            float speedWind=Mathf.Pow(Mathf.Clamp01(Mathf.Abs(VehicleSpeed)/42),2);
+            windGain=Mathf.Lerp(windGain,Mathf.Max(Mathf.Max(sa,sn)*.27f,speedWind*.46f)*(Cabin?.25f:1),audioLerp);
+            if(rainAudio){rainAudio.mute=blocked;rainAudio.volume=rainGain;}if(rainRoofAudio){rainRoofAudio.mute=blocked;rainRoofAudio.volume=roofGain;}if(windAudio){windAudio.mute=blocked;windAudio.volume=windGain;}
             // Two bounded camera-relative fields give the entire view natural
             // snowfall. Already-emitted flakes stay in world space.
             Vector3 cp=viewCamera?viewCamera.transform.position:player.position;
@@ -128,6 +133,6 @@ namespace AmiriOffroad.Native {
             UpdateEmitter(precipitation,false,cp,fw,ra,sn,sa,refresh);
             UpdateEmitter(widePrecipitation,true,cp,fw,ra,sn,sa,refresh);
         }
-        void OnDestroy(){if(particleMat)Destroy(particleMat);if(reflection){RenderSettings.defaultReflectionMode=UnityEngine.Rendering.DefaultReflectionMode.Skybox;Destroy(reflection);}}
+        void OnDestroy(){Shader.SetGlobalFloat("_AmiriCabinClip",0);if(particleMat)Destroy(particleMat);if(reflection){RenderSettings.defaultReflectionMode=UnityEngine.Rendering.DefaultReflectionMode.Skybox;Destroy(reflection);}}
     }
 }

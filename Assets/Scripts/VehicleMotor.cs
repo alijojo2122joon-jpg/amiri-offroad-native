@@ -26,7 +26,7 @@ namespace AmiriOffroad.Native {
         sealed class LampSurface{public Renderer Renderer;public int Slot,Kind;}
         static readonly int BeamLeft=Shader.PropertyToID("_AmiriHeadlampLeft"),BeamRight=Shader.PropertyToID("_AmiriHeadlampRight"),BeamDir=Shader.PropertyToID("_AmiriHeadlampDirection");
         static readonly int Emission=Shader.PropertyToID("_EmissionColor");
-        Rigidbody body;LODGroup detailGroup;AudioSource idle,engine,gravel;float steer,steeringDemand;float shiftAt;int forcedLOD=-2;
+        Rigidbody body;LODGroup detailGroup;DriveAudioMixer audioMixer;public bool CabinAudio;float steer,steeringDemand;float shiftAt;int forcedLOD=-2;
         static readonly string[] Keys={"wheel_fr","wheel_fl","wheel_rr","wheel_rl"};
         static readonly Vector3[] Hull={new(-.92f,.25f,-2.2f),new(.92f,.25f,-2.2f),new(-.92f,.25f,2.2f),new(.92f,.25f,2.2f),new(-.94f,1.35f,-1.2f),new(.94f,1.35f,-1.2f),new(-.94f,1.5f,1.2f),new(.94f,1.5f,1.2f)};
         float Level(float x,float z)=>WaterLevel!=null?WaterLevel(x,z):0;
@@ -40,7 +40,7 @@ namespace AmiriOffroad.Native {
             var visual=Instantiate(model,transform);visual.name="Cruiser original model";OrientAndWheels(visual,true);MeasureCamera(visual);var renderers=visual.GetComponentsInChildren<Renderer>();BuildCabinSteering(visual);
             foreach(string k in Keys)if(!wheels.Exists(w=>w.key==k))wheels.Add(new Wheel{key=k,at=new Vector3(k.EndsWith("r")?-.88f:.88f,.43f,k.Contains("_f")?1.45f:-1.35f),radius=.43f});
             if(low){var detail=Instantiate(low,transform);detail.name="Cruiser low detail";OrientAndWheels(detail,false);detailGroup=gameObject.AddComponent<LODGroup>();detailGroup.SetLODs(new[]{new LOD(.035f,renderers),new LOD(.001f,detail.GetComponentsInChildren<Renderer>())});detailGroup.RecalculateBounds();}
-            idle=Loop("r_idle",.15f);engine=Loop("r_fast",0);gravel=Loop("gravel",0);
+            audioMixer=gameObject.AddComponent<DriveAudioMixer>();audioMixer.Init();
             effects=gameObject.AddComponent<AudioSource>();effects.spatialBlend=0;effects.playOnAwake=false;CreateTireSpray();var trackObject=new GameObject("Cruiser tire tracks");tracks=trackObject.AddComponent<TireTrail>();tracks.Init();
             headlights=new Light[2];for(int i=0;i<2;i++){var go=new GameObject("Cruiser headlight");go.transform.SetParent(transform,false);go.transform.localPosition=new Vector3(i==0?-.78f:.78f,.88f,2.35f);go.transform.localRotation=Quaternion.Euler(4,0,0);var light=go.AddComponent<Light>();light.type=LightType.Spot;light.range=38;light.spotAngle=52;light.intensity=2.5f;light.color=new Color(1,.92f,.77f);light.shadows=LightShadows.None;light.enabled=false;headlights[i]=light;}
             CacheLamps();CachePaint();UpdateLamps();
@@ -89,7 +89,6 @@ namespace AmiriOffroad.Native {
                 visuals.Add(new VisualWheel{wheel=wheel,steer=pivot,roll=roll,neutralAt=pivot.localPosition,neutral=pivot.localRotation,front=key.Contains("_f")});
             }
         }
-        AudioSource Loop(string clip,float volume){var a=gameObject.AddComponent<AudioSource>();a.clip=Resources.Load<AudioClip>("Audio/"+clip);a.loop=true;a.spatialBlend=0;a.volume=volume;if(a.clip)a.Play();return a;}
         public void SetLowDetail(bool low){int lod=low?1:-1;if(detailGroup&&forcedLOD!=lod){detailGroup.ForceLOD(lod);forcedLOD=lod;}}
         public void ResetAt(Vector3 p,float yaw=0){Settle(p,yaw);Speed=0;steer=0;steeringDemand=0;reverseHold=0;autoReverse=false;Gear=1;foreach(var w in wheels){w.compression=0;w.spin=0;}if(tracks)tracks.ResetAll();}
         void Settle(Vector3 p,float yaw){
@@ -99,8 +98,8 @@ namespace AmiriOffroad.Native {
             foreach(var w in wheels){Vector3 pt=rotation*w.at;y+=Ground(p.x+pt.x,p.z+pt.z)+w.radius-pt.y;}
             p.y=y/Mathf.Max(1,wheels.Count)+.035f;body.position=p;body.rotation=rotation;
         }
-        public void ToggleEngine(){EngineOn=!EngineOn;autoReverse=false;reverseHold=0;if(EngineOn)PlayEffect("r_start",.8f);}
-        public void Horn(){PlayEffect("horn",.85f);}
+        public void ToggleEngine(){EngineOn=!EngineOn;autoReverse=false;reverseHold=0;if(EngineOn)PlayEffect("r_start",.45f);}
+        public void Horn(){PlayEffect("horn",.42f);}
         void PlayEffect(string name,float volume){if(!effects||NativeUpdateGate.IsBlocked)return;var clip=Resources.Load<AudioClip>("Audio/"+name);if(clip)effects.PlayOneShot(clip,volume);}
         void CreateTireSpray(){
             var mat=Resources.Load<Material>("Materials/WeatherParticle");if(!mat)return;
@@ -196,7 +195,7 @@ namespace AmiriOffroad.Native {
         void LateUpdate(){UpdateLamps();UpdatePaintWetness();}
         void OnDestroy(){Shader.SetGlobalVector(BeamLeft,Vector4.zero);if(tracks)Destroy(tracks.gameObject);}
         float WheelSteer(Wheel w){float angle=steeringDemand;if(Mathf.Abs(angle)<.001f)return angle;const float wb=2.82f;float radius=wb/Mathf.Tan(Mathf.Abs(angle));float actual=Mathf.Atan(wb/Mathf.Max(1.2f,radius-Mathf.Sign(angle)*w.at.x))*Mathf.Sign(angle);return Mathf.Lerp(angle,actual,.65f);}
-        void Update(){bool blocked=NativeUpdateGate.IsBlocked;if(idle)idle.mute=blocked||!EngineOn;if(engine)engine.mute=blocked||!EngineOn;if(gravel)gravel.mute=blocked;if(effects)effects.mute=blocked;}
+        void Update(){bool blocked=NativeUpdateGate.IsBlocked;if(effects)effects.mute=blocked;if(audioMixer&&(!Ready||blocked))audioMixer.Tick(780,0,0,EngineOn,CabinAudio,IslandTerrainPhysics.Surface.Grass,false,blocked,Time.unscaledDeltaTime);}
         void FixedUpdate(){
             if(Map==null||body==null)return;float dt=Time.fixedDeltaTime;Vector3 p=body.position;
             if(!Map.Contains(p.x,p.z)){ResetAt(new Vector3(0,Ground(0,-1900)+.18f,-1900));return;}
@@ -277,10 +276,7 @@ namespace AmiriOffroad.Native {
             float target=Gear==0||Gear==2?780+gas*3100:Mathf.Clamp(wheelRpm*ratio*4.1f+gas*850,780,4700);
             if(!EngineOn)target=0;
             EngineRpm=Mathf.Lerp(EngineRpm,target,1-Mathf.Exp(-dt*(target>EngineRpm?6:8)));
-            float rev=Mathf.Clamp01((EngineRpm-780)/3900);
-            if(idle){idle.pitch=Mathf.Lerp(idle.pitch,.92f+rev*.48f,dt*6);idle.volume=Mathf.Lerp(idle.volume,EngineOn?.20f*(1-rev)*(1-.30f*gas):0,dt*6);}
-            if(engine){engine.pitch=Mathf.Lerp(engine.pitch,.66f+rev*1.16f,dt*6);engine.volume=Mathf.Lerp(engine.volume,EngineOn?(rev*.24f+gas*.075f)*Mathf.Clamp01((EngineRpm-700)/600):0,dt*6);}
-            if(gravel)gravel.volume=Mathf.Lerp(gravel.volume,surface==IslandTerrainPhysics.Surface.Gravel?.12f*Mathf.Clamp01(kph/35f):0,dt*6);
+            if(audioMixer)audioMixer.Tick(EngineRpm,Speed,gas,EngineOn,CabinAudio,surface,effects&&effects.isPlaying,NativeUpdateGate.IsBlocked,dt);
         }
     }
 }
