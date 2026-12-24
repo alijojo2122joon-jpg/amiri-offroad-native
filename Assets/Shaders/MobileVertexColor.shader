@@ -48,7 +48,7 @@ Shader "Amiri/MobileVertexColor" {
    half snow=saturate(smoothstep(.45,.7,hi)*(1-smoothstep(.05,.14,hi-lo))*(1-green)+_SnowAmount*smoothstep(.55,.88,n.y));
    half wr=rock,ws=snow*(1-wr),wg=green*(1-wr)*(1-ws),wv=smoothstep(.42,.66,macro.b)*(1-wr)*(1-ws)*(1-wg)*.85;
    half wo=max(0,1-wr-ws-wg-wv);
-   half3 rel=half3(1,1,1);
+   half3 rel=half3(1,1,1),rockBump=0;
    if(i.color.a>.5){
     // Low-quality keeps original coarse photo; near detail uses original scale as well.
     float2 uv=_PhotoQuality<.5?b:a;
@@ -65,6 +65,15 @@ Shader "Amiri/MobileVertexColor" {
      if(axis.y>.015)sampleRock+=axis.y*SAMPLE_TEXTURE2D(_Rock,sampler_Rock,q.xz).rgb;
      if(axis.z>.015)sampleRock+=axis.z*SAMPLE_TEXTURE2D(_Rock,sampler_Rock,q.xy).rgb;
      sampleRock/=max(dot(axis,step(.015,axis)),.001);
+     // Proper triplanar rock normal projection: tangent vectors follow each
+     // rock face rather than stretching the top-down normal up a cliff.
+     if(_PhotoQuality>1.5&&nearWeight>.05){
+       half3 px=0,py=0,pz=0;
+       if(axis.x>.015){half3 t=SAMPLE_TEXTURE2D(_NRock,sampler_NRock,q.zy).rgb*2-1;px=half3(0,t.y,t.x)*axis.x;}
+       if(axis.y>.015){half3 t=SAMPLE_TEXTURE2D(_NRock,sampler_NRock,q.xz).rgb*2-1;py=half3(t.x,0,t.y)*axis.y;}
+       if(axis.z>.015){half3 t=SAMPLE_TEXTURE2D(_NRock,sampler_NRock,q.xy).rgb*2-1;pz=half3(t.x,t.y,0)*axis.z;}
+       rockBump=px+py+pz;rockBump-=n*dot(rockBump,n);
+     }
      rel+=wr*calibrated(sampleRock,half3(.475,.316,.189),half3(.204,.088,.033));
      dc=lerp(dc,lerp(half3(.36,.32,.27),half3(.55,.50,.43),macro.r),wr*.75);
     }
@@ -74,7 +83,7 @@ Shader "Amiri/MobileVertexColor" {
      if(wo>.025)bump+=wo*(SAMPLE_TEXTURE2D(_NSoil,sampler_NSoil,a).rgb*2-1);
      if(wv>.025)bump+=wv*(SAMPLE_TEXTURE2D(_NGravel,sampler_NGravel,a*1.3).rgb*2-1);
      // The rock normal must not use top projection on steep slopes; keep geometric lighting there.
-     n=normalize(n+half3(bump.x,0,bump.y)*.26*nearWeight*(1-wr));
+     n=normalize(n+half3(bump.x,0,bump.y)*.26*nearWeight*(1-wr)+rockBump*.24*nearWeight*wr);
     }
     rel=lerp(half3(1,1,1),rel,lerp(.48,1,nearWeight));dc=lerp(dc,half3(.78,.83,.86),_SnowAmount*smoothstep(.55,.88,n.y));
     half roadMask=SAMPLE_TEXTURE2D(_RoadMask,sampler_RoadMask,(i.uv*128.0+1.0)/130.0).r;

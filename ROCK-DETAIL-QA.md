@@ -1,0 +1,1 @@
+Stage28 optional close-range high-graphics rock normals use actual original rock normal map on three axes, slope-weighted tangents projected onto world geometric normal. No top-only stretched normal, no extra samples on medium/low or far terrain. Shader structural check passed; hardware render/quality tests pending. Separate from running Build13.
