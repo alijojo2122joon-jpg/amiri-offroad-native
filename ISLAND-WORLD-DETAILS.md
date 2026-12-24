@@ -1,0 +1,5 @@
+# Combined island visual candidate (one island)
+Base: stage11-island-post-build10; includes the original photographic terrain, day-night and weather, car textures, menu, touch cameras, windshield wipers and textured woodland with mobile LOD.
+- Original waterNrm seeded 14 wave train algorithm reproduced into a 256x256 linear texture (SHA256 47802c3023844ce880c7bf53089a1da14d44f2cc29f8f02311a66e5f2bb1180c). Exact original world-space three-layer drift speeds and Fresnel palette logic; low quality uses two layers. Sun and sky tint synchronised with day-night/weather. Sea extends 16 km in diameter; all 3 island lakes remain.
+- Original gold discovery beams 110m high, 1.6m radius and additive alpha; they hide on discovery. Camp and cabin POI placement follows original deterministic 17m placement avoiding trails. Timber cabins are native approximations because original cabin1/2/3 assets are not present in the supplied original repository listing.
+- C# syntax and ripple texture checked. Unity build, shader compilation, physical Android FPS and material rendering remain unverified. No branches for Bamiyan/Daykundi or separate maps are promoted.

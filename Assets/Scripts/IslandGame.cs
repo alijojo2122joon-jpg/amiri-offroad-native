@@ -34,9 +34,9 @@ namespace AmiriOffroad.Native {
             var model=Resources.Load<GameObject>("CarModels/CruiserMid");if(!model){Debug.LogError("Original car model missing");enabled=false;return;}
             motor=new GameObject("Player Cruiser").AddComponent<VehicleMotor>();motor.Init(map,stream,spawn,model,Resources.Load<GameObject>("CarModels/CruiserLow"));stream.Viewer=motor.transform;var shadowMat=Resources.Load<Material>("Materials/CarShadow");if(shadowMat){var shadow=new GameObject("Cruiser terrain shadow",typeof(MeshFilter),typeof(MeshRenderer),typeof(CarContactShadow));shadow.GetComponent<CarContactShadow>().Init(map,motor.transform,shadowMat);}motor.WaterLevel=GetWaterLevel;RestoreProgress();
             cam.transform.position=motor.transform.position+new Vector3(0,4,-9);cam.transform.LookAt(motor.transform.position+Vector3.up);
-            MakeWater(0,0,5600,5600,0,0,"Sea");
+            MakeWater(0,0,8000,8000,0,0,"Sea");
             foreach(var l in data.lakes)MakeWater(l.x,l.z,l.a*1.06f,l.b*1.06f,l.angle,l.level,"Lake");
-            environment=new GameObject("Original day-night and weather").AddComponent<IslandEnvironment>();environment.Init(sun,sky,terrainMat,roadMat,motor.transform,cam);wipers=motor.gameObject.AddComponent<NativeWipers>();wipers.Init(motor.transform,environment);SetQuality(ui.Quality);ApplySettings();
+            environment=new GameObject("Original day-night and weather").AddComponent<IslandEnvironment>();environment.Init(sun,sky,terrainMat,roadMat,water,motor.transform,cam);wipers=motor.gameObject.AddComponent<NativeWipers>();wipers.Init(motor.transform,environment);SetQuality(ui.Quality);ApplySettings();
             landmarks=new GameObject("Island landmarks").AddComponent<IslandLandmarks>();landmarks.Init(data.places,map,motor.transform,discovered,roadMat);navigation=new GameObject("Island navigation").AddComponent<IslandNavigation>();navigation.Init(data.places,motor.transform,discovered,FastTravel);lastSavePoint=motor.transform.position;garage=new GameObject("Island garage").AddComponent<GaragePanel>();garage.Init(motor);
         }
         float GetWaterLevel(float x,float z){

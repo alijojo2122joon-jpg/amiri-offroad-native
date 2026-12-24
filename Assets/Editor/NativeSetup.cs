@@ -38,10 +38,16 @@ namespace AmiriOffroad.Native.Editor {
             woodMat.SetTexture("_MainTex",woodTex);EditorUtility.SetDirty(woodMat);
             MaterialAsset("Terrain","Amiri/MobileVertexColor",Color.white);
             MaterialAsset("Road","Amiri/MobileRoad",new Color(.48f,.39f,.28f));
-            MaterialAsset("Water","Amiri/MobileRoad",new Color(.20f,.40f,.50f));
+            var waterImporter=AssetImporter.GetAtPath("Assets/Resources/Materials/Original/WaterRipples.png") as TextureImporter;
+            if(waterImporter!=null){waterImporter.sRGBTexture=false;waterImporter.wrapMode=TextureWrapMode.Repeat;waterImporter.mipmapEnabled=true;waterImporter.maxTextureSize=256;waterImporter.textureCompression=TextureImporterCompression.Uncompressed;waterImporter.SaveAndReimport();}
+            MaterialAsset("Water","Amiri/OriginalIslandWater",new Color(.122f,.372f,.478f,.86f));
+            var waterMat=AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Water.mat");
+            var ripples=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Materials/Original/WaterRipples.png");
+            if(!waterMat||!ripples)throw new System.Exception("Original water material missing");waterMat.SetTexture("_Ripples",ripples);EditorUtility.SetDirty(waterMat);
             MaterialAsset("Sky","Amiri/MobileSky",Color.white);
             MaterialAsset("CarShadow","Amiri/MobileContactShadow",Color.white);
             MaterialAsset("WeatherParticle","Amiri/WeatherParticle",Color.white);
+            MaterialAsset("IslandBeacon","Amiri/OriginalIslandBeacon",new Color(1,.79f,.29f,.30f));
             // Ensure imported FBX materials use a supported URP shader, keeping imported textures.
             foreach(string fbx in new[]{"CruiserMid","CruiserLow"}){
                 string path="Assets/Resources/CarModels/"+fbx+".fbx";
@@ -84,7 +90,7 @@ namespace AmiriOffroad.Native.Editor {
         }
         static void MaterialAsset(string name,string shader,Color color){
             string path="Assets/Resources/Materials/"+name+".mat";var mat=AssetDatabase.LoadAssetAtPath<Material>(path);
-            if(!mat){var s=Shader.Find(shader);if(!s)throw new System.Exception("Shader not found: "+shader);mat=new Material(s);AssetDatabase.CreateAsset(mat,path);}
+            var sh=Shader.Find(shader);if(!sh)throw new System.Exception("Shader not found: "+shader);if(!mat){mat=new Material(sh);AssetDatabase.CreateAsset(mat,path);}else if(mat.shader!=sh)mat.shader=sh;
             if(mat.HasProperty("_Tint"))mat.SetColor("_Tint",color);
             if(mat.HasProperty("_Detail")){var detail=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Materials/SurfaceDetail.png");if(detail)mat.SetTexture("_Detail",detail);}
             string[] props={"_Grass","_Soil","_Gravel","_Rock","_Snow","_NGrass","_NSoil","_NGravel","_NRock"};

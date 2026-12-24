@@ -7,7 +7,7 @@ namespace AmiriOffroad.Native {
         readonly float[] hours={-1,6.3f,10f,17.6f,19.6f,0f};
         readonly Color nightTop=Hex("#0b1630"),nightMid=Hex("#1a2a48"),nightHor=Hex("#283a55"),dayTop=Hex("#4a8fd0"),dayMid=Hex("#9cc6e4"),dayHor=Hex("#e6e3d2");
         readonly Color rain=Hex("#7d8790"),snow=Hex("#d9dee3"),sand=Hex("#b8875a"),fog=Hex("#c6cbcf"),dusk=Hex("#f4a96e");
-        Light sun;Material sky,terrain,road;Transform player;Camera camera;ParticleSystem precipitation;Material particleMat;
+        Light sun;Material sky,terrain,road,water;Transform player;Camera camera;ParticleSystem precipitation;Material particleMat;
         AudioSource rainAudio,windAudio;public Weather Current{get;private set;}=Weather.Clear;public float Amount{get;private set;}public float Wet{get;private set;}public float SnowCover{get;private set;}
         public int WeatherChoice {get;set;}public int HourChoice{get;set;}public int Quality{get;set;}=1;
         public float Hour{get;private set;}
@@ -18,8 +18,8 @@ namespace AmiriOffroad.Native {
         static float Rand(ref uint a)=>Mulberry(ref a)/4294967296f;
         static float Hash(int i,int j){unchecked{uint h=(uint)(i*374761393+j*668265263+1337);h=(h^(h>>13))*1274126177;h^=h>>16;return h/4294967296f;}}
         static float Noise(float x,float z){int i=Mathf.FloorToInt(x),j=Mathf.FloorToInt(z);float u=S(0,1,x-i),v=S(0,1,z-j);return Mathf.Lerp(Mathf.Lerp(Hash(i,j),Hash(i+1,j),u),Mathf.Lerp(Hash(i,j+1),Hash(i+1,j+1),u),v);}
-        public void Init(Light l,Material skyMat,Material t,Material r,Transform view,Camera cam){
-            sun=l;sky=skyMat;terrain=t;road=r;player=view;camera=cam;
+        public void Init(Light l,Material skyMat,Material t,Material r,Material w,Transform view,Camera cam){
+            sun=l;sky=skyMat;terrain=t;road=r;water=w;player=view;camera=cam;
             uint seed=901;float[] a=new float[500];for(int i=0;i<a.Length;i++){float angle=Rand(ref seed)*6.283f,rad=Mathf.Sqrt(Rand(ref seed))*2600;a[i]=Noise((40000+Mathf.Cos(angle)*rad)*.0007f,(-20000+Mathf.Sin(angle)*rad)*.0007f);}Array.Sort(a);snowThreshold=a[150];
             rainAudio=Loop("rain");windAudio=Loop("r_windin");
             var go=new GameObject("Local weather particles");go.transform.SetParent(transform,false);precipitation=go.AddComponent<ParticleSystem>();precipitation.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -52,7 +52,7 @@ namespace AmiriOffroad.Native {
             Color tint=Current==Weather.Rain?rain:Current==Weather.Snow?snow:Current==Weather.Sand?sand:fog;
             tint*=.40f+.60f*day;float amount=Amount*(Current==Weather.Clear?0:1);top=Color.Lerp(top,tint,amount*.85f);mid=Color.Lerp(mid,tint,amount*.85f);hor=Color.Lerp(hor,tint,amount*.9f);
             if(sky){sky.SetColor("_Top",top);sky.SetColor("_Mid",mid);sky.SetColor("_Horizon",hor);sky.SetVector("_SunDirection",dir);sky.SetFloat("_SunVisible",day*(1-wa*.9f)*(1-vis*.85f));}
-            RenderSettings.fogColor=hor;float far=Quality==0?430:630;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(190,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
+            if(water){water.SetColor("_SkyHorizon",hor);water.SetColor("_SkyMid",mid);water.SetFloat("_PhotoQuality",Quality);}RenderSettings.fogColor=hor;float far=Quality==0?430:630;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(190,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
             terrain.SetFloat("_Wet",Wet);terrain.SetFloat("_SnowAmount",SnowCover);terrain.SetFloat("_PhotoQuality",Quality);road.SetFloat("_Wet",Wet);road.SetFloat("_SnowAmount",SnowCover);
             if(rainAudio){rainAudio.mute=blocked;rainAudio.volume=.24f*ra;}if(windAudio){windAudio.mute=blocked;windAudio.volume=.16f*Mathf.Max(sa,sn);}
             // A small player-local emitter limits particles on low-end hardware.
