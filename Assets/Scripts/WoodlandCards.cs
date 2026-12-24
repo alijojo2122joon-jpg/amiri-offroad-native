@@ -45,6 +45,7 @@ namespace AmiriOffroad.Native {
         public void Add(Vector3 p,int k,float scale,float yaw,float tint){
             float shade=.85f+tint*.25f;
             if(k==6){Hero(p,scale,yaw,tint,shade);return;}
+            if(k==7){OldGrowth(p,scale,yaw,tint,shade);return;}
             if(k==5){Palm(p,scale,yaw,tint,shade);return;}
             if(k==2){
                 Tube(Vector3.zero,new Vector3(0,8.8f,0),.34f,.05f,p,scale,yaw,k,shade);uint r=51;
@@ -102,6 +103,30 @@ namespace AmiriOffroad.Native {
                 }
             }
         }
+        // Trail-side old growth. The local +X bough reaches above the driving
+        // lane; multiple tapering forked woody branches support the leaf canopy.
+        // 218 vertices / 144 triangles per tree, one existing atlas/draw batch.
+        void OldGrowth(Vector3 p,float scale,float yaw,float tint,float shade){
+            uint seed=unchecked((uint)(911+Mathf.RoundToInt(tint*3937)));
+            Vector3 knee=new Vector3(.20f,3.8f,-.15f),top=new Vector3(.65f,7.7f,.28f);
+            Vector3 elbow=new Vector3(2.15f,5.75f,.15f),tip=new Vector3(5.1f,7.3f,.68f);
+            Vector3 fork=new Vector3(3.65f,8.0f,-1.7f),back=new Vector3(-2.8f,6.65f,1.3f),side=new Vector3(-1.6f,7.1f,-2.8f);
+            Tube(Vector3.zero,knee,.76f,.42f,p,scale,yaw,7,shade*.76f);
+            Tube(knee,top,.42f,.14f,p,scale,yaw,7,shade*.86f);
+            Tube(knee,elbow,.31f,.23f,p,scale,yaw,7,shade*.82f);
+            Tube(elbow,tip,.23f,.075f,p,scale,yaw,7,shade*.9f);
+            Tube(elbow,fork,.15f,.045f,p,scale,yaw,7,shade*.87f);
+            Tube(new Vector3(.25f,4.35f,-.1f),back,.22f,.055f,p,scale,yaw,7,shade*.82f);
+            Tube(new Vector3(.35f,4.9f,.06f),side,.19f,.048f,p,scale,yaw,7,shade*.86f);
+            // Deep layered canopy: the densest, widest leaf clouds spread from
+            // the crossing bough and fork, with a second layer over the trunk.
+            Vector3 center=new Vector3(1.1f,7.5f,0),radii=new Vector3(5.1f,2.4f,3.9f);
+            Crown(new Vector4(4.65f,7.65f,.7f,2.45f),center,radii,9,3.15f,ref seed,p,scale,yaw,7,shade);
+            Crown(new Vector4(3.55f,8.25f,-1.75f,1.88f),center,radii,6,2.55f,ref seed,p,scale,yaw,7,shade*.96f);
+            Crown(new Vector4(.65f,8f,.3f,2.3f),center,radii,7,2.95f,ref seed,p,scale,yaw,7,shade);
+            Crown(new Vector4(-2.6f,6.95f,1.3f,1.85f),center,radii,4,2.75f,ref seed,p,scale,yaw,7,shade*.89f);
+            Crown(new Vector4(-1.6f,7.4f,-2.65f,1.9f),center,radii,4,2.65f,ref seed,p,scale,yaw,7,shade*.92f);
+        }
         // Tall forked heritage broadleaf: every lobe has its own branch and
         // differently shaped leaf cards. 196 vertices / 128 triangles total.
         void Hero(Vector3 p,float scale,float yaw,float tint,float shade){
@@ -117,11 +142,11 @@ namespace AmiriOffroad.Native {
             }
             Crown(new Vector4(top.x,7.15f,top.z,2.1f),new Vector3(0,6.85f,0),new Vector3(3.8f,2.25f,3.8f),8,2.65f,ref r,p,scale,yaw,6,shade);
         }
-        public void AddUnderstory(Vector3 p,float yaw,float tint){
+        public void AddUnderstory(Vector3 p,float yaw,float tint,float scale=1){
             for(int j=0;j<3;j++){
                 float a=j*2.39996f,cs=Mathf.Cos(a),sn=Mathf.Sin(a);
                 Vector3 d=new(cs,0,sn),w=new Vector3(-sn,0,cs)*.58f,end=d*(1.15f+j*.14f)+Vector3.up*(.86f+j*.15f);
-                Quad(new[]{-w*.14f,w*.14f,end+w,end-w},new Vector3(cs*.3f,.93f,sn*.3f),p,.9f,yaw,6,.68f+tint*.16f);
+                Quad(new[]{-w*.14f,w*.14f,end+w,end-w},new Vector3(cs*.3f,.93f,sn*.3f),p,.9f*scale,yaw,6,.68f+tint*.16f);
             }
         }
     }

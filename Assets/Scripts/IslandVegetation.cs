@@ -64,7 +64,9 @@ namespace AmiriOffroad.Native {
             // Optional dense broadleaf forest pockets. A world-space jittered grid
             // gives coherent groves and guaranteed spacing across streamed tile edges.
             int palms=CoastalGrove(map,x0,z0,tile,woodland,pv,pt,pc,obs);
-            Grove(map,x0,z0,tile,woodland,pv,pt,pc,obs,40-palms);
+            int roadside=RoadCanopy(map,x0,z0,tile,woodland,pv,pt,pc,obs,Mathf.Min(32,56-palms));
+            // Reserve lush background groves as well; total added trees <=56 per tile.
+            Grove(map,x0,z0,tile,woodland,pv,pt,pc,obs,Mathf.Max(0,40-palms-Mathf.Max(0,roadside-16)));
         }
         // Coastal groves need adjacent sea, not merely low-elevation inland terrain.
         // Sample the immutable raw sea surface in eight radial directions.
@@ -105,8 +107,83 @@ namespace AmiriOffroad.Native {
             }
             return extra;
         }
+        // Actual old-growth tree tunnel. Sample the stored road itself rather than
+        // random forest patches, then place thick trunks outside the drivable lane.
+        // Every root is screened against the closest existing road, even in junctions.
+        // Overhanging branches deliberately cross the trail only well above car height.
+        static int RoadCanopy(MapData map,float x0,float z0,float tile,WoodlandCards woodland,List<Vector3> pv,List<int> pt,List<Color> pc,List<TerrainStream.Obstacle> obs,int budget){
+            int count=0,understory=0,kx=Mathf.FloorToInt(x0/tile),kz=Mathf.FloorToInt(z0/tile);
+            for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++)
+            foreach(int i in map.RoadSegmentsIn(kx+dx,kz+dz,tile)){
+                if(count>=budget)return count;
+                if(i%7!=0)continue;
+                Vector3 a=map.Route[i],b=map.Route[i+1];
+                float vx=b.x-a.x,vz=b.z-a.z,len=Mathf.Sqrt(vx*vx+vz*vz);
+                if(len<.1f||len>32f)continue;
+                float mx=(a.x+b.x)*.5f,mz=(a.z+b.z)*.5f,roadY=(a.y+b.y)*.5f;
+                if(roadY<9||roadY>230f||(roadY>170&&mz>1100)||NearPoi(mx,mz,48))continue;
+                float tx=vx/len,tz=vz/len,sx=-tz,sz=tx;
+                for(int side=-1;side<=1;side+=2){
+                    if(count>=budget)return count;
+                    uint seed=unchecked((uint)(i*73856093)^(uint)(side*19349663)^6299u);
+                    float scale=Mathf.Lerp(2.7f,3.55f,Rand(ref seed)),radius=.76f*scale;
+                    float bias=Rand(ref seed)*3.2f,tint=Rand(ref seed),halfWidth=MapData.RoadHalfWidth(roadY,mz);
+                    // Exactly one deterministic offset per side: tile-boundary
+                    // ownership cannot create duplicate fallback trees.
+                    {
+                        float setback=halfWidth+radius+2.3f+bias;
+                        float x=mx+sx*side*setback,z=mz+sz*side*setback;
+                        if(x<x0||x>=x0+tile||z<z0||z>=z0+tile)continue;
+                        float h=map.Ground(x,z);
+                        if(h<9||h>236||!Dry(map,x,z,h)||NearPoi(x,z,43)||map.GroundNormal(x,z).y<.71f)continue;
+                        if(h<26&&Coastal(map,x,z))continue;
+                        if(!map.NearRoad(x,z,out float rh,out float dist))continue;
+                        if(dist<MapData.RoadHalfWidth(rh,z)+radius+1.6f||dist>19)continue;
+                        // At least 5.8m vertical separation from the road at the
+                        // lowest fork. Apply to both original route and nearest trail.
+                        if(h-.25f+3.8f*scale<Mathf.Max(roadY,rh)+5.8f)continue;
+                        if(Mathf.Abs(h-roadY)>9f)continue;
+                        bool free=true;
+                        foreach(var o in obs){
+                            float ox=x-o.Position.x,oz=z-o.Position.y,min=Mathf.Max(5.8f,radius+o.Radius+.8f);
+                            if(ox*ox+oz*oz<min*min){free=false;break;}
+                        }
+                        if(!free)continue;
+                        float yaw=Mathf.Atan2(-(mz-z),mx-x);
+                        var p=new Vector3(x-x0,h-.25f,z-z0);
+                        woodland.Add(p,7,scale,yaw,tint);
+                        OldGrowthLOD(pv,pt,pc,p,scale,yaw,tint);
+                        obs.Add(new TerrainStream.Obstacle(x,z,radius));count++;
+                        // Tall fern fans and low crowns frame the shoulder but remain
+                        // outside the route clearance, no new colliders or renderers.
+                        for(int fern=-1;fern<=1;fern+=2){
+                            if(understory>=40)break;
+                            float fx=x+(mx-x)*.22f+tx*fern*3.25f,fz=z+(mz-z)*.22f+tz*fern*3.25f;
+                            float fs=Mathf.Lerp(.95f,1.35f,Rand(ref seed));
+                            if(fx<x0||fx>=x0+tile||fz<z0||fz>=z0+tile)continue;
+                            float fh=map.Ground(fx,fz);
+                            if(!Dry(map,fx,fz,fh)||NearPoi(fx,fz,40))continue;
+                            if(map.NearRoad(fx,fz,out float frh,out float fd)&&fd<MapData.RoadHalfWidth(frh,fz)+fs*1.65f+.45f)continue;
+                            woodland.AddUnderstory(new Vector3(fx-x0,fh-.02f,fz-z0),yaw+fern*.8f,tint,fs);understory++;
+                        }
+                    }
+                }
+            }
+            return count;
+        }
+        // Elongated canopy silhouette pointing toward the trail. Far tiles retain
+        // an uninterrupted forest skyline without the expensive alpha card canopy.
+        static void OldGrowthLOD(List<Vector3> v,List<int> t,List<Color> c,Vector3 p,float s,float yaw,float tint){
+            Color bark=Tint(new Color(.29f,.22f,.13f),.8f+tint*.25f),leaf=Tint(new Color(.17f,.34f,.15f),.83f+tint*.22f);
+            Vector3 d=new(Mathf.Cos(yaw),0,-Mathf.Sin(yaw));
+            Vector3 p1=p+(d*.18f+Vector3.up*3.8f)*s,p2=p+(d*.65f+Vector3.up*7.7f)*s;
+            PalmTrunkLOD(v,t,c,p,p1,.76f*s,.42f*s,bark);
+            PalmTrunkLOD(v,t,c,p1,p2,.42f*s,.14f*s,bark);
+            Rock(v,t,c,p+(d*3.5f+Vector3.up*7.25f)*s,new Vector3(3.2f,2.1f,2.55f)*s,-yaw,tint,false,leaf);
+            Rock(v,t,c,p+(-d*.95f+Vector3.up*7f)*s,new Vector3(3.3f,2.25f,3.1f)*s,-yaw,tint,false,leaf);
+        }
         static void Grove(MapData map,float x0,float z0,float tile,WoodlandCards woodland,List<Vector3> pv,List<int> pt,List<Color> pc,List<TerrainStream.Obstacle> obs,int budget){
-            const float spacing=24f;
+            const float spacing=20f;
             int extra=0,understory=0;
             for(int j=Mathf.FloorToInt(z0/spacing)-1;j<=Mathf.FloorToInt((z0+tile)/spacing)+1;j++)
             for(int i=Mathf.FloorToInt(x0/spacing)-1;i<=Mathf.FloorToInt((x0+tile)/spacing)+1;i++){
@@ -114,10 +191,11 @@ namespace AmiriOffroad.Native {
                 float x=(i+.5f)*spacing+(Rand(ref seed)-.5f)*10f,z=(j+.5f)*spacing+(Rand(ref seed)-.5f)*10f;
                 if(x<x0||x>=x0+tile||z<z0||z>=z0+tile)continue;
                 float h=map.Ground(x,z);if(h<5||h>215||!Dry(map,x,z,h)||NearPoi(x,z,38))continue;
-                float patch=Smooth(.34f,.75f,Noise(x*.0024f+73,z*.0024f-37))*Smooth(.12f,.58f,Noise(x*.009f+11,z*.009f+61));
+                float patch=Smooth(.22f,.63f,Noise(x*.0024f+73,z*.0024f-37))*Smooth(.08f,.50f,Noise(x*.009f+11,z*.009f+61));
+                if(h<26&&Coastal(map,x,z))patch*=.20f;
                 patch*=1-Smooth(155,215,h);
                 if(Rand(ref seed)>patch*.92f||map.GroundNormal(x,z).y<.76f)continue;
-                float scale=Mathf.Lerp(2.4f,3.8f,Rand(ref seed)),yaw=Rand(ref seed)*6.283f,tint=Rand(ref seed);
+                float scale=Mathf.Lerp(2.65f,3.8f,Rand(ref seed)),yaw=Rand(ref seed)*6.283f,tint=Rand(ref seed);
                 float radius=.51f*scale;
                 float dist=999,roadH=h;if(map.NearRoad(x,z,out float rh,out float d)){dist=d;roadH=rh;}
                 if(dist<MapData.RoadHalfWidth(roadH,z)+radius+1.6f)continue;
