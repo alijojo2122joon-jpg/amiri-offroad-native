@@ -10,7 +10,7 @@ namespace AmiriOffroad.Native {
         [Serializable] public class Places {public Place[] places;public Lake[] lakes;}
         MapData map; Places data; TerrainStream stream; VehicleMotor motor; Camera cam; Material water;
         Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; IslandNavigation navigation;GaragePanel garage; float saveAt,odometer;Vector3 lastSavePoint; float fps,frameAverage; bool[] discovered;
-        IslandEnvironment environment;NativeWipers wipers;float orbit;DrivingUI ui;Rect keyButton,lightButton,hornButton,wiperButton,pauseButton;
+        IslandEnvironment environment;NativeWipers wipers;float orbit;DrivingUI ui;CameraGestures gestures;bool mainGarage;Rect keyButton,lightButton,hornButton,wiperButton,pauseButton;
         Rect wheelRect,gas,brake,gear,view,reset,quality,garageButton;Texture2D wheelImage;float wheelAngle,lastAngle,pedalGas,pedalBrake;int wheelFinger=-1,gasFinger=-1,brakeFinger=-1;const float WheelLock=390f; int qualityLevel=1; bool autoQuality=true; float autoAt=8;int fastWindows;
         string status=""; float statusUntil; GUIStyle button, label;
         Material terrainMat,roadMat;
@@ -18,7 +18,7 @@ namespace AmiriOffroad.Native {
         static void Boot(){NativeUpdateGate.CheckThenLaunch(Launch);}
         static void Launch(){if(FindAnyObjectByType<IslandGame>()==null)new GameObject("Amiri Offroad | Island prototype").AddComponent<IslandGame>();}
         void Start(){
-            ui=new DrivingUI();wheelImage=Resources.Load<Texture2D>("HUD/SteeringWheel");Application.targetFrameRate=60; QualitySettings.vSyncCount=0;Time.fixedDeltaTime=1f/50;
+            ui=new DrivingUI();ui.Page=DrivingUI.Panel.MainMenu;gestures=new CameraGestures();wheelImage=Resources.Load<Texture2D>("HUD/SteeringWheel");Application.targetFrameRate=60; QualitySettings.vSyncCount=0;Time.fixedDeltaTime=1f/50;
             Screen.sleepTimeout=SleepTimeout.NeverSleep;
             var source=Resources.Load<TextAsset>("Worlds/island");var places=Resources.Load<TextAsset>("Worlds/island_places");
             if(!source||!places){Debug.LogError("Island resources missing");enabled=false;return;}
@@ -75,8 +75,8 @@ namespace AmiriOffroad.Native {
             if(!map.Contains(p.x,p.z)||p.y<map.Ground(p.x,p.z)-.2f||map.Ground(p.x,p.z)<GetWaterLevel(p.x,p.z)+.2f||map.GroundNormal(p.x,p.z).y<.6f)return;
             PlayerPrefs.SetFloat("amiri.native.island.x",p.x);PlayerPrefs.SetFloat("amiri.native.island.z",p.z);PlayerPrefs.SetFloat("amiri.native.island.yaw",motor.transform.eulerAngles.y);PlayerPrefs.SetFloat("amiri.native.island.odo",odometer);PlayerPrefs.SetInt("amiri.native.island.resume",1);PlayerPrefs.Save();
         }
-        void OnApplicationPause(bool paused){if(paused){SaveProgress();ClearPointers();}}
-        void OnApplicationQuit(){SaveProgress();}
+        void OnApplicationPause(bool paused){if(paused){SaveProgress();gestures?.Save();ClearPointers();}}
+        void OnApplicationQuit(){SaveProgress();gestures?.Save();}
         void FastTravel(int i){
             if(i<0||i>=data.places.Length||!discovered[i]||NativeUpdateGate.IsBlocked)return;
             var goal=data.places[i].Position;float best=float.MaxValue,yaw=0;
@@ -96,7 +96,8 @@ namespace AmiriOffroad.Native {
         void Update(){
             if(!motor)return;if(environment)motor.WeatherGrip=Mathf.Clamp(1-.15f*environment.Wet-.28f*environment.SnowCover,.6f,1);if(NativeUpdateGate.IsBlocked){motor.Throttle=0;motor.Steering=0;motor.Brake=1;ClearPointers();return;}Layout();Vector3 current=motor.transform.position;float distance=Vector3.Distance(lastSavePoint,current);if(motor.Ready&&distance<5)odometer+=distance;lastSavePoint=current;if(Time.unscaledTime>=saveAt){saveAt=Time.unscaledTime+10;SaveProgress();}
             if(ui.Page==DrivingUI.Panel.Layout)ui.LayoutInput();
-            if(ui.IsBlocking||(navigation&&navigation.IsOpen)||(garage&&garage.IsOpen)){motor.InputSuspended=true;motor.Throttle=0;motor.Steering=0;motor.Brake=1;ClearPointers();return;}motor.InputSuspended=false;
+            if(mainGarage&&garage&&!garage.IsOpen){mainGarage=false;ui.Page=DrivingUI.Panel.MainMenu;}
+            if(ui.IsBlocking||(navigation&&navigation.IsOpen)||(garage&&garage.IsOpen)){gestures.Cancel();motor.InputSuspended=true;motor.Throttle=0;motor.Steering=0;motor.Brake=1;ClearPointers();return;}motor.InputSuspended=false;gestures.Update(camMode,ui);
             float throttle=0,steer=0,stop=0;
             #if ENABLE_LEGACY_INPUT_MANAGER
             if(Input.GetKey(KeyCode.W)||Input.GetKey(KeyCode.UpArrow))throttle=1;
@@ -140,24 +141,36 @@ namespace AmiriOffroad.Native {
             GUI.color=old;
         }
         void ToggleGear(){motor.SelectGear(motor.Gear==1?-1:1);}
+        Vector3 SafeCamera(Vector3 focus,Vector3 desired){
+            Vector3 d=desired-focus;float last=1;
+            for(int i=1;i<=18;i++){float t=i/18f;Vector3 q=focus+d*t;if(q.y<map.Ground(q.x,q.z)+.50f){last=Mathf.Max(.12f,(i-1)/18f);break;}}
+            Vector3 p=focus+d*last;p.y=Mathf.Max(p.y,map.Ground(p.x,p.z)+.55f);return p;
+        }
         void LateUpdate(){
-            if(!motor||!cam)return;
-            var t=motor.transform;var p=t.position;
-            if(garage&&garage.IsOpen){float angle=Time.unscaledTime*.12f;Vector3 at=p+new Vector3(Mathf.Sin(angle)*7,3,Mathf.Cos(angle)*7);at.y=Mathf.Max(at.y,map.Ground(at.x,at.z)+.7f);cam.transform.position=Vector3.Lerp(cam.transform.position,at,1-Mathf.Exp(-Time.unscaledDeltaTime*5));cam.transform.LookAt(p+Vector3.up);return;}
-            float dt=Time.unscaledDeltaTime;Vector3 levelForward=Vector3.ProjectOnPlane(t.forward,Vector3.up).normalized;if(levelForward.sqrMagnitude<.01f)levelForward=Vector3.forward;
-            Vector3 target,focus;float fov;
-            if(camMode==4||camMode==3){Vector3 at=camMode==4?motor.DriverCamera:motor.HoodCamera;cam.transform.position=t.TransformPoint(at);focus=t.TransformPoint(at+new Vector3(0,-.30f,10));cam.transform.LookAt(focus,t.up);cam.fieldOfView=camMode==4?74:72;cam.nearClipPlane=camMode==4?.12f:.18f;motor.SetLowDetail(false);camYaw=t.eulerAngles.y;return;}
+            if(!motor||!cam)return;var car=motor.transform;var p=car.position;float dt=Time.unscaledDeltaTime;
+            if(ui.Page==DrivingUI.Panel.MainMenu||ui.Page==DrivingUI.Panel.Help||(garage&&garage.IsOpen)){
+                orbit+=dt*.12f;float r=garage&&garage.IsOpen?8.5f:10.8f;Vector3 focus=p+Vector3.up*1.0f;
+                Vector3 at=p+new Vector3(Mathf.Sin(orbit)*r,3.2f,Mathf.Cos(orbit)*r);cam.transform.position=Vector3.Lerp(cam.transform.position,SafeCamera(focus,at),1-Mathf.Exp(-dt*4));cam.transform.LookAt(focus);cam.fieldOfView=52;return;
+            }
+            var st=gestures.Get(camMode);Vector3 levelForward=Vector3.ProjectOnPlane(car.forward,Vector3.up).normalized;if(levelForward.sqrMagnitude<.01f)levelForward=Vector3.forward;
+            Vector3 target,look;float fov;float yaw=st.Yaw*Mathf.Deg2Rad,pitch=st.Pitch*Mathf.Deg2Rad;
+            if(camMode==4||camMode==3){
+                Vector3 at=camMode==4?motor.DriverCamera:motor.HoodCamera;at+=new Vector3(st.Side*.5f,st.Up*.25f,(1-st.Zoom)*(camMode==4?.8f:2));
+                target=car.TransformPoint(at);Vector3 direction=Quaternion.Euler(-st.Pitch,st.Yaw,0)*Vector3.forward;look=car.TransformPoint(at+direction*10+Vector3.down*.3f);
+                cam.transform.position=target;cam.transform.LookAt(look,car.up);cam.fieldOfView=camMode==4?74:72;cam.nearClipPlane=camMode==4?.12f:.18f;motor.SetLowDetail(false);camYaw=car.eulerAngles.y;return;
+            }
             cam.nearClipPlane=.15f;if(qualityLevel==0)motor.SetLowDetail(true);
-            if(camMode==2){orbit+=dt*.08f;float a=(t.eulerAngles.y*Mathf.Deg2Rad)+Mathf.PI*.62f+Mathf.Sin(orbit)*.9f;target=p+new Vector3(Mathf.Sin(a)*10.5f,2.4f,Mathf.Cos(a)*10.5f)*1.15f;focus=p+Vector3.up*1.265f;fov=50;}
-            else{camYaw=Mathf.LerpAngle(camYaw,t.eulerAngles.y,Mathf.Clamp01(dt*3.2f));Vector3 backward=Quaternion.Euler(0,camYaw,0)*Vector3.back;bool far=camMode==1;target=p+backward*(far?15:8.8f)*1.15f+Vector3.up*(far?7:3.6f)*1.15f;focus=p+levelForward*3+Vector3.up*1.725f;fov=58+Mathf.Min(Mathf.Abs(motor.Speed),36)*.33f;}
-            target.y=Mathf.Max(target.y,map.Ground(target.x,target.z)+.65f);
-            float f=1-Mathf.Exp(-dt*(camMode==2?3:5));cam.transform.position=Vector3.Lerp(cam.transform.position,target,f);
-            if((focus-cam.transform.position).sqrMagnitude>1)cam.transform.rotation=Quaternion.Slerp(cam.transform.rotation,Quaternion.LookRotation(focus-cam.transform.position),f);
-            cam.fieldOfView=Mathf.Lerp(cam.fieldOfView,fov,f);
+            if(camMode==2){orbit+=dt*.08f;float a=car.eulerAngles.y*Mathf.Deg2Rad+Mathf.PI*.62f+Mathf.Sin(orbit)*.9f+yaw,r=10.5f*1.15f*st.Zoom;target=p+new Vector3(Mathf.Sin(a)*r,(2.4f+st.Up+Mathf.Sin(pitch)*r*.6f)*1.15f,Mathf.Cos(a)*r);look=p+Vector3.up*(1.265f+st.Up*.4f);fov=50;}
+            else{camYaw=Mathf.LerpAngle(camYaw,car.eulerAngles.y,Mathf.Clamp01(dt*3.2f));bool far=camMode==1;float distance=(far?15:8.8f)*1.15f*st.Zoom;float originalPitch=Mathf.Atan2(far?7:3.6f,far?15:8.8f);float ang=Mathf.Clamp(originalPitch+pitch,-.2f,1.45f);float r=distance*Mathf.Cos(ang)/Mathf.Cos(originalPitch),h=Mathf.Sqrt(Mathf.Pow(far?15:8.8f,2)+Mathf.Pow(far?7:3.6f,2))*1.15f*st.Zoom*Mathf.Sin(ang)+st.Up;
+                float direction=(camYaw+st.Yaw)*Mathf.Deg2Rad;Vector3 shift=new Vector3(Mathf.Cos(direction)*st.Side,0,-Mathf.Sin(direction)*st.Side);target=p+new Vector3(-Mathf.Sin(direction)*r,h,-Mathf.Cos(direction)*r)+shift;look=p+levelForward*3+Vector3.up*(1.725f+st.Up*.5f)+shift;fov=58+Mathf.Min(Mathf.Abs(motor.Speed),36)*.33f;}
+            target=SafeCamera(look,target);float f=1-Mathf.Exp(-dt*(camMode==2?3:5));cam.transform.position=SafeCamera(look,Vector3.Lerp(cam.transform.position,target,f));
+            if((look-cam.transform.position).sqrMagnitude>1)cam.transform.rotation=Quaternion.Slerp(cam.transform.rotation,Quaternion.LookRotation(look-cam.transform.position),f);cam.fieldOfView=Mathf.Lerp(cam.fieldOfView,fov,f);
         }
         void OnGUI(){
             if(!motor||NativeUpdateGate.IsBlocked)return;Layout();
-            if(ui.Page==DrivingUI.Panel.Pause){ui.PauseMenu(()=>ui.Page=DrivingUI.Panel.Drive,SaveProgress,()=>{ui.Page=DrivingUI.Panel.Drive;navigation.Open();},()=>{if(Mathf.Abs(motor.Speed)<1){ui.Page=DrivingUI.Panel.Drive;garage.Open();}},()=>{SaveProgress();Application.Quit();});return;}
+            if(ui.Page==DrivingUI.Panel.MainMenu){ui.MainMenu(coins,()=>ui.Page=DrivingUI.Panel.Drive,()=>{if(Mathf.Abs(motor.Speed)<1){mainGarage=true;ui.Page=DrivingUI.Panel.Drive;garage.Open();}},()=>{SaveProgress();Application.Quit();});return;}
+            if(ui.Page==DrivingUI.Panel.Help){ui.HelpMenu();return;}
+            if(ui.Page==DrivingUI.Panel.Pause){ui.PauseMenu(()=>ui.Page=DrivingUI.Panel.Drive,SaveProgress,()=>{ui.Page=DrivingUI.Panel.Drive;navigation.Open();},()=>{if(Mathf.Abs(motor.Speed)<1){ui.Page=DrivingUI.Panel.Drive;garage.Open();}},()=>{SaveProgress();Application.Quit();},()=>{SaveProgress();ui.Page=DrivingUI.Panel.MainMenu;});return;}
             if(ui.Page==DrivingUI.Panel.Settings){ui.SettingsMenu(SetQuality,ApplySettings);return;}
             if(ui.Page==DrivingUI.Panel.Layout){ui.LayoutMenu();return;}
             if(ui.Page==DrivingUI.Panel.Environment){ui.EnvironmentMenu(ApplySettings);return;}
@@ -170,7 +183,7 @@ if(garage&&garage.IsOpen){garage.Draw(coins);return;}if(navigation&&navigation.I
             if(wheelImage){var oldMatrix=GUI.matrix;var oldColor=GUI.color;GUI.color=new Color(1,1,1,wheelFinger==-1?.72f:.98f);GUIUtility.RotateAroundPivot(wheelAngle,wheelRect.center);GUI.DrawTexture(wheelRect,wheelImage,ScaleMode.ScaleToFit,true);GUI.matrix=oldMatrix;GUI.color=oldColor;}else GUI.Box(wheelRect,"STEER",button);
             Pedal(gas,"GAS",pedalGas,new Color(.2f,.7f,.4f,.75f));Pedal(brake,"BRAKE",pedalBrake,new Color(.8f,.25f,.2f,.75f));GearSelector();
             if(ui.Icon(pauseButton,0,"Pause")){ui.Page=DrivingUI.Panel.Pause;ClearPointers();}
-            if(ui.Icon(view,1,"Camera")){camMode=(camMode+1)%5;status=new[]{"Close camera","Far camera","Cinema camera","Hood camera","Driver camera"}[camMode];statusUntil=Time.unscaledTime+2;}
+            if(ui.Icon(view,1,"Camera")){gestures.Save();camMode=(camMode+1)%5;status=new[]{"Close camera","Far camera","Cinema camera","Hood camera","Driver camera"}[camMode];statusUntil=Time.unscaledTime+2;}
             if(ui.Icon(reset,2,"Rescue"))Rescue();
             if(ui.Icon(keyButton,3,"Engine",motor.EngineOn))motor.ToggleEngine();
             if(ui.Icon(lightButton,4,"Lights",motor.LightsOn))motor.ToggleLights();

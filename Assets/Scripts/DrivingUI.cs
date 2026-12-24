@@ -12,12 +12,14 @@ namespace AmiriOffroad.Native {
         public bool Sound=PlayerPrefs.GetInt(Prefix+"sound",1)!=0,Fps=PlayerPrefs.GetInt(Prefix+"fps",1)!=0,Mph=PlayerPrefs.GetInt(Prefix+"mph",0)!=0;
         public int Weather=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"weather",0),0,5),Hour=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"hour",0),0,5);
         public int Quality=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"quality",-1),-1,2);
-        public enum Panel {Drive,Pause,Settings,Layout,Environment}
-        public Panel Page;
+        public enum Panel {Drive,Pause,Settings,Layout,Environment,MainMenu,Help}
+        public Panel Page;Panel settingsBack=Panel.Pause;
         readonly Dictionary<string,Vector2> centers=new();
         readonly Dictionary<string,Rect> rectangles=new();
         string moving;int finger=-1;Vector2 delta;
         public bool IsBlocking=>Page!=Panel.Drive;
+        public bool IsControlPoint(Vector2 p){foreach(var a in rectangles.Values)if(a.Contains(p))return true;return false;}
+        public void OpenSettings(Panel from){settingsBack=from;Page=Panel.Settings;}
         public void Save(){
             PlayerPrefs.SetFloat(Prefix+"volume",Volume);PlayerPrefs.SetFloat(Prefix+"steering",Sensitivity);
             PlayerPrefs.SetInt(Prefix+"sound",Sound?1:0);PlayerPrefs.SetInt(Prefix+"fps",Fps?1:0);PlayerPrefs.SetInt(Prefix+"mph",Mph?1:0);PlayerPrefs.SetInt(Prefix+"quality",Quality);PlayerPrefs.SetInt(Prefix+"weather",Weather);PlayerPrefs.SetInt(Prefix+"hour",Hour);
@@ -42,16 +44,17 @@ namespace AmiriOffroad.Native {
             var old=GUI.color;if(active)GUI.color=new Color(.62f,1,.70f);
             bool hit=GUI.Button(r,icons?"":fallback);if(icons){Rect inner=new(r.x+r.width*.12f,r.y+r.height*.12f,r.width*.76f,r.height*.76f);GUI.DrawTextureWithTexCoords(inner,icons,new Rect((i%4)/4f,1-(i/4+1)/3f,.25f,1/3f),true);}GUI.color=old;return hit;
         }
-        public void PauseMenu(Action resume,Action save,Action map,Action garage,Action quit){
+        public void PauseMenu(Action resume,Action save,Action map,Action garage,Action quit,Action menu){
             float w=Screen.width,h=Screen.height;GUI.Box(new Rect(0,0,w,h),"");Label(new Rect(w*.35f,h*.02f,w*.3f,h*.10f),0,"Pause");
             float x=w*.18f,bw=w*.31f,bh=h*.15f,gap=w*.02f;
             if(Button(new Rect(x,h*.16f,bw,bh),1,"Resume"))resume();
             if(Button(new Rect(x+bw+gap,h*.16f,bw,bh),2,"Save"))save();
             if(Button(new Rect(x,h*.34f,bw,bh),3,"Map"))map();
             if(Button(new Rect(x+bw+gap,h*.34f,bw,bh),4,"Garage"))garage();
-            if(Button(new Rect(x,h*.52f,bw,bh),5,"Settings"))Page=Panel.Settings;
+            if(Button(new Rect(x,h*.52f,bw,bh),5,"Settings"))OpenSettings(Panel.Pause);
             if(Button(new Rect(x+bw+gap,h*.52f,bw,bh),6,"Move controls"))Page=Panel.Layout;
-            if(Button(new Rect(w*.345f,h*.74f,bw,bh),7,"Quit"))quit();
+            if(Button(new Rect(x,h*.74f,bw,bh),41,"Main menu"))menu();
+            if(Button(new Rect(x+bw+gap,h*.74f,bw,bh),7,"Quit"))quit();
         }
         public void SettingsMenu(Action<int> quality,Action apply){
             float w=Screen.width,h=Screen.height,x=w*.15f,r=w*.57f,lw=w*.30f,bh=h*.105f,y=h*.11f;
@@ -65,7 +68,25 @@ namespace AmiriOffroad.Native {
             Label(new Rect(x,y,lw,bh),13,"FPS");if(Button(new Rect(r,y,w*.26f,bh),Fps?14:15,Fps?"On":"Off"))Fps=!Fps;y+=bh;
             if(Button(new Rect(x,y,w*.33f,bh),6,"Move controls"))Page=Panel.Layout;
             if(Button(new Rect(w*.41f,h*.89f,w*.20f,h*.09f),28,"Weather & time"))Page=Panel.Environment;
-            if(Button(new Rect(r,y,w*.26f,bh),20,"Save & close")){Save();apply();Page=Panel.Pause;}
+            if(Button(new Rect(r,y,w*.26f,bh),20,"Save & close")){Save();apply();Page=settingsBack;}
+        }
+        public void MainMenu(int coins,Action play,Action garage,Action quit){
+            float w=Screen.width,h=Screen.height;GUI.color=new Color(.10f,.15f,.18f,.91f);GUI.DrawTexture(new Rect(w*.66f,0,w*.34f,h),Texture2D.whiteTexture);GUI.color=Color.white;
+            Label(new Rect(w*.69f,h*.055f,w*.28f,h*.13f),42,"Amiri Offroad");
+            GUIStyle title=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,fontSize=Mathf.RoundToInt(h*.03f)};GUI.Label(new Rect(w*.69f,h*.185f,w*.28f,h*.055f),"AMIRI OFFROAD   •   "+coins,title);
+            float x=w*.69f,bw=w*.28f,bh=h*.105f;
+            if(Button(new Rect(x,h*.27f,bw,bh),27,"Free island"))play();
+            if(Button(new Rect(x,h*.40f,bw,bh),4,"Garage"))garage();
+            if(Button(new Rect(x,h*.53f,bw,bh),5,"Settings"))OpenSettings(Panel.MainMenu);
+            if(Button(new Rect(x,h*.66f,bw,bh),43,"Help"))Page=Panel.Help;
+            if(Button(new Rect(x,h*.79f,bw,bh),7,"Quit"))quit();
+        }
+        public void HelpMenu(){
+            float w=Screen.width,h=Screen.height;GUI.Box(new Rect(w*.15f,h*.12f,w*.7f,h*.76f),"");
+            Label(new Rect(w*.30f,h*.16f,w*.40f,h*.12f),43,"Help");
+            GUIStyle st=new GUIStyle(GUI.skin.label){fontSize=Mathf.RoundToInt(h*.032f),wordWrap=true,alignment=TextAnchor.MiddleCenter};
+            GUI.Label(new Rect(w*.22f,h*.28f,w*.56f,h*.32f),"Steer with the wheel. Hold the pedals to accelerate or brake. Select P/R/N/D on the transmission. Swipe the centre view to rotate the camera, pinch to zoom. Tap the minimap to discover places.",st);
+            if(Button(new Rect(w*.37f,h*.67f,w*.26f,h*.13f),21,"Back"))Page=Panel.MainMenu;
         }
         public void EnvironmentMenu(Action apply){
             float w=Screen.width,h=Screen.height;GUI.Box(new Rect(0,0,w,h),"");

@@ -38,7 +38,7 @@ namespace AmiriOffroad.Native {
             idle=Loop("r_idle",.15f);engine=Loop("r_fast",0);gravel=Loop("gravel",0);
             effects=gameObject.AddComponent<AudioSource>();effects.spatialBlend=0;effects.playOnAwake=false;
             headlights=new Light[2];for(int i=0;i<2;i++){var go=new GameObject("Cruiser headlight");go.transform.SetParent(transform,false);go.transform.localPosition=new Vector3(i==0?-.78f:.78f,.88f,2.35f);go.transform.localRotation=Quaternion.Euler(4,0,0);var light=go.AddComponent<Light>();light.type=LightType.Spot;light.range=38;light.spotAngle=52;light.intensity=2.5f;light.color=new Color(1,.92f,.77f);light.shadows=LightShadows.None;light.enabled=false;headlights[i]=light;}
-            foreach(var v in GetComponentsInChildren<Renderer>(true)){var mats=v.sharedMaterials;for(int i=0;i<mats.Length;i++){var m=mats[i];if(m&&m.name.ToLowerInvariant().Contains("headlight")&&m.HasProperty("_EmissionColor"))m.EnableKeyword("_EMISSION");}}
+            foreach(var v in GetComponentsInChildren<Renderer>(true)){var mats=v.sharedMaterials;for(int i=0;i<mats.Length;i++){var m=mats[i];if(m&&IsOriginalLamp(m.name)&&m.HasProperty("_EmissionColor"))m.EnableKeyword("_EMISSION");}}
 
             Settle(spawn,0);ApplyTuning();
         }
@@ -84,9 +84,10 @@ namespace AmiriOffroad.Native {
         public void ToggleEngine(){EngineOn=!EngineOn;autoReverse=false;reverseHold=0;if(EngineOn)PlayEffect("r_start",.8f);}
         public void Horn(){PlayEffect("horn",.85f);}
         void PlayEffect(string name,float volume){if(!effects||NativeUpdateGate.IsBlocked)return;var clip=Resources.Load<AudioClip>("Audio/"+name);if(clip)effects.PlayOneShot(clip,volume);}
+        static bool IsOriginalLamp(string name){string n=name.ToLowerInvariant();return n=="flsh"||n.Contains("generic_detail2")||n.Contains("vehiclelights128")||n.Contains("headlight");}
         public void ToggleLights(){
             LightsOn=!LightsOn;if(headlights!=null)foreach(var l in headlights)if(l)l.enabled=LightsOn;
-            foreach(var v in GetComponentsInChildren<Renderer>(true)){var mats=v.sharedMaterials;for(int i=0;i<mats.Length;i++){var m=mats[i];if(!m||!m.name.ToLowerInvariant().Contains("headlight")||!m.HasProperty("_EmissionColor"))continue;var b=new MaterialPropertyBlock();v.GetPropertyBlock(b,i);b.SetColor("_EmissionColor",LightsOn?new Color(1.4f,1.15f,.85f):Color.black);v.SetPropertyBlock(b,i);}}
+            foreach(var v in GetComponentsInChildren<Renderer>(true)){var mats=v.sharedMaterials;for(int i=0;i<mats.Length;i++){var m=mats[i];if(!m||!IsOriginalLamp(m.name)||!m.HasProperty("_EmissionColor"))continue;var b=new MaterialPropertyBlock();v.GetPropertyBlock(b,i);b.SetColor("_EmissionColor",LightsOn?(m.name.ToLowerInvariant().Contains("vehiclelights128")?new Color(.9f,.12f,.08f):new Color(1.25f,1.08f,.83f)):Color.black);v.SetPropertyBlock(b,i);}}
         }
         float WheelSteer(Wheel w){float angle=steeringDemand;if(Mathf.Abs(angle)<.001f)return angle;const float wb=2.82f;float radius=wb/Mathf.Tan(Mathf.Abs(angle));float actual=Mathf.Atan(wb/Mathf.Max(1.2f,radius-Mathf.Sign(angle)*w.at.x))*Mathf.Sign(angle);return Mathf.Lerp(angle,actual,.65f);}
         void Update(){bool blocked=NativeUpdateGate.IsBlocked;if(idle)idle.mute=blocked||!EngineOn;if(engine)engine.mute=blocked||!EngineOn;if(gravel)gravel.mute=blocked;if(effects)effects.mute=blocked;}

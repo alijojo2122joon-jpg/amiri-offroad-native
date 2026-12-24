@@ -1,0 +1,405 @@
+{
+  "materials": [
+    {
+      "name": "EXT_Mirror",
+      "texture": "",
+      "rgba": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1
+      ],
+      "roughness": 1,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "1245",
+      "texture": "",
+      "rgba": [
+        0.10342513024806976,
+        0.11069304496049881,
+        0.12345120310783386,
+        1
+      ],
+      "roughness": 0.8434752225875854,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "tire69",
+      "texture": "",
+      "rgba": [
+        0.029999999329447746,
+        0.029999999329447746,
+        0.03200000151991844,
+        1
+      ],
+      "roughness": 0.8999999761581421,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "material",
+      "texture": "tex_00",
+      "rgba": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.9648947715759277,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "rimmidle",
+      "texture": "",
+      "rgba": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1
+      ],
+      "roughness": 1,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "Material.002",
+      "texture": "",
+      "rgba": [
+        0.029999999329447746,
+        0.029999999329447746,
+        0.03200000151991844,
+        1
+      ],
+      "roughness": 0.8999999761581421,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "grey",
+      "texture": "tex_01",
+      "rgba": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.9803200960159302,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "black.001",
+      "texture": "",
+      "rgba": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1
+      ],
+      "roughness": 1,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "Material_38",
+      "texture": "",
+      "rgba": [
+        0.016807375475764275,
+        0.016807375475764275,
+        0.016807375475764275,
+        1
+      ],
+      "roughness": 1,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "material_21",
+      "texture": "",
+      "rgba": [
+        0.10342513024806976,
+        0.11069304496049881,
+        0.12345120310783386,
+        1
+      ],
+      "roughness": 0.7086746096611023,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "Material_32",
+      "texture": "tex_02",
+      "rgba": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.7940018177032471,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "SABA_2179",
+      "texture": "tex_03",
+      "rgba": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "roughness": 1,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "glass",
+      "texture": "",
+      "rgba": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        0.15000000596046448
+      ],
+      "roughness": 0,
+      "metallic": 0,
+      "transparent": true,
+      "doubleSided": true
+    },
+    {
+      "name": "ligh",
+      "texture": "tex_04",
+      "rgba": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "roughness": 1,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "glass_tail_light",
+      "texture": "",
+      "rgba": [
+        0.3348027467727661,
+        0.011946592479944229,
+        0.014823302626609802,
+        1
+      ],
+      "roughness": 1,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "vehicle_generic_smallspecmap__PAINT_3",
+      "texture": "",
+      "rgba": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1
+      ],
+      "roughness": 0.7940018177032471,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "Orange_Glass",
+      "texture": "",
+      "rgba": [
+        1,
+        0.19290535151958466,
+        0.0025799793656915426,
+        1
+      ],
+      "roughness": 1,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "vehicle_generic_detail2",
+      "texture": "",
+      "rgba": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1
+      ],
+      "roughness": 0.8412391543388367,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "vehicle_generic_tyrewallblack.001",
+      "texture": "",
+      "rgba": [
+        0.029999999329447746,
+        0.029999999329447746,
+        0.03200000151991844,
+        1
+      ],
+      "roughness": 0.8999999761581421,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "vehiclelights128",
+      "texture": "tex_05",
+      "rgba": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.8412391543388367,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "flsh",
+      "texture": "tex_06",
+      "rgba": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "roughness": 0.8412391543388367,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "Material",
+      "texture": "",
+      "rgba": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        0.15000000596046448
+      ],
+      "roughness": 0.9329179525375366,
+      "metallic": 0,
+      "transparent": true,
+      "doubleSided": true
+    },
+    {
+      "name": "Screen_off.001",
+      "texture": "",
+      "rgba": [
+        0.012000000104308128,
+        0.014000000432133675,
+        0.017999999225139618,
+        1
+      ],
+      "roughness": 0.25,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "Roof_paint",
+      "texture": "",
+      "rgba": [
+        0.800000011920929,
+        0.800000011920929,
+        0.800000011920929,
+        1
+      ],
+      "roughness": 0.3499999940395355,
+      "metallic": 0,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "Badge_blank",
+      "texture": "",
+      "rgba": [
+        0.75,
+        0.7599999904632568,
+        0.7699999809265137,
+        1
+      ],
+      "roughness": 0.25,
+      "metallic": 0.800000011920929,
+      "transparent": false,
+      "doubleSided": true
+    },
+    {
+      "name": "Trim_silver",
+      "texture": "",
+      "rgba": [
+        0.75,
+        0.7599999904632568,
+        0.7699999809265137,
+        1
+      ],
+      "roughness": 0.25,
+      "metallic": 0.800000011920929,
+      "transparent": false,
+      "doubleSided": true
+    }
+  ],
+  "images": [
+    {
+      "file": "tex_00.jpg",
+      "sha256": "1b83b89036c1852151bbcc73a09583db6ac1e36987119a7b3ea3c1be472f8046",
+      "bytes": 1704
+    },
+    {
+      "file": "tex_01.jpg",
+      "sha256": "f9e5085bf05ef1193d195491fc08686885f5b7bc8cf54718ed6333672b3c3209",
+      "bytes": 2191
+    },
+    {
+      "file": "tex_02.jpg",
+      "sha256": "ed27aecafe39e5b54db5d03900642c45a70f3814b4e78834f85ebe46e16b59b6",
+      "bytes": 23211
+    },
+    {
+      "file": "tex_03.jpg",
+      "sha256": "f73965768f09cd509e40525fcabe74304c6eacaffb8102a9cec09573189c121f",
+      "bytes": 12537
+    },
+    {
+      "file": "tex_04.jpg",
+      "sha256": "4fdef311bf00399608de86169867170c92050fe8bfb5ae0dabc33271699d008d",
+      "bytes": 56215
+    },
+    {
+      "file": "tex_05.jpg",
+      "sha256": "5d492032b5cd1f9019612efaa1adc02875ba19c778796e30a3faa0c30d55a30d",
+      "bytes": 58572
+    },
+    {
+      "file": "tex_06.jpg",
+      "sha256": "e08b8e7ef95b86917d865187f419a7bf743173317c5c099b30bc4c437efa9e4e",
+      "bytes": 76175
+    }
+  ]
+}
