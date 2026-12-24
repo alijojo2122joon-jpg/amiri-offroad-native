@@ -5,7 +5,7 @@ namespace AmiriOffroad.Native {
     // Genuine sculpted basins on the existing floating caps. The water mesh is
     // clipped on the exact ground triangles; no full ocean or invisible floor.
     public static class SkyCrystalBasin {
-        static readonly float[] X={-20,33,17},Z={20,0,20},RX={11,13,13},RZ={15,17,18},Water={181,199,214},Depth={3.5f,4f,4.7f};
+        static readonly float[] X={-20,33,17,29,-46,43},Z={20,0,20,18,20,-12},RX={11,13,13,15,15,13},RZ={15,17,18,16,19,16},Water={181,199,214,239,258,286},Depth={3.5f,4f,4.7f,4.1f,4.2f,4.3f};
         static float S(float a,float b,float x){float t=Mathf.Clamp01((x-a)/(b-a));return t*t*(3-2*t);}
         public static float Level(int i)=>Water[i];
         public static float Radius(int i,float x,float z){

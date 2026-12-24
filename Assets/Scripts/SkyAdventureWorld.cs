@@ -8,12 +8,13 @@ namespace AmiriOffroad.Native {
     // from the exact triangles visible on the island tops and bridge decks.
     // The hanging cliffs, vegetation and cloud ocean never act as solid ground.
     public sealed class SkyAdventureWorld : MonoBehaviour {
-        const int Count=3;
+        const int Count=6;
         const float Grid=2.5f,Gate=84f;
-        static readonly float[] Y={180f,196f,212f};
-        static readonly float[] RX={88f,98f,104f},RZ={94f,96f,92f};
-        static readonly float[] RoadWidth={3.8f,3.3f,2.85f};
-        static readonly float[] RoadBend={13f,63f,21f},RoadHump={3f,5.5f,8f};
+        static readonly float[] Y={180f,196f,212f,233f,254f,280f};
+        static readonly float[] Rise={0,0,18f,12f,8f,13f};
+        static readonly float[] RX={88f,98f,104f,106f,112f,110f},RZ={94f,96f,92f,95f,98f,96f};
+        static readonly float[] RoadWidth={3.8f,3.3f,2.85f,2.7f,2.85f,2.65f};
+        static readonly float[] RoadBend={13f,63f,21f,-48f,25f,34f},RoadHump={3f,5.5f,8f,0,0,0};
         static readonly string[] AppearanceKeys={"_PhotoQuality","_Wet","_SnowAmount"};
         readonly Island[] islands=new Island[Count];
         readonly Bridge[] bridges=new Bridge[Count-1];
@@ -21,6 +22,8 @@ namespace AmiriOffroad.Native {
         bool initialized;
         int bridgePhase,checkpointPhase;
         public int StageCount=>Count;
+        static readonly string[] StageNames={"MISTY FOREST","CLIFF WALK","ANCIENT RISE","HANGING PASS","WILD RIVER","FROZEN SUMMIT"};
+        public string StageName=>StageNames[Mathf.Clamp(CurrentStage,0,Count-1)];
         public int VisualQuality {get;set;}=1;
         // Zero-based index. UI may show CurrentStage+1.
         public int CurrentStage{get;private set;}
@@ -52,8 +55,9 @@ namespace AmiriOffroad.Native {
             float d=z-CenterZ(i);
             if(Mathf.Abs(d)>=70f)return 0;
             float t=(d+70f)/140f,window=Mathf.Sin(Mathf.PI*t);
-            if(i==1)return RoadBend[i]*window*window;
-            return RoadBend[i]*Mathf.Sin(t*Mathf.PI*(i==0?4f:2f))*window*window;
+            if(i==1||i==3)return RoadBend[i]*window*window;
+            float cycles=i==0||i==4?4f:i==5?3f:2f;
+            return RoadBend[i]*Mathf.Sin(t*Mathf.PI*cycles)*window*window;
         }
         static float RoadY(int i,float z){
             // Destination cap overlaps the incoming deck. Blend its south gate
@@ -61,9 +65,9 @@ namespace AmiriOffroad.Native {
             if(i>0&&z<CenterZ(i)-Gate){
                 float rampT=Mathf.Clamp01((z-(CenterZ(i-1)+Gate))/(300f-2f*Gate));
                 float si=Mathf.Sin(Mathf.PI*rampT);
-                return Mathf.Lerp(Y[i-1],Y[i],rampT)+1.4f*si*si;
+                return Mathf.Lerp(Y[i-1]+Rise[i-1],Y[i],rampT)+1.4f*si*si;
             }
-            if(i==2)return Y[i]+18f*S(-25f,40f,z-CenterZ(i));
+            if(i>=2)return Y[i]+Rise[i]*S(-25f,40f,z-CenterZ(i));
             float u=Mathf.Clamp01((z-CenterZ(i)+70f)/140f);
             float hump=Mathf.Sin(u*Mathf.PI);
             return Y[i]+RoadHump[i]*hump*hump;
@@ -75,6 +79,7 @@ namespace AmiriOffroad.Native {
             // A genuine cliff shelf on the second island: pinch its east rim
             // so the curved route runs close to the visible abyss.
             if(i==1&&x>0)edge*=1-.22f*S(.35f,.97f,Mathf.Cos(angle));
+            if(i==3&&x<0)edge*=1-.19f*S(.35f,.97f,-Mathf.Cos(angle));
             // Gate regions keep a clean full-width platform extending past the bridge.
             if(Mathf.Abs(x)<14f&&Mathf.Abs(zz)>72f)edge=Mathf.Max(edge,1.005f);
             return r/edge;
@@ -107,6 +112,30 @@ namespace AmiriOffroad.Native {
             }
             return Mathf.Max(a,Mathf.Max(b,c))+.24f*(a+b+c-Mathf.Max(a,Mathf.Max(b,c)));
         }
+        // Rough track cross sections are part of the actual triangle mesh.
+        // Protect the spawn, bridge seams, scenic lake masks and water fords.
+        static float HazardWeight(int i,float z){
+            float zz=z-CenterZ(i),weight=S(-59,-49,zz)*(1-S(53,65,zz));
+            if(i==1||i==3)weight*=1-S(-43,-35,zz)*(1-S(43,50,zz));
+            return weight;
+        }
+        static float TrailWidth(int i,float z){
+            float zz=z-CenterZ(i);
+            float taper=HazardWeight(i,z)*(.76f+.24f*Mathf.Sin(zz*.23f+i));
+            float narrow=i<3?2.30f:i==4?2.24f:2.15f;
+            return Mathf.Lerp(RoadWidth[i],Mathf.Min(RoadWidth[i],narrow),taper);
+        }
+        static float RoughTrail(int i,float x,float z){
+            float zz=z-CenterZ(i),dx=x-RoadX(i,z),w=TrailWidth(i,z);
+            float wetSafe=S(1.36f,1.78f,SkyShallowFord.Radius(i,x,z))*S(1.32f,1.65f,SkyCrystalBasin.Radius(i,x,z));
+            float weight=HazardWeight(i,z)*(1-S(w+.35f,w+3.4f,Mathf.Abs(dx)))*wetSafe;
+            float severity=i==5?1.08f:1+.095f*i;
+            float bump=.105f*Mathf.Sin(zz*.91f+dx*.90f+i)+.085f*Mathf.Sin(zz*.48f-dx*1.3f+i*.7f)+.10f*Mathf.Cos(zz*.63f+dx*.83f);
+            float rut=-.16f*Mathf.Exp(-Mathf.Pow((Mathf.Abs(dx)-.86f)/.75f,2));
+            float camber=.18f*Mathf.Sin(zz*.16f+i*.8f)*Mathf.Clamp(dx/Mathf.Max(1,w),-1,1);
+            float shoulder=-.56f*S(w-.28f,w+1.55f,Mathf.Abs(dx));
+            return weight*severity*(bump+rut+camber+shoulder);
+        }
         static float TopHeight(int i,float x,float z){
             float zz=z-CenterZ(i),phase=i*1.35f;
             float wave=4.8f*Mathf.Sin(x*.060f+phase)*Mathf.Cos(zz*.056f-.5f*phase)
@@ -120,7 +149,7 @@ namespace AmiriOffroad.Native {
             scenic+=KarstHeight(i,x,zz)*S(RoadWidth[i]+8f,RoadWidth[i]+21f,protectedOffset);
             float ridge=SkyRidgeFeature.Sculpt(i,x,z,Mathf.Lerp(RoadY(i,z),scenic,side),RoadX(i,z),RoadWidth[i]);
             float basin=SkyCrystalBasin.Sculpt(i,x,z,ridge,protectedOffset,RoadWidth[i]);
-            return SkyShallowFord.Sculpt(i,x,z,basin);
+            return SkyShallowFord.Sculpt(i,x,z,basin)+RoughTrail(i,x,z);
         }
         public void Init(Material terrain,Material road){
             if(initialized)return;
@@ -169,8 +198,22 @@ namespace AmiriOffroad.Native {
         public bool IsRoad(float x,float z){
             for(int i=0;i<Count-1;i++)if(bridges[i]!=null&&bridges[i].Sample(x,z,out _,out _))return true;
             for(int i=0;i<Count;i++)
-                if(islands[i]!=null&&islands[i].Sample(x,z,out _,out _)&&Mathf.Abs(x-RoadX(i,z))<=RoadWidth[i]+.7f)return true;
+                if(islands[i]!=null&&islands[i].Sample(x,z,out _,out _)&&Mathf.Abs(x-RoadX(i,z))<=TrailWidth(i,z)+.32f)return true;
             return false;
+        }
+        public IslandTerrainPhysics.Surface DrivingSurface(float x,float z){
+            for(int i=0;i<Count-1;i++)if(bridges[i]!=null&&bridges[i].Sample(x,z,out _,out _))return IslandTerrainPhysics.Surface.Rock;
+            for(int i=0;i<Count;i++){
+                var a=islands[i];if(a==null||!a.Sample(x,z,out _,out Vector3 n))continue;
+                bool road=Mathf.Abs(x-RoadX(i,z))<=TrailWidth(i,z)+.35f;
+                if(a.Deck!=null&&a.Deck.Sample(x,z,out _,out _))return IslandTerrainPhysics.Surface.Rock;
+                // The final alpine island has genuine traction patches, but
+                // steep climbs retain rock grip so skill can complete the route.
+                if(i==5&&n.y>.975f&&Mathf.Sin(z*.17f+x*.11f)>.1f)return IslandTerrainPhysics.Surface.Snow;
+                if(n.y<.84f)return IslandTerrainPhysics.Surface.Rock;
+                return road?IslandTerrainPhysics.Surface.Gravel:IslandTerrainPhysics.Surface.Grass;
+            }
+            return IslandTerrainPhysics.Surface.Grass;
         }
         // Keep only current and one destination island and a single connector.
         // On normal progression, the following world is prepared on approach.
@@ -350,7 +393,8 @@ namespace AmiriOffroad.Native {
                 float patch=.5f+.5f*Mathf.Sin(x*.11f+z*.073f+i);
                 Color lush=Color.Lerp(new Color(.105f,.18f,.09f,1),new Color(.25f,.34f,.15f,1),patch);
                 Color stone=new Color(.24f,.265f,.27f,1);float rock=Mathf.Max(S(.77f,1f,r)*.75f,S(Y[i]+24f,Y[i]+65f,h)*.82f);
-                if(i==2)rock=Mathf.Max(rock,S(Y[i]+5f,Y[i]+19f,h)*.70f);
+                if(i>=2)rock=Mathf.Max(rock,S(Y[i]+5f,Y[i]+19f,h)*.70f);
+                if(i==5)rock=Mathf.Max(rock,.40f);
                 Color groundColor=Color.Lerp(lush,stone,rock);
                 float shoreline=SkyCrystalBasin.Radius(i,x,z),depth=SkyCrystalBasin.Level(i)-h;
                 if(shoreline<1.10f&&depth>=-1.10f){
@@ -373,7 +417,7 @@ namespace AmiriOffroad.Native {
             for(int j=0;j<M;j++)for(int k=0;k<M;k++){
                 float u=(k+.5f-1f)/(M-2f),vv=(j+.5f-1f)/(M-2f);
                 float x=a.MinX+(a.NX-1)*Grid*u,z=a.MinZ+(a.NZ-1)*Grid*vv;
-                float dx=Mathf.Abs(x-RoadX(i,z)),w=RoadWidth[i];
+                float dx=Mathf.Abs(x-RoadX(i,z)),w=TrailWidth(i,z);
                 float edgeNoise=.11f*Mathf.Sin(z*.63f+i)+.06f*Mathf.Sin(z*1.72f+x*.47f);
                 float center=1-S(.36f+edgeNoise,.77f+edgeNoise,dx);
                 float shoulder=S(w-.82f+edgeNoise,w+.28f+edgeNoise,dx);
@@ -382,7 +426,7 @@ namespace AmiriOffroad.Native {
                 px[j*M+k]=new Color32(m,grass,(byte)(255-grass),255);
             }
             a.Mask.SetPixels32(px);a.Mask.Apply(false,true);
-            var block=new MaterialPropertyBlock();block.SetTexture("_RoadMask",a.Mask);block.SetFloat("_SkyTrailMaskSize",M);rend.SetPropertyBlock(block);
+            var block=new MaterialPropertyBlock();block.SetTexture("_RoadMask",a.Mask);block.SetFloat("_SkyTrailMaskSize",M);if(i==5)block.SetFloat("_SnowAmount",.69f);else if(i==4)block.SetFloat("_SnowAmount",.20f);rend.SetPropertyBlock(block);
             CreateCliff(a,p,boundary);
             a.Deck=SkyRidgeFeature.CreateBoardwalk(root.transform,i,timberMaterial,z=>RoadX(i,z),z=>RoadY(i,z),a.Meshes);
             SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes);
@@ -473,12 +517,12 @@ namespace AmiriOffroad.Native {
             // and no per-tree GameObjects. The route and bridge entrances remain open.
             for(float zz=cz-84;zz<=cz+84;zz+=12.5f)
             for(float xx=-RX[a.Index];xx<=RX[a.Index];xx+=12.5f){
-                if(trees>=(a.Index==0?90:a.Index==1?66:48))break;
+                if(trees>=(a.Index==0?90:a.Index==1?66:a.Index==5?18:48))break;
                 float x=xx+(Rand(ref seed)-.5f)*5f,z=zz+(Rand(ref seed)-.5f)*5f;
                 float r=RadiusFactor(a.Index,x,z),dx=Mathf.Abs(x-RoadX(a.Index,z));
                 if(SkyCrystalBasin.Radius(a.Index,x,z)<1.02f||SkyShallowFord.Radius(a.Index,x,z)<1.12f||r>.93f||dx<RoadWidth[a.Index]+5.6f||Mathf.Abs(z-cz)>76f&&Mathf.Abs(x)<20f)continue;
                 if(!a.SampleTerrain(x,z,out float h,out Vector3 n)||n.y<.69f)continue;
-                if(Rand(ref seed)<.10f+S(.75f,.93f,r)*.5f)continue;
+                if(Rand(ref seed)<(a.Index==5?.55f:.10f)+S(.75f,.93f,r)*.5f)continue;
                 float s=Mathf.Lerp(1.55f,2.65f,Rand(ref seed)),yaw=Rand(ref seed)*Mathf.PI*2f,tint=Rand(ref seed);
                 int species=dx<16f?7:Rand(ref seed)<.72f?6:1;
                 if(species==7){
@@ -512,8 +556,9 @@ namespace AmiriOffroad.Native {
             for(float z=cz-73;z<cz+73;z+=.92f)
             for(int strip=-1;strip<=1;strip++){
                 float jitter=(Rand(ref seed)-.5f)*.65f,zz=z+jitter;
-                float xx=RoadX(a.Index,zz)+(strip==0?(Rand(ref seed)-.5f)*.58f:strip*(RoadWidth[a.Index]-.23f+Rand(ref seed)*1.02f));
+                float xx=RoadX(a.Index,zz)+(strip==0?(Rand(ref seed)-.5f)*.58f:strip*(TrailWidth(a.Index,zz)-.23f+Rand(ref seed)*1.02f));
                 if(a.Deck!=null&&a.Deck.Sample(xx,zz,out _,out _))continue;
+                if(a.Index==5&&Rand(ref seed)>.30f)continue;
                 if(SkyShallowFord.Radius(a.Index,xx,zz)<1.11f||!a.SampleTerrain(xx,zz,out float h,out Vector3 n)||n.y<.65f)continue;
                 int blades=strip==0?4:3;
                 for(int k=0;k<blades;k++){
@@ -535,7 +580,7 @@ namespace AmiriOffroad.Native {
             for(int gate=0;gate<2;gate++){
                 float z=CheckpointZ(a.Index,gate),x=RoadX(a.Index,z);
                 for(int side=-1;side<=1;side+=2){
-                    float px=x+side*(a.Deck!=null?SkyRidgeFeature.WalkHalfWidth-.20f:RoadWidth[a.Index]+.9f);
+                    float px=x+side*(a.Deck!=null?a.Deck.HalfWidth-.20f:TrailWidth(a.Index,z)+.9f);
                     if(!a.Sample(px,z,out float h,out _))continue;
                     float h0=h-.04f,h1=h+3.4f,half=.13f;
                     int k=p.Count;
@@ -557,14 +602,14 @@ namespace AmiriOffroad.Native {
         void EnsureBridge(int i){
             if(i<0||i>=Count-1||bridges[i]!=null)return;
             Bridge b=new Bridge();b.Index=i;b.Start=CenterZ(i)+Gate;b.End=CenterZ(i+1)-Gate;
-            b.HalfWidth=i==0?2.75f:1.72f; // only the ancient stone span: 3.44 m total
+            b.HalfWidth=i==0?2.75f:i==1?1.72f:i==2?1.95f:i==3?1.72f:1.60f; // existing two preserved; three new exposed bridges
             int rows=Mathf.CeilToInt((b.End-b.Start)/1.8f)+1;b.Step=(b.End-b.Start)/(rows-1);
             b.X=new float[rows];b.H=new float[rows];
             b.Root=new GameObject("Driveable suspended bridge "+(i+1));b.Root.transform.SetParent(transform,false);bridges[i]=b;
             for(int j=0;j<rows;j++){
                 float u=j/(rows-1f),sin=Mathf.Sin(Mathf.PI*u);
-                b.X[j]=(i==0?1.9f:-2.3f)*sin*sin;
-                b.H[j]=Mathf.Lerp(Y[i],Y[i+1],u)+1.4f*sin*sin;
+                b.X[j]=(i==0?1.9f:i==1?-2.3f:i%2==0?2.8f:-3.1f)*sin*sin;
+                b.H[j]=Mathf.Lerp(Y[i]+Rise[i],Y[i+1],u)+1.4f*sin*sin;
             }
             var p=new List<Vector3>();var t=new List<int>();var c=new List<Color>();
             for(int j=0;j<rows-1;j++){
@@ -572,7 +617,7 @@ namespace AmiriOffroad.Native {
                 p.Add(new Vector3(x0-w,h0,z0));p.Add(new Vector3(x0+w,h0,z0));
                 p.Add(new Vector3(x1-w,h1,z1));p.Add(new Vector3(x1+w,h1,z1));
                 float tone=j%3==0?.91f:j%3==1?1:.96f;
-                Color deck=i==0?new Color(.245f*tone,.235f*tone,.211f*tone,0):new Color(.235f*tone,.26f*tone,.27f*tone,0);
+                Color deck=i%2==0?new Color(.245f*tone,.235f*tone,.211f*tone,0):new Color(.235f*tone,.26f*tone,.27f*tone,0);
                 c.Add(deck);c.Add(deck);c.Add(deck);c.Add(deck);
                 t.AddRange(new[]{k,k+2,k+1,k+1,k+2,k+3});
                 // Thin hanging deck body and cable supports, not invisible ground.
@@ -587,9 +632,9 @@ namespace AmiriOffroad.Native {
             }
             // Island 2 to 3 is a weathered masonry arch. The existing exactly sampled
             // deck triangles remain unchanged; only a scenic solid arch under it changes.
-            if(i==1)AddStoneArch(b,p,t,c);
+            if(i%2==1)AddStoneArch(b,p,t,c);
             Color rope=new Color(.12f,.14f,.15f,0);
-            if(i==0)for(int side=-1;side<=1;side+=2){
+            if(i%2==0)for(int side=-1;side<=1;side+=2){
                 for(int j=0;j<rows-1;j+=3){
                     int next=Mathf.Min(rows-1,j+3);
                     Vector3 a=CablePoint(b,j,side),z=CablePoint(b,next,side);
@@ -600,7 +645,7 @@ namespace AmiriOffroad.Native {
                     }
                 }
             }
-            MakeMesh(b.Root.transform,i==0?"Weathered narrow plank deck":"Ancient stone arch bridge",i==1&&stoneMaterial?stoneMaterial:timberMaterial,p,t,c,null,b.Meshes);
+            MakeMesh(b.Root.transform,i%2==0?"Weathered narrow plank deck":"Ancient stone arch bridge",i%2==1&&stoneMaterial?stoneMaterial:timberMaterial,p,t,c,null,b.Meshes);
         }
         static void AddStoneArch(Bridge b,List<Vector3> p,List<int> t,List<Color> c){
             for(int j=0;j<b.X.Length-1;j++){

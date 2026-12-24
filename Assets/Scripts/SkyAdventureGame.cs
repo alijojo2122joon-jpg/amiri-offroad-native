@@ -43,7 +43,7 @@ namespace AmiriOffroad.Native {
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)urp.renderScale=quality==0?.72f:quality==1?.84f:1f;
         }
         void ApplySettings(){if(ui==null)return;AudioListener.volume=ui.Sound?ui.Volume:0;PodcastGameRadio.SetVolume(AudioListener.volume);Application.targetFrameRate=ui.FrameCap;if(environment){environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;PlayerPrefs.SetInt("amiri.sky.weather",ui.Weather);PlayerPrefs.SetInt("amiri.sky.hour",ui.Hour);}}
-        void ShowStage(){notice="STAGE "+(stage+1)+" / "+world.StageCount+"  •  CHECKPOINT";noticeUntil=Time.unscaledTime+3;}
+        void ShowStage(){notice=world.StageName+"  •  "+(stage+1)+"/"+world.StageCount;noticeUntil=Time.unscaledTime+3;}
         void ReturnToMenu(){
             PodcastGameRadio.Suspend();
             if(gestures!=null)gestures.Save();enabled=false;if(cam)cam.enabled=false;if(motor)motor.InputSuspended=true;

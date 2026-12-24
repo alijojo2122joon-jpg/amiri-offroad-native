@@ -40,7 +40,7 @@ namespace AmiriOffroad.Native {
         float Level(float x,float z)=>WaterLevel!=null?WaterLevel(x,z):0;
         float Ground(float x,float z){if(Sky)return Sky.Sample(x,z,out float skyHeight,out _)?skyHeight:-1000f;float h=Stream!=null?Stream.PhysicalHeight(x,z):Map.Ground(x,z),wl=Level(x,z);return wl>100&&z>850&&h<wl?wl:h+(Snow?Snow.CompressedDepth(x,z):0);}
         Vector3 Normal(float x,float z){if(Sky)return Sky.Sample(x,z,out _,out Vector3 n)?n:Vector3.up;const float d=1.2f;return new Vector3(Ground(x-d,z)-Ground(x+d,z),2*d,Ground(x,z-d)-Ground(x,z+d)).normalized;}
-        IslandTerrainPhysics.Surface SurfaceAt(float x,float z)=>Sky?(Sky.IsRoad(x,z)?IslandTerrainPhysics.Surface.Gravel:IslandTerrainPhysics.Surface.Grass):IslandTerrainPhysics.Classify(Map,x,z,Level(x,z));
+        IslandTerrainPhysics.Surface SurfaceAt(float x,float z)=>Sky?Sky.DrivingSurface(x,z):IslandTerrainPhysics.Classify(Map,x,z,Level(x,z));
         public void Init(MapData map,TerrainStream stream,Vector3 spawn,GameObject model,GameObject low,SkyAdventureWorld sky=null){
             Map=map;Stream=stream;Sky=sky;transform.position=spawn;Tuning=new CarTuning();IsBMW=BMWVehiclePack.IsBMW(model);
             body=gameObject.AddComponent<Rigidbody>();body.mass=IsBMW?BMWVehiclePack.Mass:2200;body.centerOfMass=IsBMW?BMWVehiclePack.CenterOfMass:new Vector3(0,.55f,0);body.automaticInertiaTensor=false;body.inertiaTensorRotation=Quaternion.identity;

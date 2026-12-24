@@ -53,15 +53,19 @@ namespace AmiriOffroad.Native {
         // triangulated cap. Around the middle, its cliff edge runs west of
         // the deck, so there is real void beneath/beyond the timber walk.
         public static bool KeepTerrain(int stage,float x,float z,float roadX){
-            if(stage!=WalkStage)return true;
+            if(stage!=WalkStage&&stage!=3)return true;
             float zz=z-stage*300f;
             float cut=S(-30,-20,zz)*(1-S(24,37,zz));
             if(cut<=.001f)return true;
-            float edge=Mathf.Lerp(130f,roadX-WalkHalfWidth-.85f,cut);
-            return x<=edge;
+            if(stage==3){
+                float edge=Mathf.Lerp(-135f,roadX+2.20f+.85f,cut);
+                return x>=edge;
+            }
+            float oldEdge=Mathf.Lerp(130f,roadX-WalkHalfWidth-.85f,cut);
+            return x<=oldEdge;
         }
         public sealed class Boardwalk {
-            public float Start,End,Step;
+            public float Start,End,Step,HalfWidth;
             public float[] X,H;
             // Each deck row has two horizontal endpoints at the same height;
             // therefore linear z height is exact for both rendered triangles.
@@ -71,7 +75,7 @@ namespace AmiriOffroad.Native {
                 float f=(z-Start)/Step;
                 int j=Mathf.Clamp(Mathf.FloorToInt(f),0,H.Length-2);
                 float u=Mathf.Clamp01(f-j),cx=Mathf.Lerp(X[j],X[j+1],u);
-                if(Mathf.Abs(x-cx)>WalkHalfWidth)return false;
+                if(Mathf.Abs(x-cx)>HalfWidth)return false;
                 height=Mathf.Lerp(H[j],H[j+1],u);
                 normal=new Vector3(0,1,-(H[j+1]-H[j])/Step).normalized;
                 return true;
@@ -109,8 +113,8 @@ namespace AmiriOffroad.Native {
             for(int i=0;i<4;i++){int j=(i+1)%4;b.Tri(k+i,k+i+4,k+j);b.Tri(k+j,k+i+4,k+j+4);}
         }
         public static Boardwalk CreateBoardwalk(Transform parent,int stage,Material terrain,Func<float,float> roadX,Func<float,float> roadY,List<Mesh> owned){
-            if(stage!=WalkStage||!parent||!terrain||roadX==null||roadY==null)return null;
-            Boardwalk w=new Boardwalk();
+            if((stage!=WalkStage&&stage!=3)||!parent||!terrain||roadX==null||roadY==null)return null;
+            Boardwalk w=new Boardwalk();w.HalfWidth=stage==3?2.20f:WalkHalfWidth;
             w.Start=stage*300f+WalkStart;w.End=stage*300f+WalkEnd;
             int count=Mathf.CeilToInt((w.End-w.Start)/.84f)+1;
             w.Step=(w.End-w.Start)/(count-1);w.X=new float[count];w.H=new float[count];
@@ -120,7 +124,7 @@ namespace AmiriOffroad.Native {
                 // Feather to zero at both overlapping ends to remove seam
                 // steps. Core deck replaces the island's removed triangles.
                 float lift=.055f*Mathf.Sin(u*Mathf.PI)*Mathf.Sin(u*Mathf.PI);
-                w.H[j]=roadY(z)+lift;
+                w.H[j]=roadY(z)+lift+(stage==3?.045f*Mathf.Sin(j*1.91f)*Mathf.Sin(u*Mathf.PI)*Mathf.Sin(u*Mathf.PI):0);
             }
             Batch b=new Batch();Color beam=new Color(.235f,.16f,.105f,0),edge=new Color(.20f,.135f,.09f,0);
             for(int j=0;j<count-1;j++){
@@ -129,14 +133,14 @@ namespace AmiriOffroad.Native {
                 Color timber=new Color(.43f*tone,.285f*tone,.16f*tone,0);
                 // Coplanar weathered boards and genuine narrow dark seams.
                 // All subdivisions lie on the exact Sample-able linear row.
-                float[] strip={-WalkHalfWidth,-.84f,.84f,WalkHalfWidth};
+                float[] strip={-w.HalfWidth,-.84f,.84f,w.HalfWidth};
                 for(int panel=0;panel<3;panel++){
                     Color grain=Color.Lerp(timber,new Color(.28f,.18f,.10f,0),panel==1?.04f:.12f+.07f*Mathf.Sin(j*2.7f+panel));
                     DeckPanel(b,x0,x1,h0,h1,z0,z1,0,.952f,strip[panel],strip[panel+1],grain);
                 }
-                DeckPanel(b,x0,x1,h0,h1,z0,z1,.952f,1,-WalkHalfWidth,WalkHalfWidth,new Color(.13f,.095f,.065f,0));
+                DeckPanel(b,x0,x1,h0,h1,z0,z1,.952f,1,-w.HalfWidth,w.HalfWidth,new Color(.13f,.095f,.065f,0));
                 for(int side=-1;side<=1;side+=2){
-                    float off=side*WalkHalfWidth;int q=b.P.Count;
+                    float off=side*w.HalfWidth;int q=b.P.Count;
                     b.V(new Vector3(x0+off,h0,z0),edge);b.V(new Vector3(x1+off,h1,z1),edge);
                     b.V(new Vector3(x0+off,h0-.30f,z0),edge);b.V(new Vector3(x1+off,h1-.30f,z1),edge);
                     if(side<0){b.Tri(q,q+2,q+1);b.Tri(q+1,q+2,q+3);}
@@ -145,15 +149,16 @@ namespace AmiriOffroad.Native {
                 // Visible diagonal brackets beneath the uphill side, not fake
                 // solid floor. Spaced ~5m, projecting from the real cliff edge.
                 if(j%6==0){
-                    Vector3 wall=new Vector3(x0-WalkHalfWidth-1.6f,h0-3.1f,z0);
-                    Vector3 inner=new Vector3(x0-WalkHalfWidth-1.45f,h0-.57f,z0);
-                    Vector3 outer=new Vector3(x0+WalkHalfWidth-.18f,h0-.60f,z0);
+                    float sign=stage==3?-1:1;
+                    Vector3 wall=new Vector3(x0-sign*(w.HalfWidth+1.6f),h0-3.1f,z0);
+                    Vector3 inner=new Vector3(x0-sign*(w.HalfWidth+1.45f),h0-.57f,z0);
+                    Vector3 outer=new Vector3(x0+sign*(w.HalfWidth-.18f),h0-.60f,z0);
                     Beam(b,inner,outer,.18f,beam);Beam(b,wall,outer,.14f,beam);
                 }
                 // A few low broken posts emphasize the exposed outer edge.
                 // No continuous visual safety barrier or invisible collider.
                 if(j%13==6){
-                    Vector3 bottom=new Vector3(x0+WalkHalfWidth+.09f,h0-.14f,z0);
+                    Vector3 bottom=new Vector3(x0+(stage==3?-1:1)*(w.HalfWidth+.09f),h0-.14f,z0);
                     Beam(b,bottom,bottom+Vector3.up*.62f,.075f,beam);
                 }
             }
