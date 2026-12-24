@@ -1,1 +1,1 @@
-Verified Android test build 18; exact Unity artifact 676503a208a190ae20725c00dbfa95e158115b63. APK bytes 40641067. SHA256 b842b34f5390c8f4415c12e8ca3d448e7d39dbee7b5550f8073e0e16ab8c6918. Development prerelease only.
+Verified Android test build 19; exact Unity artifact f3742e9f964595e73c539d85967f58eaaa5b65de. APK bytes 39811209. SHA256 79f1f0ca3f15f25d9ae9186ecc7a06390344c6bdfb0e0de0b37d4402e4ec65ab. Development prerelease only, Cruiser model.
