@@ -557,7 +557,7 @@ namespace AmiriOffroad.Native {
         void EnsureBridge(int i){
             if(i<0||i>=Count-1||bridges[i]!=null)return;
             Bridge b=new Bridge();b.Index=i;b.Start=CenterZ(i)+Gate;b.End=CenterZ(i+1)-Gate;
-            b.HalfWidth=i==0?2.75f:2.45f;
+            b.HalfWidth=i==0?2.75f:1.72f; // only the ancient stone span: 3.44 m total
             int rows=Mathf.CeilToInt((b.End-b.Start)/1.8f)+1;b.Step=(b.End-b.Start)/(rows-1);
             b.X=new float[rows];b.H=new float[rows];
             b.Root=new GameObject("Driveable suspended bridge "+(i+1));b.Root.transform.SetParent(transform,false);bridges[i]=b;
