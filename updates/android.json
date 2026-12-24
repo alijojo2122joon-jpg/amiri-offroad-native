@@ -1,10 +1,10 @@
 {
   "enabled": true,
   "packageId": "com.amiri.offroadnative",
-  "versionCode": 20,
-  "versionName": "1.0 · Build 20",
-  "sizeBytes": 39876216,
-  "sha256": "610eecd444b3b4f9733137531e9314f729488150a3817ee81d185366b39e2947",
-  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-20/amiri-offroad-v20.apk",
-  "notes": "Build 20: narrow stone arch bridge, reactive liquid surface and tire wake, optional local BMW vehicle import, offline podcast radio."
+  "versionCode": 21,
+  "versionName": "1.0 · Build 21",
+  "sizeBytes": 39889750,
+  "sha256": "812755ec0699427097da5bd751ce801d45dea9da90d69571d7f1482e7b07325a",
+  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-21/amiri-offroad-v21.apk",
+  "notes": "Build 21: realistic tire and suspension physics, stabilized follow and cabin camera, calm reflective water with responsive waves and returning runoff. Existing map and vehicles preserved."
 }
