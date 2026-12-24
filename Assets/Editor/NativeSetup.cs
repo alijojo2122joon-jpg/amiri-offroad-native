@@ -41,6 +41,7 @@ namespace AmiriOffroad.Native.Editor {
                 var importer=AssetImporter.GetAtPath(path) as ModelImporter;
                 if(importer!=null){
                     importer.materialImportMode=ModelImporterMaterialImportMode.ImportViaMaterialDescription;importer.isReadable=false;importer.SaveAndReimport();
+                    if(AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/Resources/CarTextures/"+fbx+"/materials.json")!=null){OriginalCruiserMaterials.Apply(importer,fbx);continue;}
                     string folder="Assets/Resources/Materials/"+fbx;if(!AssetDatabase.IsValidFolder(folder))AssetDatabase.CreateFolder("Assets/Resources/Materials",fbx);
                     foreach(var source in AssetDatabase.LoadAllAssetsAtPath(path)){
                         if(source is not Material old)continue;
