@@ -30,8 +30,8 @@ namespace AmiriOffroad.Native {
         static readonly string[] Keys={"wheel_fr","wheel_fl","wheel_rr","wheel_rl"};
         static readonly Vector3[] Hull={new(-.92f,.25f,-2.2f),new(.92f,.25f,-2.2f),new(-.92f,.25f,2.2f),new(.92f,.25f,2.2f),new(-.94f,1.35f,-1.2f),new(.94f,1.35f,-1.2f),new(-.94f,1.5f,1.2f),new(.94f,1.5f,1.2f)};
         float Level(float x,float z)=>WaterLevel!=null?WaterLevel(x,z):0;
-        float Ground(float x,float z){float h=Map.Ground(x,z),wl=Level(x,z);return wl>100&&z>850&&h<wl?wl:h;}
-        Vector3 Normal(float x,float z){const float d=.4f;return new Vector3(Ground(x-d,z)-Ground(x+d,z),2*d,Ground(x,z-d)-Ground(x,z+d)).normalized;}
+        float Ground(float x,float z){float h=Stream!=null?Stream.PhysicalHeight(x,z):Map.Ground(x,z),wl=Level(x,z);return wl>100&&z>850&&h<wl?wl:h;}
+        Vector3 Normal(float x,float z){const float d=1.2f;return new Vector3(Ground(x-d,z)-Ground(x+d,z),2*d,Ground(x,z-d)-Ground(x,z+d)).normalized;}
         public void Init(MapData map,TerrainStream stream,Vector3 spawn,GameObject model,GameObject low){
             Map=map;Stream=stream;transform.position=spawn;Tuning=new CarTuning();
             body=gameObject.AddComponent<Rigidbody>();body.mass=2200;body.centerOfMass=new Vector3(0,.55f,0);body.automaticInertiaTensor=false;body.inertiaTensorRotation=Quaternion.identity;
@@ -120,7 +120,7 @@ namespace AmiriOffroad.Native {
             if(EffectsQuality<2||InputSuspended||Mathf.Abs(speed)<1.2f||surface==IslandTerrainPhysics.Surface.Water||surface==IslandTerrainPhysics.Surface.Ice){tracks.ResetWheel(wi);return;}
             bool loose=surface==IslandTerrainPhysics.Surface.Sand||surface==IslandTerrainPhysics.Surface.Snow||surface==IslandTerrainPhysics.Surface.Gravel||surface==IslandTerrainPhysics.Surface.Grass;
             if(!loose&&Mathf.Abs(lateral)<1.5f&&Brake<.65f){tracks.ResetWheel(wi);return;}
-            contact.y=TerrainStream.VisualHeight(Map,contact.x,contact.z)+(surface==IslandTerrainPhysics.Surface.Gravel?.16f:.035f);
+            contact.y=Ground(contact.x,contact.z)+.035f;
             Color c=surface==IslandTerrainPhysics.Surface.Snow?new Color(.48f,.57f,.63f,.32f):surface==IslandTerrainPhysics.Surface.Sand?new Color(.39f,.31f,.22f,.31f):new Color(.12f,.105f,.078f,Mathf.Clamp(.15f+Mathf.Abs(lateral)*.035f+Brake*.1f,.15f,.42f));
             tracks.Mark(wi,contact,right,c);
         }

@@ -3,7 +3,7 @@ Shader "Amiri/MobileVertexColor" {
   _Tint("Tint",Color)=(1,1,1,1) _Detail("Macro detail",2D)="gray" {}
   _Grass("Original grass",2D)="gray" {} _Soil("Original soil",2D)="gray" {} _Gravel("Original gravel",2D)="gray" {} _Rock("Original rock",2D)="gray" {} _Snow("Original snow",2D)="gray" {}
   _NGrass("Original grass normal",2D)="bump" {} _NSoil("Original soil normal",2D)="bump" {} _NGravel("Original gravel normal",2D)="bump" {} _NRock("Original rock normal",2D)="bump" {}
-  _PhotoQuality("Photo detail level",Range(0,2))=1 _Wet("Wetness",Range(0,1))=0 _SnowAmount("Snow cover",Range(0,1))=0
+  _RoadMask("Road mask",2D)="black"{} _PhotoQuality("Photo detail level",Range(0,2))=1 _Wet("Wetness",Range(0,1))=0 _SnowAmount("Snow cover",Range(0,1))=0
  }
  SubShader {Tags {"RenderType"="Opaque" "RenderPipeline"="UniversalPipeline"} Pass {
   Tags {"LightMode"="UniversalForward"} HLSLPROGRAM
@@ -13,7 +13,7 @@ Shader "Amiri/MobileVertexColor" {
   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
  #include "VehicleLighting.hlsl"
-  TEXTURE2D(_Detail);SAMPLER(sampler_Detail);
+  TEXTURE2D(_Detail);SAMPLER(sampler_Detail);TEXTURE2D(_RoadMask);SAMPLER(sampler_RoadMask);
   TEXTURE2D(_Grass);SAMPLER(sampler_Grass);
   TEXTURE2D(_Soil);SAMPLER(sampler_Soil);
   TEXTURE2D(_Gravel);SAMPLER(sampler_Gravel);
@@ -26,9 +26,9 @@ Shader "Amiri/MobileVertexColor" {
   CBUFFER_START(UnityPerMaterial)
    half4 _Tint;half _PhotoQuality;half _Wet;half _SnowAmount;
   CBUFFER_END
-  struct A{float4 pos:POSITION;float3 normal:NORMAL;float4 color:COLOR;};
-  struct V{float4 pos:SV_POSITION;half4 color:COLOR;half3 norm:TEXCOORD0;half fog:TEXCOORD1;float3 world:TEXCOORD2;};
-  V vert(A i){V o;o.pos=TransformObjectToHClip(i.pos.xyz);o.norm=TransformObjectToWorldNormal(i.normal);o.color=i.color;o.world=TransformObjectToWorld(i.pos.xyz);o.fog=ComputeFogFactor(o.pos.z);return o;}
+  struct A{float4 pos:POSITION;float3 normal:NORMAL;float4 color:COLOR;float2 uv:TEXCOORD0;};
+  struct V{float4 pos:SV_POSITION;half4 color:COLOR;half3 norm:TEXCOORD0;half fog:TEXCOORD1;float3 world:TEXCOORD2;float2 uv:TEXCOORD3;};
+  V vert(A i){V o;o.pos=TransformObjectToHClip(i.pos.xyz);o.norm=TransformObjectToWorldNormal(i.normal);o.color=i.color;o.uv=i.uv;o.world=TransformObjectToWorld(i.pos.xyz);o.fog=ComputeFogFactor(o.pos.z);return o;}
   // The exact original game's measured photo means. Unity sRGB sampling is linear in linear projects.
   half3 calibrated(half3 value,half3 gammaMean,half3 linearMean){
    #if defined(UNITY_COLORSPACE_GAMMA)
@@ -77,6 +77,14 @@ Shader "Amiri/MobileVertexColor" {
      n=normalize(n+half3(bump.x,0,bump.y)*.26*nearWeight*(1-wr));
     }
     rel=lerp(half3(1,1,1),rel,lerp(.48,1,nearWeight));dc=lerp(dc,half3(.78,.83,.86),_SnowAmount*smoothstep(.55,.88,n.y));
+    half roadMask=SAMPLE_TEXTURE2D(_RoadMask,sampler_RoadMask,(i.uv*128.0+1.0)/130.0).r;
+    half roadMix=smoothstep(.08,.29,roadMask);
+    if(roadMix>.005){
+      half3 roadTex=calibrated(SAMPLE_TEXTURE2D(_Gravel,sampler_Gravel,i.world.xz*.273).rgb,half3(.532,.519,.486),half3(.277,.263,.231));
+      half rut=1-smoothstep(.045,.095,abs(roadMask-.69));
+      half3 roadColor=lerp(half3(.48,.39,.28),half3(.74,.77,.80),_SnowAmount*(1-.55*rut));
+      dc=lerp(dc,roadColor,roadMix);rel=lerp(rel,roadTex*(1-.15*rut),roadMix);
+    }
    }
    Light sun=GetMainLight();half l=.43+.57*saturate(dot(n,sun.direction));half3 lit=lerp(half3(.24,.29,.39),sun.color,saturate(l));
    half3 col=dc*rel*_Tint.rgb*(.8*l+.20)*max(lit,.21)*(1-.30*_Wet*i.color.a);

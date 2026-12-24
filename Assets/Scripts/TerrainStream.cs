@@ -11,7 +11,7 @@ namespace AmiriOffroad.Native {
         public Transform Viewer;
         Material terrain, road, woodland;
         readonly Dictionary<Vector2Int,GameObject> live=new();
-        readonly Dictionary<Vector2Int,List<Obstacle>> obstacles=new();
+        readonly Dictionary<Vector2Int,List<Obstacle>> obstacles=new();sealed class SurfaceTile{public float[] Heights;public int N;}readonly Dictionary<Vector2Int,SurfaceTile> surfaceHeights=new();readonly Dictionary<Vector2Int,Texture2D> roadMasks=new();
         public struct Obstacle {public Vector2 Position;public float Radius;public Obstacle(float x,float z,float radius){Position=new Vector2(x,z);Radius=radius;}}
         readonly HashSet<Vector2Int> wanted=new();
         readonly Queue<Vector2Int> queue=new();
@@ -19,7 +19,7 @@ namespace AmiriOffroad.Native {
         Task<MeshData> job; Vector2Int jobKey;
         Vector2Int center=new(int.MaxValue,int.MaxValue);
         public int Radius=3;
-        sealed class MeshData { public Vector3[] V,N;public int[] T;public Color[] C;public Vector3[] RV,FV;public Vector2[] RUV;public int[] RT,FT;public Color[] FC;public List<Obstacle> O;public WoodlandCards W;public Vector3[] PV;public int[] PT;public Color[] PC; }
+        sealed class MeshData { public Vector3[] V,Normals;public float[] Heights;public int N;public byte[] RoadMask;public Vector2[] UV;public int[] T;public Color[] C;public Vector3[] FV;public int[] FT;public Color[] FC;public List<Obstacle> O;public WoodlandCards W;public Vector3[] PV;public int[] PT;public Color[] PC; }
         public void Init(MapData map,Material t,Material r) { Map=map;terrain=t;road=r;woodland=Resources.Load<Material>("Materials/OriginalWoodland"); }
         void Update(){
             if(Map==null||Viewer==null)return;
@@ -34,20 +34,34 @@ namespace AmiriOffroad.Native {
             for(int z=-Radius;z<=Radius;z++)for(int x=-Radius;x<=Radius;x++){var a=k+new Vector2Int(x,z);if(!Map.Contains(a.x*Tile+Tile*.5f,a.y*Tile+Tile*.5f)&&!Map.Contains(a.x*Tile,a.y*Tile))continue;wanted.Add(a);order.Add(a);}
             order.Sort((a,b)=>((a-k).sqrMagnitude).CompareTo((b-k).sqrMagnitude));
             foreach(var a in order)if(!live.ContainsKey(a)&&!pending.Contains(a))queue.Enqueue(a);
-            remove.Clear();foreach(var p in live)if(!wanted.Contains(p.Key)){Release(p.Value);remove.Add(p.Key);}foreach(var a in remove){live.Remove(a);obstacles.Remove(a);}foreach(var pair in live)UpdateWoodlandLod(pair.Key,pair.Value);
+            remove.Clear();foreach(var p in live)if(!wanted.Contains(p.Key)){Release(p.Value);remove.Add(p.Key);}foreach(var a in remove){live.Remove(a);obstacles.Remove(a);surfaceHeights.Remove(a);if(roadMasks.TryGetValue(a,out var mask)){Destroy(mask);roadMasks.Remove(a);}}foreach(var pair in live)UpdateWoodlandLod(pair.Key,pair.Value);
         }
         static MeshData Bake(MapData map,Vector2Int k){
             // Constant shared edge samples, no gaps when chunks load; road is separately detailed.
-            const int n=33,pad=n+2;var v=new Vector3[n*n];var normals=new Vector3[v.Length];var c=new Color[v.Length];var indices=new int[(n-1)*(n-1)*6];int idx=0;
-            float x0=k.x*Tile,z0=k.y*Tile;
+            byte[] mask=BakeRoadMask(map,k);float x0=k.x*Tile,z0=k.y*Tile;
+            // Fine geometry only where rough road tiles actually need it.
+            // Regular terrain stays at the proven 6m budget.
+            bool fine=false;
+            if(mask!=null){
+                for(int iz=0;iz<8&&!fine;iz++)for(int ix=0;ix<8&&!fine;ix++){
+                    float xx=x0+ix*24+12,zz=z0+iz*24+12;
+                    if(map.GroundNormal(xx,zz).y<.82f)fine=true;
+                }
+            }
+            int n=fine?65:33,pad=n+2;float step=Tile/(n-1);
+            var v=new Vector3[n*n];var normals=new Vector3[v.Length];var elevation=new float[v.Length];var surfaceUV=new Vector2[v.Length];var c=new Color[v.Length];var indices=new int[(n-1)*(n-1)*6];int idx=0;
             // Sample a padded shared grid once. Adjacent chunks compute identical
             // edge normals, and baking no longer queries the DEM 5 times per vertex.
             var heights=new float[pad*pad];
-            for(int z=0;z<pad;z++)for(int x=0;x<pad;x++)heights[z*pad+x]=map.Ground(x0+(x-1)*Grid,z0+(z-1)*Grid);
+            for(int z=0;z<pad;z++)for(int x=0;x<pad;x++)heights[z*pad+x]=map.Ground(x0+(x-1)*step,z0+(z-1)*step);
             for(int z=0;z<n;z++)for(int x=0;x<n;x++){
-                int i=z*n+x,pi=(z+1)*pad+x+1;float xx=x0+x*Grid,zz=z0+z*Grid,h=heights[pi];
-                v[i]=new Vector3(xx-x0,h,zz-z0);
-                normals[i]=new Vector3(heights[pi-1]-heights[pi+1],2*Grid,heights[pi-pad]-heights[pi+pad]).normalized;float y=normals[i].y;
+                int i=z*n+x,pi=(z+1)*pad+x+1;float xx=x0+x*step,zz=z0+z*step,h=heights[pi];
+                // High/low tile edges are stitched at the shared 6m anchors.
+                // Odd 3m edge points lie exactly on the neighbouring 6m edge.
+                if(fine&&(x==0||x==n-1)&&(z&1)==1)h=(heights[pi-pad]+heights[pi+pad])*.5f;
+                if(fine&&(z==0||z==n-1)&&(x&1)==1)h=(heights[pi-1]+heights[pi+1])*.5f;
+                v[i]=new Vector3(xx-x0,h,zz-z0);elevation[i]=h;surfaceUV[i]=new Vector2(x/(n-1f),z/(n-1f));
+                normals[i]=new Vector3(heights[pi-1]-heights[pi+1],2*step,heights[pi-pad]-heights[pi+pad]).normalized;float y=normals[i].y;
                 float gr=(float)(.5+.25*Math.Sin(xx*.031+zz*.011)+.25*Math.Sin(zz*.057-xx*.021));
                 Color grass=Color.Lerp(new Color(.19f,.30f,.15f),new Color(.48f,.54f,.28f),Mathf.Clamp01(y*gr+.2f));
                 Color dirt=Color.Lerp(new Color(.39f,.31f,.21f),new Color(.66f,.53f,.36f),gr);
@@ -56,31 +70,53 @@ namespace AmiriOffroad.Native {
                 if(map.NearRoad(xx,zz,out _,out float dist)&&dist<9)c[i]=Color.Lerp(c[i],new Color(.63f,.52f,.37f),.5f);
             }
             for(int z=0;z<n-1;z++)for(int x=0;x<n-1;x++){int a=z*n+x,b=a+n;indices[idx++]=a;indices[idx++]=b;indices[idx++]=a+1;indices[idx++]=a+1;indices[idx++]=b;indices[idx++]=b+1;}
-            var rv=new List<Vector3>();var rt=new List<int>();var uv=new List<Vector2>();
-            foreach(int i in map.RoadSegmentsIn(k.x,k.y,Tile)){
-                Vector3 a=map.Route[i],b=map.Route[i+1];Vector3 forward=(b-a);forward.y=0;
-                if(forward.sqrMagnitude<.001f)continue;
-                Vector3 sa=RoadSide(map,i),sb=RoadSide(map,i+1);
-                var o=new Vector3(x0,0,z0);int j=rv.Count;
-                rv.Add(OnRoadSurface(map,a-sa)-o);rv.Add(OnRoadSurface(map,a+sa)-o);
-                rv.Add(OnRoadSurface(map,b-sb)-o);rv.Add(OnRoadSurface(map,b+sb)-o);
-                rt.AddRange(new[]{j,j+2,j+1,j+1,j+2,j+3});uv.AddRange(new[]{new Vector2(0,0),new Vector2(1,0),new Vector2(0,1),new Vector2(1,1)});
-            }
+            // Road is now painted onto the SAME mesh that supports the car;
+            // no overlapping ribbon triangle can penetrate the terrain.
             // Port the original island's seeded 256 m vegetation placement and
             // species/density tables. Render as combined mobile-friendly geometry.
             var fv=new List<Vector3>();var ft=new List<int>();var fc=new List<Color>();var obs=new List<Obstacle>();
             var wood=new WoodlandCards();var pv=new List<Vector3>();var pt=new List<int>();var pc=new List<Color>();IslandVegetation.Bake(map,x0,z0,Tile,fv,ft,fc,obs,wood,pv,pt,pc);
-            return new MeshData{V=v,N=normals,C=c,T=indices,RV=rv.ToArray(),RT=rt.ToArray(),RUV=uv.ToArray(),FV=fv.ToArray(),FT=ft.ToArray(),FC=fc.ToArray(),O=obs,W=wood,PV=pv.ToArray(),PT=pt.ToArray(),PC=pc.ToArray()};
+            return new MeshData{V=v,Normals=normals,Heights=elevation,N=n,UV=surfaceUV,RoadMask=mask,C=c,T=indices,FV=fv.ToArray(),FT=ft.ToArray(),FC=fc.ToArray(),O=obs,W=wood,PV=pv.ToArray(),PT=pt.ToArray(),PC=pc.ToArray()};
         }
-        // Share mitered endpoints between consecutive road segments; no triangular cracks on turns.
-        static Vector3 RoadSide(MapData map,int i){
-            Vector3 p=map.Route[i],inDir=Vector3.zero,outDir=Vector3.zero;
-            if(i>0&&MapData.Valid(map.Route[i-1])){inDir=p-map.Route[i-1];inDir.y=0;inDir=inDir.normalized;}
-            if(i+1<map.Route.Length&&MapData.Valid(map.Route[i+1])){outDir=map.Route[i+1]-p;outDir.y=0;outDir=outDir.normalized;}
-            if(inDir.sqrMagnitude<.5f)inDir=outDir;if(outDir.sqrMagnitude<.5f)outDir=inDir;
-            Vector3 tangent=(inDir+outDir).normalized;if(tangent.sqrMagnitude<.5f)tangent=outDir;
-            Vector3 side=Vector3.Cross(Vector3.up,tangent).normalized;
-            float width=3.5f/Mathf.Max(.65f,Mathf.Abs(Vector3.Dot(side,Vector3.Cross(Vector3.up,outDir))));return side*width;
+        const int MaskInner=128,MaskSize=130;
+        static byte[] BakeRoadMask(MapData map,Vector2Int k){
+            byte[] result=null;float x0=k.x*Tile,z0=k.y*Tile,pixel=Tile/MaskInner;
+            // Adjacent segment midpoints must be included, so mask edges
+            // remain consistent when a trail crosses a tile boundary.
+            for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++){
+                foreach(int i in map.RoadSegmentsIn(k.x+dx,k.y+dz,Tile)){
+                    Vector3 a=map.Route[i],b=map.Route[i+1];float ax=a.x-x0,az=a.z-z0,bx=b.x-x0,bz=b.z-z0;
+                    const float width=4.5f;
+                    if(Mathf.Max(ax,bx)<-width||Mathf.Min(ax,bx)>Tile+width||Mathf.Max(az,bz)<-width||Mathf.Min(az,bz)>Tile+width)continue;
+                    float vx=bx-ax,vz=bz-az,len=vx*vx+vz*vz;
+                    if(len<.0001f)continue;
+                    int minX=Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(ax,bx)-width)/pixel)+1,0,MaskSize-1),maxX=Mathf.Clamp(Mathf.CeilToInt((Mathf.Max(ax,bx)+width)/pixel)+1,0,MaskSize-1);
+                    int minZ=Mathf.Clamp(Mathf.FloorToInt((Mathf.Min(az,bz)-width)/pixel)+1,0,MaskSize-1),maxZ=Mathf.Clamp(Mathf.CeilToInt((Mathf.Max(az,bz)+width)/pixel)+1,0,MaskSize-1);
+                    if(result==null)result=new byte[MaskSize*MaskSize];
+                    for(int y=minZ;y<=maxZ;y++)for(int x=minX;x<=maxX;x++){
+                        float px=(x-.5f)*pixel,pz=(y-.5f)*pixel,t=Mathf.Clamp01(((px-ax)*vx+(pz-az)*vz)/len);
+                        float rx=px-(ax+t*vx),rz=pz-(az+t*vz);float d2=rx*rx+rz*rz;if(d2>width*width)continue;
+                        byte value=(byte)Mathf.RoundToInt(255*Mathf.Clamp01(1-Mathf.Sqrt(d2)/width));
+                        int q=y*MaskSize+x;if(value>result[q])result[q]=value;
+                    }
+                }
+            }
+            return result;
+        }
+        Texture2D MakeRoadMask(byte[] raw){
+            if(raw==null)return null;bool r8=SystemInfo.SupportsTextureFormat(TextureFormat.R8);
+            var mask=new Texture2D(MaskSize,MaskSize,r8?TextureFormat.R8:TextureFormat.RGBA32,false,true){name="Terrain road mask",filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+            if(r8)mask.LoadRawTextureData(raw);
+            else{var pixels=new Color32[raw.Length];for(int i=0;i<raw.Length;i++)pixels[i]=new Color32(raw[i],raw[i],raw[i],255);mask.SetPixels32(pixels);}
+            mask.Apply(false,true);return mask;
+        }
+        public float PhysicalHeight(float x,float z){
+            var key=new Vector2Int(Mathf.FloorToInt(x/Tile),Mathf.FloorToInt(z/Tile));
+            if(!surfaceHeights.TryGetValue(key,out var tile))return VisualHeight(Map,x,z);
+            float[] h=tile.Heights;int n=tile.N;float grid=Tile/(n-1);float fx=Mathf.Clamp((x-key.x*Tile)/grid,0,n-1.0001f),fz=Mathf.Clamp((z-key.y*Tile)/grid,0,n-1.0001f);
+            int ix=Mathf.FloorToInt(fx),iz=Mathf.FloorToInt(fz);float u=fx-ix,v=fz-iz;int i=iz*n+ix;
+            float a=h[i],b=h[i+n],c=h[i+1],d=h[i+n+1];
+            return u+v<=1?a+(c-a)*u+(b-a)*v:d+(b-d)*(1-u)+(c-d)*(1-v);
         }
         // Sample the exact rendered terrain triangles, rather than raw route heights.
         public static float VisualHeight(MapData map,float x,float z){
@@ -96,7 +132,7 @@ namespace AmiriOffroad.Native {
         }
         void Apply(Vector2Int k,MeshData d){
             var tile=new GameObject("Terrain "+k);tile.transform.SetParent(transform,false);tile.transform.position=new Vector3(k.x*Tile,0,k.y*Tile);
-            Make(tile,d.V,d.T,d.C,terrain,null,d.N);if(d.RV.Length>0){var r=new GameObject("Road");r.transform.SetParent(tile.transform,false);Make(r,d.RV,d.RT,null,road,d.RUV);}
+            Make(tile,d.V,d.T,d.C,terrain,d.UV,d.Normals);var mask=MakeRoadMask(d.RoadMask);if(mask){var block=new MaterialPropertyBlock();block.SetTexture("_RoadMask",mask);tile.GetComponent<MeshRenderer>().SetPropertyBlock(block);roadMasks[k]=mask;}surfaceHeights[k]=new SurfaceTile{Heights=d.Heights,N=d.N};
             if(d.FV.Length>0){var f=new GameObject("Combined woodland");f.transform.SetParent(tile.transform,false);Make(f,d.FV,d.FT,d.FC,terrain);}
             if(woodland&&d.W.Vertices.Count>0){var f=new GameObject("Original textured crowns");f.transform.SetParent(tile.transform,false);var mesh=new Mesh{name=f.name};
                 if(d.W.Vertices.Count>65535)mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
@@ -180,7 +216,7 @@ namespace AmiriOffroad.Native {
         public bool ReadyAt(Vector3 p)=>live.ContainsKey(new Vector2Int(Mathf.FloorToInt(p.x/Tile),Mathf.FloorToInt(p.z/Tile)));
         public int Loaded=>live.Count;
         static void Release(GameObject go){foreach(var f in go.GetComponentsInChildren<MeshFilter>())if(f.sharedMesh)Destroy(f.sharedMesh);Destroy(go);}
-        void OnDestroy(){foreach(var go in live.Values)if(go)Release(go);live.Clear();obstacles.Clear();}
+        void OnDestroy(){foreach(var go in live.Values)if(go)Release(go);live.Clear();obstacles.Clear();surfaceHeights.Clear();foreach(var mask in roadMasks.Values)if(mask)Destroy(mask);roadMasks.Clear();}
     }
 }
 

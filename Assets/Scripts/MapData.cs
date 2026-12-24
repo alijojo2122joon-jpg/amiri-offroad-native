@@ -53,9 +53,24 @@ namespace AmiriOffroad.Native {
             }return distance<24;
         }
         public float Ground(float x,float z){
-            float h=RawHeight(x,z);
-            if(NearRoad(x,z,out float road,out float d)){float t=Mathf.SmoothStep(1,0,Mathf.InverseLerp(3.7f,20f,d));h=Mathf.Lerp(h,road,t);}
-            return h;
+            float h=RawHeight(x,z);var key=new Vector2Int(Mathf.FloorToInt(x/Bucket),Mathf.FloorToInt(z/Bucket));
+            if(!segments.TryGetValue(key,out var list))return h;
+            float best=24*24,weighted=0,weightSum=0;
+            // Two close trails can have different stored elevations. Hard nearest
+            // segment switching used to create vertical steps at their junction.
+            // Blend road elevations continuously within the existing corridor;
+            // original terrain, routes, landmarks and water data remain intact.
+            foreach(int i in list){
+                Vector3 a=Route[i],b=Route[i+1],d=b-a;float len=d.x*d.x+d.z*d.z;if(len<.0001f)continue;
+                float t=Mathf.Clamp01(((x-a.x)*d.x+(z-a.z)*d.z)/len);
+                float dx=x-(a.x+t*d.x),dz=z-(a.z+t*d.z),q=dx*dx+dz*dz;if(q>=24*24)continue;
+                best=Mathf.Min(best,q);float dist=Mathf.Sqrt(q),falloff=1-dist/24f;
+                float weight=Mathf.Sqrt(len)*falloff*falloff/(1+q/25f);
+                weighted+=(a.y+t*d.y)*weight;weightSum+=weight;
+            }
+            if(weightSum<=.00001f)return h;
+            float blend=Mathf.SmoothStep(1,0,Mathf.InverseLerp(3.7f,20f,Mathf.Sqrt(best)));
+            return Mathf.Lerp(h,weighted/weightSum,blend);
         }
         public Vector3 GroundNormal(float x,float z){const float d=.65f;return new Vector3(Ground(x-d,z)-Ground(x+d,z),d*2,Ground(x,z-d)-Ground(x,z+d)).normalized;}
         public IEnumerable<int> RoadSegmentsIn(int cx,int cz,float tileSize) {

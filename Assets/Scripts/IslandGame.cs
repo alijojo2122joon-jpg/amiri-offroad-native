@@ -32,7 +32,7 @@ namespace AmiriOffroad.Native {
             stream=new GameObject("Native terrain streaming").AddComponent<TerrainStream>();stream.Init(map,terrainMat,roadMat);
             spawn=data.places[0].Position;spawn.y=map.Ground(spawn.x,spawn.z)+.14f;
             var model=Resources.Load<GameObject>("CarModels/CruiserMid");if(!model){Debug.LogError("Original car model missing");enabled=false;return;}
-            motor=new GameObject("Player Cruiser").AddComponent<VehicleMotor>();motor.Init(map,stream,spawn,model,Resources.Load<GameObject>("CarModels/CruiserLow"));stream.Viewer=motor.transform;var shadowMat=Resources.Load<Material>("Materials/CarShadow");if(shadowMat){var shadow=new GameObject("Cruiser terrain shadow",typeof(MeshFilter),typeof(MeshRenderer),typeof(CarContactShadow));shadow.GetComponent<CarContactShadow>().Init(map,motor.transform,shadowMat);}motor.WaterLevel=GetWaterLevel;RestoreProgress();
+            motor=new GameObject("Player Cruiser").AddComponent<VehicleMotor>();motor.Init(map,stream,spawn,model,Resources.Load<GameObject>("CarModels/CruiserLow"));stream.Viewer=motor.transform;var shadowMat=Resources.Load<Material>("Materials/CarShadow");if(shadowMat){var shadow=new GameObject("Cruiser terrain shadow",typeof(MeshFilter),typeof(MeshRenderer),typeof(CarContactShadow));shadow.GetComponent<CarContactShadow>().Init(map,motor.transform,shadowMat,stream);}motor.WaterLevel=GetWaterLevel;RestoreProgress();
             cam.transform.position=motor.transform.position+new Vector3(0,4,-9);cam.transform.LookAt(motor.transform.position+Vector3.up);
             MakeWater(0,0,8000,8000,0,0,"Sea");
             foreach(var l in data.lakes)MakeWater(l.x,l.z,l.a*1.06f,l.b*1.06f,l.angle,l.level,"Lake");
@@ -148,8 +148,8 @@ namespace AmiriOffroad.Native {
         void ToggleGear(){motor.SelectGear(motor.Gear==1?-1:1);}
         Vector3 SafeCamera(Vector3 focus,Vector3 desired){
             Vector3 d=desired-focus;float last=1;
-            for(int i=1;i<=18;i++){float t=i/18f;Vector3 q=focus+d*t;if(q.y<map.Ground(q.x,q.z)+.50f){last=Mathf.Max(.12f,(i-1)/18f);break;}}
-            last=Mathf.Min(last,stream.CameraClearance(focus,desired));Vector3 p=focus+d*last;p.y=Mathf.Max(p.y,map.Ground(p.x,p.z)+.55f);return p;
+            for(int i=1;i<=18;i++){float t=i/18f;Vector3 q=focus+d*t;if(q.y<stream.PhysicalHeight(q.x,q.z)+.50f){last=Mathf.Max(.12f,(i-1)/18f);break;}}
+            last=Mathf.Min(last,stream.CameraClearance(focus,desired));Vector3 p=focus+d*last;p.y=Mathf.Max(p.y,stream.PhysicalHeight(p.x,p.z)+.55f);return p;
         }
         void LateUpdate(){
             if(!motor||!cam)return;var car=motor.transform;var p=car.position;float dt=Time.unscaledDeltaTime;
