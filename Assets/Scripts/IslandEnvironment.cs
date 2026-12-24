@@ -11,7 +11,8 @@ namespace AmiriOffroad.Native {
         AudioSource rainAudio,rainRoofAudio,windAudio;public bool Cabin;public float VehicleSpeed;float rainGain,roofGain,windGain;public Weather Current{get;private set;}=Weather.Clear;public float Amount{get;private set;}public float Wet{get;private set;}public float SnowCover{get;private set;}
         public int WeatherChoice {get;set;}public int HourChoice{get;set;}public int Quality{get;set;}=1;
         public float Hour{get;private set;}
-        float snowThreshold;float tick;bool blocked;float reflectionAt;Cubemap reflection;Color[] reflectionPixels;Color lastReflectionTop,lastReflectionHorizon;
+        float snowThreshold;float tick,lightTick;bool blocked;float reflectionAt;Cubemap reflection;Color[] reflectionPixels;Color lastReflectionTop,lastReflectionHorizon;
+        static void GlobalRgb(string id,Color c)=>Shader.SetGlobalVector(id,new Vector4(c.r,c.g,c.b,1));
         static Color Hex(string s){ColorUtility.TryParseHtmlString(s,out var c);return c;}
         static float S(float a,float b,float x){float t=Mathf.Clamp01((x-a)/(b-a));return t*t*(3-2*t);}
         static uint Mulberry(ref uint a){unchecked{a+=0x6D2B79F5;uint t=(a^(a>>15))*(1|a);t=t+((t^(t>>7))*(61|t))^t;return t^(t>>14);}}
@@ -19,7 +20,7 @@ namespace AmiriOffroad.Native {
         static float Hash(int i,int j){unchecked{uint h=(uint)(i*374761393+j*668265263+1337);h=(h^(h>>13))*1274126177;h^=h>>16;return h/4294967296f;}}
         static float Noise(float x,float z){int i=Mathf.FloorToInt(x),j=Mathf.FloorToInt(z);float u=S(0,1,x-i),v=S(0,1,z-j);return Mathf.Lerp(Mathf.Lerp(Hash(i,j),Hash(i+1,j),u),Mathf.Lerp(Hash(i,j+1),Hash(i+1,j+1),u),v);}
         public void Init(Light l,Material skyMat,Material t,Material r,Material w,Transform view,Camera cam){
-            sun=l;sky=skyMat;terrain=t;road=r;water=w;player=view;viewCamera=cam;
+            sun=l;RenderSettings.sun=sun;RenderSettings.ambientMode=UnityEngine.Rendering.AmbientMode.Trilight;sky=skyMat;terrain=t;road=r;water=w;player=view;viewCamera=cam;
             uint seed=901;float[] a=new float[500];for(int i=0;i<a.Length;i++){float angle=Rand(ref seed)*6.283f,rad=Mathf.Sqrt(Rand(ref seed))*2600;a[i]=Noise((40000+Mathf.Cos(angle)*rad)*.0007f,(-20000+Mathf.Sin(angle)*rad)*.0007f);}Array.Sort(a);snowThreshold=a[150];
             rainAudio=Loop("mix_rain");rainRoofAudio=Loop("mix_rainroof");windAudio=Loop("mix_r_windin");
             var template=Resources.Load<Material>("Materials/WeatherParticle");
@@ -77,11 +78,13 @@ namespace AmiriOffroad.Native {
             const int side=32;
             if(!reflection){reflection=new Cubemap(side,TextureFormat.RGBA32,true){name="Amiri sky and island reflection",filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};reflectionPixels=new Color[side*side];}
             Color ground=Color.Lerp(new Color(.085f,.095f,.11f),new Color(.34f,.39f,.26f),day);
+            Vector3 reflDirection=sun?-sun.transform.forward:Vector3.up;Color reflSun=sun?sun.color:Color.white;float reflStrength=sun?Mathf.Min(.4f,sun.intensity*.36f):0;
             for(int f=0;f<6;f++){
                 var face=(CubemapFace)f;
                 for(int y=0;y<side;y++)for(int x=0;x<side;x++){
                     Vector3 d=CubeDirection(face,2*(x+.5f)/side-1,2*(y+.5f)/side-1);
                     Color c=d.y>=0?Color.Lerp(Color.Lerp(horizon,mid,S(0,.45f,d.y)),top,S(.35f,1,d.y)):Color.Lerp(horizon,ground,S(0,.55f,-d.y));
+                    if(d.y>=0&&reflStrength>.001f){float glint=Mathf.Pow(Mathf.Max(0,Vector3.Dot(d,reflDirection)),24)*reflStrength;c+=reflSun*glint;}
                     c.a=1;reflectionPixels[y*side+x]=c;
                 }
                 reflection.SetPixels(reflectionPixels,face,0);
@@ -106,17 +109,43 @@ namespace AmiriOffroad.Native {
             else Amount=Mathf.MoveTowards(Amount,Current==Weather.Clear?0:1,dt*.08f);
             float ra=Current==Weather.Rain?Amount:0,sn=Current==Weather.Snow?Amount:0,sa=Current==Weather.Sand?Amount:0,fg=Current==Weather.Fog?Amount:0;
             Wet=Mathf.Lerp(Wet,ra,1-Mathf.Exp(-dt*.1f));SnowCover=Mathf.Clamp01(SnowCover+(sn>.3f?(1-SnowCover)*dt*.12f*sn:-dt/50));
-            float a=(Hour/24-.25f)*Mathf.PI*2,el=Mathf.Sin(a),day=S(-.1f,.18f,el),warm=S(.45f,.05f,el)*S(-.15f,.05f,el),wa=Mathf.Clamp01(ra+sn),vis=Mathf.Max(sa,fg);
-            Vector3 dir=new Vector3(Mathf.Cos(a),el,.35f).normalized;if(el<-.06f)dir=-dir;
-            sun.transform.rotation=Quaternion.LookRotation(-dir,Vector3.up);sun.color=el>-.06f?Color.Lerp(Hex("#fff3dc"),Hex("#ffae66"),warm):Hex("#9fb4e0");
-            sun.intensity=el>-.06f?Mathf.Max(.06f,day*1.05f*(1-wa*.6f)*(1-vis*.65f)): .28f*.55f*(1-wa*.5f);
-            RenderSettings.ambientLight=Color.Lerp(Hex("#33406a"),Hex("#cfe3ff"),day)*Mathf.Lerp(.36f,.65f,day);
-            Color top=Color.Lerp(nightTop,dayTop,day),mid=Color.Lerp(nightMid,dayMid,day),hor=Color.Lerp(Color.Lerp(nightHor,dayHor,day),dusk,warm*.75f);
-            Color tint=Current==Weather.Rain?rain:Current==Weather.Snow?snow:Current==Weather.Sand?sand:fog;
-            tint*=.40f+.60f*day;float amount=Amount*(Current==Weather.Clear?0:1);top=Color.Lerp(top,tint,amount*.85f);mid=Color.Lerp(mid,tint,amount*.85f);hor=Color.Lerp(hor,tint,amount*.9f);
-            UpdateReflection(top,mid,hor,day,wa);
-            if(sky){sky.SetColor("_Top",top);sky.SetColor("_Mid",mid);sky.SetColor("_Horizon",hor);sky.SetVector("_SunDirection",dir);sky.SetFloat("_SunVisible",day*(1-wa*.9f)*(1-vis*.85f));}
-            if(water){water.SetColor("_SkyHorizon",hor);water.SetColor("_SkyMid",mid);water.SetFloat("_PhotoQuality",Quality);}RenderSettings.fogColor=hor;float far=Quality==0?430:Quality==1?630:1180;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(Quality==0?190:Quality==1?260:420,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
+            if(Time.unscaledTime>=lightTick){lightTick=Time.unscaledTime+.085f;
+                // Match sky and all custom world shaders to the same continuous lighting model.
+                float a=(Hour/24-.25f)*Mathf.PI*2,el=Mathf.Sin(a);
+                float day=S(-.13f,.19f,el),warm=(1-S(.12f,.62f,el))*S(-.045f,.09f,el);
+                float wa=Mathf.Clamp01(ra+sn),vis=Mathf.Max(sa,fg);
+                float overcast=Mathf.Clamp01(ra*.9f+sn*.65f+vis*.72f);
+                Vector3 solar=new Vector3(Mathf.Cos(a),el,.35f).normalized;
+                Vector3 moon=-solar;float sunWeight=S(-.035f,.12f,el),moonWeight=S(.035f,.22f,-el);
+                Vector3 dir=el>=-.035f?solar:moon;
+                Color directColor=el>=-.035f?Color.Lerp(Hex("#fff4df"),Hex("#ffb56f"),warm):Hex("#acc7ff");
+                float direct=el>=-.035f?sunWeight*Mathf.Lerp(1.02f,.72f,warm)*(1-overcast*.74f):moonWeight*.16f*(1-overcast*.58f);
+                sun.transform.rotation=Quaternion.LookRotation(-dir,Vector3.up);sun.color=directColor;sun.intensity=direct;
+                Color upper=Color.Lerp(new Color(.040f,.055f,.092f),new Color(.37f,.43f,.50f),day);
+                Color lower=Color.Lerp(new Color(.024f,.031f,.048f),new Color(.24f,.22f,.19f),day);
+                upper=Color.Lerp(upper,new Color(.36f,.42f,.47f)*Mathf.Lerp(.30f,1,day),overcast*.60f);
+                lower=Color.Lerp(lower,new Color(.28f,.29f,.30f)*Mathf.Lerp(.28f,1,day),overcast*.40f);
+                Color fill=directColor*(direct*.72f);
+                RenderSettings.ambientSkyColor=upper;RenderSettings.ambientEquatorColor=Color.Lerp(upper,lower,.45f);RenderSettings.ambientGroundColor=lower;
+                GlobalRgb("_AmiriAmbientSky",upper);GlobalRgb("_AmiriAmbientGround",lower);GlobalRgb("_AmiriDirectLight",fill);
+                Shader.SetGlobalVector("_AmiriLightDirection",new Vector4(dir.x,dir.y,dir.z,1));
+                Vector3 azimuth=Vector3.Cross(Vector3.up,solar).normalized;
+                Vector3 vertical=Vector3.Cross(solar,azimuth).normalized;
+                float rayStrength=sunWeight*(1-overcast*.85f)*(Quality==0?0:Quality==1?.42f:.68f);
+                Shader.SetGlobalVector("_AmiriSunDirection",new Vector4(solar.x,solar.y,solar.z,rayStrength));
+                Shader.SetGlobalVector("_AmiriSunAzimuth",new Vector4(azimuth.x,azimuth.y,azimuth.z,0));
+                Shader.SetGlobalVector("_AmiriSunVertical",new Vector4(vertical.x,vertical.y,vertical.z,0));
+                float valleyHaze=(.045f+warm*.095f+fg*.06f)*(Quality==0?.45f:1);
+                Shader.SetGlobalVector("_AmiriAtmosphere",new Vector4(valleyHaze,rayStrength*(.055f+warm*.08f),day,overcast));
+                Color haze=Color.Lerp(Hex("#354563"),Hex("#e0e9ed"),day);haze=Color.Lerp(haze,Hex("#ffd1a0"),warm*.52f);
+                GlobalRgb("_AmiriHazeColor",haze);
+                Color top=Color.Lerp(nightTop,dayTop,day),mid=Color.Lerp(nightMid,dayMid,day),hor=Color.Lerp(Color.Lerp(nightHor,dayHor,day),dusk,warm*.75f);
+                Color tint=Current==Weather.Rain?rain:Current==Weather.Snow?snow:Current==Weather.Sand?sand:fog;
+                tint*=.40f+.60f*day;float amount=Amount*(Current==Weather.Clear?0:1);top=Color.Lerp(top,tint,amount*.65f);mid=Color.Lerp(mid,tint,amount*.80f);hor=Color.Lerp(hor,tint,amount*.9f);
+                UpdateReflection(top,mid,hor,day,wa);
+                if(sky){sky.SetColor("_Top",top);sky.SetColor("_Mid",mid);sky.SetColor("_Horizon",hor);sky.SetVector("_SunDirection",solar);sky.SetFloat("_SunVisible",S(-.02f,.04f,el)*(1-overcast*.94f));sky.SetFloat("_MoonVisible",moonWeight*(1-overcast*.94f));sky.SetColor("_SunTint",Color.Lerp(Hex("#fff7d9"),Hex("#ffb36b"),warm));sky.SetColor("_CloudLight",Color.Lerp(Hex("#3b4a68"),Hex("#f0eee6"),day));sky.SetColor("_CloudShade",Color.Lerp(Hex("#162641"),Hex("#a5bdcf"),day));sky.SetFloat("_CloudCoverage",Mathf.Lerp(.32f,.88f,overcast));sky.SetFloat("_SkyQuality",Quality);}
+                if(water){water.SetColor("_SkyHorizon",hor);water.SetColor("_SkyMid",mid);water.SetFloat("_PhotoQuality",Quality);}RenderSettings.fogColor=hor;float far=Quality==0?430:Quality==1?630:1180;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(Quality==0?190:Quality==1?260:420,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
+            }
             terrain.SetFloat("_Wet",Wet);terrain.SetFloat("_SnowAmount",SnowCover);terrain.SetFloat("_PhotoQuality",Quality);road.SetFloat("_Wet",Wet);road.SetFloat("_SnowAmount",SnowCover);
             float audioLerp=1-Mathf.Exp(-dt*4);
             rainGain=Mathf.Lerp(rainGain,ra*(Cabin?.06f:.55f),audioLerp);

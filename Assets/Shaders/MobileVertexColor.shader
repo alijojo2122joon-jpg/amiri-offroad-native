@@ -13,6 +13,7 @@ Shader "Amiri/MobileVertexColor" {
   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
  #include "VehicleLighting.hlsl"
+ #include "WorldLighting.hlsl"
   TEXTURE2D(_Detail);SAMPLER(sampler_Detail);TEXTURE2D(_RoadMask);SAMPLER(sampler_RoadMask);
   TEXTURE2D(_Grass);SAMPLER(sampler_Grass);
   TEXTURE2D(_Soil);SAMPLER(sampler_Soil);
@@ -95,10 +96,9 @@ Shader "Amiri/MobileVertexColor" {
       dc=lerp(dc,roadColor,roadMix);rel=lerp(rel,roadTex*(1-.15*rut),roadMix);
     }
    }
-   Light sun=GetMainLight();half l=.43+.57*saturate(dot(n,sun.direction));half3 lit=lerp(half3(.24,.29,.39),sun.color,saturate(l));
-   half3 col=dc*rel*_Tint.rgb*(.8*l+.20)*max(lit,.21)*(1-.30*_Wet*i.color.a);
+   half3 col=dc*rel*_Tint.rgb*AmiriWorldLight(n)*(1-.30*_Wet*i.color.a);
    col+=dc*rel*_Tint.rgb*AmiriHeadlamps(i.world,n);
-   return half4(MixFog(col,i.fog),1);
+   return half4(AmiriWorldFog(col,i.fog,i.world),1);
   }
   ENDHLSL
  }} Fallback "Unlit/Color"

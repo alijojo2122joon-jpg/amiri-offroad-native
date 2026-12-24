@@ -17,6 +17,7 @@ Shader "Amiri/OriginalIslandWater" {
  #pragma multi_compile_fog
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+ #include "WorldLighting.hlsl"
  TEXTURE2D(_Ripples); SAMPLER(sampler_Ripples);
  CBUFFER_START(UnityPerMaterial)
  half4 _Tint,_SkyHorizon,_SkyMid;half _PhotoQuality;
@@ -31,14 +32,14 @@ Shader "Amiri/OriginalIslandWater" {
    half2 c=half2(0,0);
    if(_PhotoQuality>.5)c=SAMPLE_TEXTURE2D(_Ripples,sampler_Ripples,q*.31+float2(t*.006,-t*.004)).rg*2-1;
    half2 slope=(a+b*.55+c*.9)*.42;half3 n=normalize(half3(-slope.x,1,-slope.y));
-   half3 view=normalize(_WorldSpaceCameraPos.xyz-i.world);Light sun=GetMainLight();
+   half3 view=normalize(_WorldSpaceCameraPos.xyz-i.world);
    half3 sky=lerp(_SkyHorizon.rgb,_SkyMid.rgb,.35)*.92;
    half fresnel=pow(1-saturate(dot(view,n)),4);
-   half spec=pow(saturate(dot(normalize(view+sun.direction),n)),90)*.6;
-   half3 base=_Tint.rgb*(.42+.58*saturate(dot(n,sun.direction)))*max(sun.color,half3(.19,.21,.26));
-   half3 color=lerp(base,sky,fresnel*.85)+spec*sun.color;
+   half spec=pow(saturate(dot(normalize(view+_AmiriLightDirection.xyz),n)),90)*.6;
+   half3 base=_Tint.rgb*AmiriWorldLight(n);
+   half3 color=lerp(base,sky,fresnel*.85)+spec*_AmiriDirectLight.rgb;
    half alpha=lerp(_Tint.a,1,fresnel*.7);
-   return half4(MixFog(color,i.fog),alpha);
+   return half4(AmiriWorldFog(color,i.fog,i.world),alpha);
  }
  ENDHLSL
  }

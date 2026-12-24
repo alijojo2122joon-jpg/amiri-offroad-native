@@ -8,6 +8,7 @@ Shader "Amiri/MobileRoad" {
   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
  #include "VehicleLighting.hlsl"
+ #include "WorldLighting.hlsl"
   struct A {float4 pos:POSITION;float2 uv:TEXCOORD0;float3 normal:NORMAL;};struct V{float4 pos:SV_POSITION;half fog:TEXCOORD0;float3 world:TEXCOORD1;float2 uv:TEXCOORD2;half3 norm:TEXCOORD3;};
   TEXTURE2D(_Detail);SAMPLER(sampler_Detail);TEXTURE2D(_Gravel);SAMPLER(sampler_Gravel);
   CBUFFER_START(UnityPerMaterial) half4 _Tint;half _RoadDetail;half _Wet;half _SnowAmount;CBUFFER_END
@@ -22,11 +23,10 @@ Shader "Amiri/MobileRoad" {
     half3 rel=tex/half3(.277,.263,.231);
    #endif
    half rut=1-smoothstep(.055,.12,min(abs(i.uv.x-.375),abs(i.uv.x-.625)));
-   half shoulder=smoothstep(.38,.5,abs(i.uv.x-.5));Light sun=GetMainLight();
-   half l=.45+.55*saturate(dot(normalize(i.norm),sun.direction));half3 tint=lerp(_Tint.rgb,half3(.7,.73,.76),_SnowAmount*(1-.5*rut));
-   half3 col=tint*clamp(rel,.42,2.1)*(1-.14*rut+.08*shoulder)*l*max(sun.color,.25)*(1-.3*_Wet);
+   half shoulder=smoothstep(.38,.5,abs(i.uv.x-.5));half3 tint=lerp(_Tint.rgb,half3(.7,.73,.76),_SnowAmount*(1-.5*rut));
+   half3 col=tint*clamp(rel,.42,2.1)*(1-.14*rut+.08*shoulder)*AmiriWorldLight(normalize(i.norm))*(1-.3*_Wet);
    col+=tint*clamp(rel,.42,2.1)*AmiriHeadlamps(i.world,normalize(i.norm));
-   return half4(MixFog(col,i.fog),1);
+   return half4(AmiriWorldFog(col,i.fog,i.world),1);
   } ENDHLSL
  }}
 }

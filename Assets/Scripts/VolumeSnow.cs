@@ -9,11 +9,11 @@ namespace AmiriOffroad.Native {
         readonly float[] baseHeight=new float[N*N],slopeFactor=new float[N*N],heights=new float[N*N],rutView=new float[N*N];
         readonly Color[] colors=new Color[N*N];readonly int[] tris=new int[(N-1)*(N-1)*6];
         readonly Vector2[] previous=new Vector2[4];readonly bool[] prior=new bool[4];
-        Mesh mesh;MeshRenderer display;MapData map;TerrainStream stream;Transform car;IslandEnvironment env;
+        Mesh mesh;MeshRenderer display;MapData map;TerrainStream stream;Transform car;Rigidbody carBody;IslandEnvironment env;
         int gx=int.MaxValue,gz=int.MaxValue;float depth,visualDepth,uploadAt,rebuildAt,refillRate;bool dirty,built;
         public float Depth=>display&&display.enabled&&built?visualDepth:0;
         public void Init(MapData source,TerrainStream terrain,Transform player,IslandEnvironment weather,Material mat){
-            map=source;stream=terrain;car=player;env=weather;if(!mat)return;
+            map=source;stream=terrain;car=player;carBody=car.GetComponent<Rigidbody>();env=weather;if(!mat)return;
             for(int i=0;i<keysX.Length;i++)keysX[i]=int.MinValue;
             int q=0;for(int z=0;z<N-1;z++)for(int x=0;x<N-1;x++){int a=z*N+x,b=a+N;tris[q++]=a;tris[q++]=b;tris[q++]=a+1;tris[q++]=a+1;tris[q++]=b;tris[q++]=b+1;}
             mesh=new Mesh{name="Local compactable snow volume"};mesh.MarkDynamic();mesh.vertices=verts;mesh.colors=colors;mesh.normals=normals;mesh.triangles=tris;GetComponent<MeshFilter>().sharedMesh=mesh;
@@ -44,6 +44,18 @@ namespace AmiriOffroad.Native {
         }
         public float UncompressedDepth(float x,float z)=>Depth*Factor(x,z);
         public float CompressedDepth(float x,float z)=>UncompressedDepth(x,z)*.12f;
+        // The exact triangles of the latest uploaded visible snow mesh, for decals only.
+        public bool TryVisibleHeight(float x,float z,out float h){
+            h=0;if(!built||!display||!display.enabled||Depth<.018f)return false;
+            float fx=(x-gx*Cell)/Cell,fz=(z-gz*Cell)/Cell;
+            if(fx<0||fz<0||fx>=N-1||fz>=N-1)return false;
+            int i=Mathf.FloorToInt(fx),j=Mathf.FloorToInt(fz);float u=fx-i,v=fz-j;int a=j*N+i;
+            float weight=Mathf.Lerp(Mathf.Lerp(slopeFactor[a],slopeFactor[a+1],u),Mathf.Lerp(slopeFactor[a+N],slopeFactor[a+N+1],u),v);
+            if(weight<.075f)return false;
+            float v0=heights[a],v1=heights[a+N],v2=heights[a+1],v3=heights[a+N+1];
+            h=u+v<=1?v0+(v2-v0)*u+(v1-v0)*v:v3+(v1-v3)*(1-u)+(v2-v3)*(1-v);return true;
+        }
+
         void CacheGround(int x,int z){
             gx=x;gz=z;transform.position=new Vector3(gx*Cell,0,gz*Cell);
             for(int j=0;j<N;j++)for(int i=0;i<N;i++){
@@ -77,7 +89,17 @@ namespace AmiriOffroad.Native {
             depth=Mathf.MoveTowards(depth,target,dt*.05f);refillRate=env.Current==IslandEnvironment.Weather.Snow?env.Amount*.024f:0;
             if(depth<.018f||!stream.ReadyAt(p)){display.enabled=false;if(depth<.018f)ResetTracks();return;}
             int nx=Mathf.RoundToInt(p.x/Cell)-(N-1)/2,nz=Mathf.RoundToInt(p.z/Cell)-(N-1)/2;
-            if(!built||Mathf.Abs(nx-gx)>=18||Mathf.Abs(nz-gz)>=18){CacheGround(nx,nz);Rebuild();uploadAt=Time.unscaledTime+(env.Quality==0?.33f:.2f);}
+            float clock=Time.unscaledTime,interval=env.Quality==0?.33f:.2f;
+            // Keep the car well inside the faded patch boundary and rebuild at
+            // the normal upload rate; a 6m look-ahead prevents 15Hz recentering
+            // when the car has more power. Teleports / edge proximity bypass
+            // the timer, guaranteeing a usable ground patch for all four wheels.
+            int delta=built?Mathf.Max(Mathf.Abs(nx-gx),Mathf.Abs(nz-gz)):int.MaxValue;
+            if(!built||delta>=42||(delta>=18&&clock>=uploadAt)){
+                Vector3 travel=carBody?carBody.linearVelocity:Vector3.zero;travel.y=0;travel=Vector3.ClampMagnitude(travel*.065f,6f);
+                int aheadX=Mathf.RoundToInt(travel.x/Cell),aheadZ=Mathf.RoundToInt(travel.z/Cell);
+                CacheGround(nx+aheadX,nz+aheadZ);Rebuild();uploadAt=clock+interval;
+            }
             if(Mathf.Abs(depth-visualDepth)>.004f)dirty=true;if(refillRate>0&&Time.unscaledTime>=rebuildAt){dirty=true;rebuildAt=Time.unscaledTime+1;}
             if(dirty&&Time.unscaledTime>=uploadAt){Rebuild();uploadAt=Time.unscaledTime+(env.Quality==0?.33f:.2f);}
             display.enabled=built&&visualDepth>.018f&&!NativeUpdateGate.IsBlocked;
