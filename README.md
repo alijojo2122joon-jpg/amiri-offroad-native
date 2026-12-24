@@ -1,8 +1,1 @@
-# Verified Android test build 17
-
-Experimental development prerequisite. Not a Google Play release.
-
-Source: a22aa2e4c0fa35af71dbd909ce1c4bfaa45a381d
-Bytes: 40640954
-SHA256: 0573d8199540f32be4b33f75a82f3b62dd52d31f05fd7504a648cd3839ad6f3c
-APK package: com.amiri.offroadnative, versionCode 17. Verified signing continuity with test build 15.
+Verified Android test build 18; exact Unity artifact 676503a208a190ae20725c00dbfa95e158115b63. APK bytes 40641067. SHA256 b842b34f5390c8f4415c12e8ca3d448e7d39dbee7b5550f8073e0e16ab8c6918. Development prerelease only.

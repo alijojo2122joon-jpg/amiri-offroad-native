@@ -18,17 +18,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat chunks/part-* > amiri-offroad-v17.apk
-          test "$(stat -c%s amiri-offroad-v17.apk)" = 40640954
-          echo "0573d8199540f32be4b33f75a82f3b62dd52d31f05fd7504a648cd3839ad6f3c  amiri-offroad-v17.apk" | sha256sum --check
+          cat chunks/part-* > amiri-offroad-v18.apk
+          test "$(stat -c%s amiri-offroad-v18.apk)" = 40641067
+          echo "b842b34f5390c8f4415c12e8ca3d448e7d39dbee7b5550f8073e0e16ab8c6918  amiri-offroad-v18.apk" | sha256sum --check
       - name: Upload public test asset as a pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view test-build-17 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view test-build-18 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Test release already exists; not overwriting it."
             exit 0
           fi
-          gh release create test-build-17 amiri-offroad-v17.apk --repo "$GITHUB_REPOSITORY" --target main --prerelease --title "Amiri Offroad Native — Android test 17" --notes "Development test only. Unity Build #17: Sky Journey campaign prototype with three floating islands, two narrow bridges, sequential checkpoints, waterfalls and cloud sea. Original Free Drive preserved; ivory/mint controls and tropical coast. Not a Google Play release."
+          gh release create test-build-18 amiri-offroad-v18.apk --repo "$GITHUB_REPOSITORY" --target main --prerelease --title "Amiri Offroad Native — Android test 18" --notes "Development test only. Unity Build #18: faster steering gesture, quicker wheel response and centering, retained high-speed safety cap; Sky Journey and Free Drive. Not a Google Play release."
