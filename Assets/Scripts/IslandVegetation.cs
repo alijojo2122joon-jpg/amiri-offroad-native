@@ -40,12 +40,12 @@ namespace AmiriOffroad.Native {
                     if(dist<5.2f&&Rand(ref rand)>.14f)continue;if(dist<3.6f||NearPoi(x,z,33)||!Dry(map,x,z,h))continue;
                     if(Noise((x+FX)*.008f+40,(z+FZ)*.008f-20)<.38f&&Rand(ref rand)>.2f)continue;
                     if(h>Table(Snow,z)+35||map.GroundNormal(x,z).y<.74f)continue;
-                    bool first=Rand(ref rand)<Prob[zone];int kind=first?KindA[zone]:KindB[zone];if(kind==5&&h>25)kind=1;
+                    bool first=Rand(ref rand)<Prob[zone];int kind=first?KindA[zone]:KindB[zone];if(kind==5&&(h>25||!Coastal(map,x,z)))kind=1;
                     float scale=Mathf.Lerp(first?MinA[zone]:MinB[zone],first?MaxA[zone]:MaxB[zone],Rand(ref rand)),yaw=Rand(ref rand)*6.28f,tint=Rand(ref rand);count++;
                     if(x<x0||x>=x0+tile||z<z0||z>=z0+tile)continue;
                     // Reserve the complete lane plus trunk clearance, even around large original trees.
                     float trunk=(kind==5?.25f:kind==4?.2f:.32f)*scale;
-                    if(dist<MapData.RoadHalfWidth(roadH,z)+trunk+.65f)continue;var pos=new Vector3(x-x0,h-.2f,z-z0);if(kind==3||kind==5)Tree(v,t,c,pos,kind,scale,yaw,tint);else {woodland.Add(pos,kind,scale,yaw,tint);Tree(pv,pt,pc,pos,kind,scale,yaw,tint);}
+                    if(dist<MapData.RoadHalfWidth(roadH,z)+trunk+.65f)continue;var pos=new Vector3(x-x0,h-.2f,z-z0);if(kind==3)Tree(v,t,c,pos,kind,scale,yaw,tint);else {woodland.Add(pos,kind,scale,yaw,tint);Tree(pv,pt,pc,pos,kind,scale,yaw,tint);}
                     obs.Add(new TerrainStream.Obstacle(x,z,trunk));
                 }
                 rand=unchecked((uint)((i*91183)^(j*71993)^4242));float rough=Table(Rough,sz+Tile/2);
@@ -63,9 +63,49 @@ namespace AmiriOffroad.Native {
             }
             // Optional dense broadleaf forest pockets. A world-space jittered grid
             // gives coherent groves and guaranteed spacing across streamed tile edges.
-            Grove(map,x0,z0,tile,woodland,pv,pt,pc,obs);
+            int palms=CoastalGrove(map,x0,z0,tile,woodland,pv,pt,pc,obs);
+            Grove(map,x0,z0,tile,woodland,pv,pt,pc,obs,40-palms);
         }
-        static void Grove(MapData map,float x0,float z0,float tile,WoodlandCards woodland,List<Vector3> pv,List<int> pt,List<Color> pc,List<TerrainStream.Obstacle> obs){
+        // Coastal groves need adjacent sea, not merely low-elevation inland terrain.
+        // Sample the immutable raw sea surface in eight radial directions.
+        static bool Coastal(MapData map,float x,float z){
+            if(!map.Contains(x,z)||map.RawHeight(x,z)<1.2f)return false;
+            for(int i=0;i<8;i++){
+                float a=i*Mathf.PI/4f,dx=Mathf.Cos(a),dz=Mathf.Sin(a);
+                for(int j=0;j<2;j++){
+                    float r=j==0?55:125;
+                    float xx=x+dx*r,zz=z+dz*r;
+                    if(map.Contains(xx,zz)&&map.RawHeight(xx,zz)<-.6f)return true;
+                }
+            }return false;
+        }
+        // Sunny beaches / headlands, coherent patch density, no POI or track obstruction.
+        // Total supplemental grove budget remains 40 trees/tile across palms+hero trees.
+        static int CoastalGrove(MapData map,float x0,float z0,float tile,WoodlandCards woodland,List<Vector3> pv,List<int> pt,List<Color> pc,List<TerrainStream.Obstacle> obs){
+            const float spacing=20f;int extra=0;
+            for(int j=Mathf.FloorToInt(z0/spacing)-1;j<=Mathf.FloorToInt((z0+tile)/spacing)+1;j++)
+            for(int i=Mathf.FloorToInt(x0/spacing)-1;i<=Mathf.FloorToInt((x0+tile)/spacing)+1;i++){
+                if(extra>=30)return extra;
+                uint seed=unchecked((uint)((i*73856093)^(j*19349663)^5639));
+                float x=(i+.5f)*spacing+(Rand(ref seed)-.5f)*8f,z=(j+.5f)*spacing+(Rand(ref seed)-.5f)*8f;
+                if(x<x0||x>=x0+tile||z<z0||z>=z0+tile)continue;
+                float h=map.Ground(x,z);
+                if(h<1.6f||h>25||!Dry(map,x,z,h)||NearPoi(x,z,38)||!Coastal(map,x,z))continue;
+                float patch=Smooth(.23f,.69f,Noise(x*.004f+94,z*.004f+13));
+                patch*=1-Smooth(16,25,h);
+                if(Rand(ref seed)>patch*.92f||map.GroundNormal(x,z).y<.82f)continue;
+                float scale=Mathf.Lerp(1.7f,2.6f,Rand(ref seed)),yaw=Rand(ref seed)*6.283f,tint=Rand(ref seed),radius=.26f*scale;
+                float dist=999,roadH=h;if(map.NearRoad(x,z,out float rh,out float d)){dist=d;roadH=rh;}
+                if(dist<MapData.RoadHalfWidth(roadH,z)+radius+1.5f)continue;
+                bool free=true;foreach(var o in obs){float dx=x-o.Position.x,dz=z-o.Position.y;float clearance=radius+o.Radius+.6f;if(dx*dx+dz*dz<clearance*clearance){free=false;break;}}
+                if(!free)continue;
+                var p=new Vector3(x-x0,h-.3f,z-z0);
+                woodland.Add(p,5,scale,yaw,tint);Tree(pv,pt,pc,p,5,scale,yaw,tint);
+                obs.Add(new TerrainStream.Obstacle(x,z,radius));extra++;
+            }
+            return extra;
+        }
+        static void Grove(MapData map,float x0,float z0,float tile,WoodlandCards woodland,List<Vector3> pv,List<int> pt,List<Color> pc,List<TerrainStream.Obstacle> obs,int budget){
             const float spacing=24f;
             int extra=0,understory=0;
             for(int j=Mathf.FloorToInt(z0/spacing)-1;j<=Mathf.FloorToInt((z0+tile)/spacing)+1;j++)
@@ -83,7 +123,7 @@ namespace AmiriOffroad.Native {
                 if(dist<MapData.RoadHalfWidth(roadH,z)+radius+1.6f)continue;
                 // Keep the new root circle clear of existing trunks/rocks in the current tile.
                 bool free=true;foreach(var o in obs){float dx=x-o.Position.x,dz=z-o.Position.y;float clearance=radius+o.Radius+.6f;if(dx*dx+dz*dz<clearance*clearance){free=false;break;}}
-                if(!free||extra>=40)continue;
+                if(!free||extra>=budget)continue;
                 var p=new Vector3(x-x0,h-.3f,z-z0);
                 woodland.Add(p,6,scale,yaw,tint);
                 HeroLOD(pv,pt,pc,p,scale,yaw,tint);
@@ -115,11 +155,36 @@ namespace AmiriOffroad.Native {
             Color green=Tint(k==2?new Color(.17f,.32f,.16f):new Color(.26f,.46f,.19f),.8f+tint*.35f);
             if(k==2){Tube(v,t,c,p,.34f*s,.07f*s,8.8f*s,yaw,bark);for(int j=0;j<5;j++){float f=j/4f;Tube(v,t,c,p+Vector3.up*(2.2f+f*4.6f)*s,(2.7f*(1-f*.82f)+.25f)*s,0,(3.4f-f*1.9f)*s,yaw,Tint(green,.85f+f*.2f));}}
             else if(k==3){Tube(v,t,c,p,.30f*s,.14f*s,4.4f*s,yaw,bark);for(int j=0;j<4;j++){float a=yaw+j*Mathf.PI/2;Branch(v,t,c,p+Vector3.up*s*(2.6f+j*.3f),p+new Vector3(Mathf.Cos(a)*1.3f,4.4f,Mathf.Sin(a)*1.3f)*s,.10f*s,bark);}}
-            else if(k==5){Tube(v,t,c,p,.20f*s,.12f*s,6*s,yaw,bark);for(int i=0;i<9;i++){float a=yaw+i*6.283f/9;var o=p+Vector3.up*6*s;var d=new Vector3(Mathf.Sin(a),-.22f,Mathf.Cos(a))*2.8f*s;Branch(v,t,c,o,o+d,.23f*s,green);}}
+            else if(k==5){
+                // Curved crown in the existing cheap distant mesh: two tapered
+                // trunk sections + six two-segment arched leaf ribbons.
+                Vector3 lean=new Vector3(Mathf.Cos(yaw),0,Mathf.Sin(yaw));
+                Vector3 a0=p,a1=p+(lean*.38f+Vector3.up*3.3f)*s,a3=p+(lean*1.1f+Vector3.up*6.25f)*s;
+                PalmTrunkLOD(v,t,c,a0,a1,.25f*s,.19f*s,bark);
+                PalmTrunkLOD(v,t,c,a1,a3,.19f*s,.13f*s,bark);
+                for(int i=0;i<6;i++){
+                    float a=yaw+i*6.283f/6,cs=Mathf.Cos(a),sn=Mathf.Sin(a);
+                    Vector3 d=new(cs,0,sn),side=new(-sn,0,cs);
+                    Vector3 mid=a3+(d*1.42f+Vector3.up*.72f)*s,end=a3+(d*2.95f-Vector3.up*.72f)*s;
+                    PalmRibbonLOD(v,t,c,a3,mid,side,.10f*s,.57f*s,green);
+                    PalmRibbonLOD(v,t,c,mid,end,side,.57f*s,.025f*s,Tint(green,.91f));
+                }
+            }
             else{float h=k==0?8.4f:k==4?5.8f:3.6f;Tube(v,t,c,p,(k==0?.26f:k==4?.18f:.34f)*s,.08f*s,h*s,yaw,bark);
                 int n=k==0?5:4;for(int i=0;i<n;i++){float a=yaw+i*2.39996f;float yy=k==0?3.3f+i*1.2f:k==4?4f+i*.6f:3.5f+i*.42f;
                     float r=k==0?1.2f:k==4?.95f:1.6f;Rock(v,t,c,p+new Vector3(Mathf.Cos(a)*r*.40f,yy,Mathf.Sin(a)*r*.40f)*s,new Vector3(r,r*.85f,r)*s,a,tint,false,green);}
             }
+        }
+        static void PalmRibbonLOD(List<Vector3> v,List<int> t,List<Color> c,Vector3 a,Vector3 b,Vector3 side,float ra,float rb,Color col){
+            // Duplicate the back face so both sky and ground views see the palms.
+            int k=v.Count;for(int f=0;f<2;f++)foreach(var q in new[]{a-side*ra,a+side*ra,b-side*rb,b+side*rb}){v.Add(q);c.Add(col);}
+            t.AddRange(new[]{k,k+2,k+1,k+1,k+2,k+3,k+4,k+5,k+6,k+5,k+7,k+6});
+        }
+        static void PalmTrunkLOD(List<Vector3> v,List<int> t,List<Color> c,Vector3 a,Vector3 b,float ra,float rb,Color col){
+            const int n=6;int k=v.Count;Vector3 axis=(b-a).normalized;
+            Vector3 side=Vector3.Cross(axis,Vector3.right).normalized,cross=Vector3.Cross(side,axis);
+            for(int j=0;j<2;j++)for(int i=0;i<n;i++){float angle=i*6.283185f/n;Vector3 dir=side*Mathf.Cos(angle)+cross*Mathf.Sin(angle);v.Add((j==0?a:b)+dir*(j==0?ra:rb));c.Add(col);}
+            for(int i=0;i<n;i++){int q=(i+1)%n;t.AddRange(new[]{k+i,k+n+i,k+q,k+q,k+n+i,k+n+q});}
         }
         static void Tube(List<Vector3> v,List<int> t,List<Color> c,Vector3 p,float r0,float r1,float h,float yaw,Color col){
             const int n=7;int j=v.Count;for(int y=0;y<2;y++)for(int i=0;i<n;i++){float a=yaw+i*6.283f/n,r=y==0?r0:r1;v.Add(p+new Vector3(Mathf.Cos(a)*r,y*h,Mathf.Sin(a)*r));c.Add(col);}

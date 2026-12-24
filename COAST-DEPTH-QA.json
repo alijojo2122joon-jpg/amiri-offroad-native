@@ -1,0 +1,46 @@
+{
+  "dimensions": [
+    935,
+    935
+  ],
+  "step_m": 6.0,
+  "raw_bytes": 874253,
+  "r8_texture_bytes": 874225,
+  "rgba32_fallback_bytes": 3496900,
+  "map_sha256": "bf5c1367f96549b5187a2869f446af5cf1bfb3a851856944003e7f9a335e1077",
+  "coast_blob_sha256": "fbe7b34e413aa646ad3a83aa114b8c97bf296074c9f75ca3faeff10e0c5c3a31",
+  "signed_depth_error_max_m": 0.0627448287664798,
+  "sea_wet_samples": 377843,
+  "sea_shallows_under_2m": 5649,
+  "sea_shallows_under_6m": 16514,
+  "sea_deep_over_16m": 329983,
+  "shore_interpolation_median_p95_p99_m": [
+    0.020723013915761326,
+    0.05446387855516538,
+    0.08889376754670197
+  ],
+  "shore_interpolation_test_samples": 8314,
+  "lakes": [
+    {
+      "level": 30.994541703640653,
+      "wet_samples": 1500,
+      "max_depth": 8.838926469265438
+    },
+    {
+      "level": 38.30154648879228,
+      "wet_samples": 963,
+      "max_depth": 5.999998484641893
+    },
+    {
+      "level": 220.54396728740866,
+      "wet_samples": 233,
+      "max_depth": 18.481631021925324
+    }
+  ],
+  "bounds": [
+    -2802.0,
+    -2802.0,
+    2802.0,
+    2802.0
+  ]
+}

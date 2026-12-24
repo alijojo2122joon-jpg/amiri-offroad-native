@@ -45,6 +45,7 @@ namespace AmiriOffroad.Native {
         public void Add(Vector3 p,int k,float scale,float yaw,float tint){
             float shade=.85f+tint*.25f;
             if(k==6){Hero(p,scale,yaw,tint,shade);return;}
+            if(k==5){Palm(p,scale,yaw,tint,shade);return;}
             if(k==2){
                 Tube(Vector3.zero,new Vector3(0,8.8f,0),.34f,.05f,p,scale,yaw,k,shade);uint r=51;
                 const int tiers=8;
@@ -68,6 +69,37 @@ namespace AmiriOffroad.Native {
                 Tube(new Vector3(0,2.8f,0),new Vector3(-1.4f,4,-.3f),.12f,.05f,p,scale,yaw,k,shade);
                 // Same alpha-cutout atlas, stronger spreading crown, still cheaper than before.
                 foreach(var c in Leaf)Crown(c,new Vector3(0,4.3f,0),new Vector3(2.5f,1.9f,2.5f),6,1.65f,ref r,p,scale,yaw,k,shade);
+            }
+        }
+        // Curving coastal palm, 170 vertices / 100 triangles including crown.
+        // Original needle-branch atlas has a central rachis and feathered leaves;
+        // unwrap it once along each bowed frond, rather than repeating leaf blobs.
+        void Palm(Vector3 p,float scale,float yaw,float tint,float shade){
+            uint seed=unchecked((uint)(257+Mathf.RoundToInt(tint*3571)));
+            Vector3 a0=Vector3.zero,a1=new(.20f,2.15f,0),a2=new(.67f,4.25f,0),a3=new(1.10f,6.25f,0);
+            Tube(a0,a1,.25f,.21f,p,scale,yaw,5,shade*.88f);
+            Tube(a1,a2,.21f,.17f,p,scale,yaw,5,shade*.95f);
+            Tube(a2,a3,.17f,.13f,p,scale,yaw,5,shade);
+            // Feathered leaf silhouettes share a mesh and the existing atlas.
+            for(int j=0;j<8;j++){
+                float angle=j*6.283185f/8+Rand(ref seed)*.36f,len=Mathf.Lerp(2.6f,3.35f,Rand(ref seed));
+                Vector3 d=new(Mathf.Cos(angle),0,Mathf.Sin(angle)),side=new(-d.z,0,d.x);
+                float rise=.55f+Rand(ref seed)*.60f,drop=.45f+Rand(ref seed)*.65f;
+                if(j==7){len*=.75f;rise+=.55f;drop*=.35f;}
+                Vector3 previous=a3;float oldWidth=.06f;
+                for(int i=1;i<=4;i++){
+                    float t=i*.25f,prior=(i-1)*.25f;
+                    Vector3 center=a3+d*(len*t)+Vector3.up*(Mathf.Sin(t*Mathf.PI)*rise-t*t*drop);
+                    float width=i==4?.018f:Mathf.Min(.62f,.72f*Mathf.Sin(Mathf.PI*t));
+                    Vector3 norm=new(d.x*.18f,1,d.z*.18f);
+                    int k=Vertices.Count;
+                    Vector3[] q={previous-side*oldWidth,center-side*width,center+side*width,previous+side*oldWidth};
+                    float u0=.17f+prior*.82f,u1=.17f+t*.82f,leafShade=shade*(.9f+.10f*(1-t));
+                    Vector2[] uv={Tex(2,u0,.29f),Tex(2,u1,.29f),Tex(2,u1,.71f),Tex(2,u0,.71f)};
+                    for(int n=0;n<4;n++)V(p+Rotate(q[n],yaw)*scale,Rotate(norm,yaw),uv[n],leafShade,true);
+                    Indices.AddRange(new[]{k,k+1,k+2,k,k+2,k+3});
+                    previous=center;oldWidth=width;
+                }
             }
         }
         // Tall forked heritage broadleaf: every lobe has its own branch and
