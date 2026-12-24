@@ -3,6 +3,8 @@ Shader "Amiri/MobileVertexColor" {
   _Tint("Tint",Color)=(1,1,1,1) _Detail("Macro detail",2D)="gray" {}
   _Grass("Original grass",2D)="gray" {} _Soil("Original soil",2D)="gray" {} _Gravel("Original gravel",2D)="gray" {} _Rock("Original rock",2D)="gray" {} _Snow("Original snow",2D)="gray" {}
   _NGrass("Original grass normal",2D)="bump" {} _NSoil("Original soil normal",2D)="bump" {} _NGravel("Original gravel normal",2D)="bump" {} _NRock("Original rock normal",2D)="bump" {}
+  _SkyPebbles("Rounded wet trail stones",2D)="gray"{} _SkyPebbleNormal("Stone relief",2D)="bump"{}
+  _SkyTrailMaskSize("Trail mask size",Float)=194
   _RoadMask("Road mask",2D)="black"{} _PhotoQuality("Photo detail level",Range(0,2))=1 _Wet("Wetness",Range(0,1))=0 _SnowAmount("Snow cover",Range(0,1))=0 _SkyMasonry("Sky bridge stone",Float)=0
  }
  SubShader {Tags {"RenderType"="Opaque" "RenderPipeline"="UniversalPipeline"} Pass {
@@ -15,6 +17,7 @@ Shader "Amiri/MobileVertexColor" {
  #include "VehicleLighting.hlsl"
  #include "WorldLighting.hlsl"
   TEXTURE2D(_Detail);SAMPLER(sampler_Detail);TEXTURE2D(_RoadMask);SAMPLER(sampler_RoadMask);
+  TEXTURE2D(_SkyPebbles);SAMPLER(sampler_SkyPebbles);TEXTURE2D(_SkyPebbleNormal);SAMPLER(sampler_SkyPebbleNormal);
   TEXTURE2D(_Grass);SAMPLER(sampler_Grass);
   TEXTURE2D(_Soil);SAMPLER(sampler_Soil);
   TEXTURE2D(_Gravel);SAMPLER(sampler_Gravel);
@@ -25,7 +28,7 @@ Shader "Amiri/MobileVertexColor" {
   TEXTURE2D(_NGravel);SAMPLER(sampler_NGravel);
   TEXTURE2D(_NRock);SAMPLER(sampler_NRock);
   CBUFFER_START(UnityPerMaterial)
-   half4 _Tint;half _PhotoQuality;half _Wet;half _SnowAmount;half _SkyMasonry;
+   half4 _Tint;half _PhotoQuality;half _Wet;half _SnowAmount;half _SkyMasonry;float _SkyTrailMaskSize;
   CBUFFER_END
   struct A{float4 pos:POSITION;float3 normal:NORMAL;float4 color:COLOR;float2 uv:TEXCOORD0;};
   struct V{float4 pos:SV_POSITION;half4 color:COLOR;half3 norm:TEXCOORD0;half fog:TEXCOORD1;float3 world:TEXCOORD2;float2 uv:TEXCOORD3;};
@@ -108,7 +111,9 @@ Shader "Amiri/MobileVertexColor" {
     dc=lerp(dc,half3(.18,.29,.15),moss*.54);
     dc=lerp(dc,half3(.30,.24,.15),leaf);
     rel=lerp(rel,rel*.78,forest*(.30+.30*_Wet));
-    half roadMask=SAMPLE_TEXTURE2D(_RoadMask,sampler_RoadMask,(i.uv*192.0+1.0)/194.0).r;
+    float size=_AmiriSkyMist.w>.5?_SkyTrailMaskSize:194.0;
+    half4 pathMask=SAMPLE_TEXTURE2D(_RoadMask,sampler_RoadMask,(i.uv*(size-2.0)+1.0)/size);
+    half roadMask=pathMask.r;
     half roadMix=smoothstep(.08,.29,roadMask);
     if(roadMix>.005){
       half3 roadTex=calibrated(SAMPLE_TEXTURE2D(_Gravel,sampler_Gravel,i.world.xz*.273).rgb,half3(.532,.519,.486),half3(.277,.263,.231));
@@ -128,12 +133,26 @@ Shader "Amiri/MobileVertexColor" {
       half crevice=smoothstep(.39,.73,macro.g)*smoothstep(.20,.70,n.y)*(1-_SnowAmount);
       slate=lerp(slate,half3(.19,.295,.13)*(.69+.31*macro.r),crevice*.64);
       dc=lerp(dc,slate,wr*.95);rel=lerp(rel,grainRock.xxx,wr*.82);
-      // Dark damp trail. The existing gravel photo stays legible inside the wet
-      // stones; tiny oriented highlights follow actual view and sun direction.
-      half glint=pow(saturate(dot(reflect(-normalize(_AmiriLightDirection.xyz),n),normalize(_WorldSpaceCameraPos.xyz-i.world))),20);
-      half puddle=smoothstep(.55,.80,macro.b)*smoothstep(.82,.97,n.y);
-      half3 wetTrail=half3(.225,.249,.255)*(.74+.30*macro.g)+glint*(.035+.10*puddle);
-      dc=lerp(dc,wetTrail,roadMix*(1-_SnowAmount));
+      
+      // No asphalt: two native irregular pebble tracks with green center and
+      // shoulders. The mesh remains the exact original drive surface.
+      if(roadMix>.005){
+        half grassStrip=saturate(pathMask.g+(.5-macro.g)*.19);
+        half stoneMix=roadMix*(1-grassStrip)*(1-_SnowAmount);
+        half grassMix=roadMix*grassStrip*(1-_SnowAmount);
+        float2 pebbleUV=i.world.xz*.61;
+        half3 pebble=calibrated(SAMPLE_TEXTURE2D(_SkyPebbles,sampler_SkyPebbles,pebbleUV).rgb,half3(.314,.325,.316),half3(.091,.098,.092));
+        half3 gravelMicro=calibrated(SAMPLE_TEXTURE2D(_Gravel,sampler_Gravel,i.world.xz*1.23).rgb,half3(.532,.519,.486),half3(.277,.263,.231));
+        if(_PhotoQuality>.5&&nearWeight>.10){
+          half3 bump=SAMPLE_TEXTURE2D(_SkyPebbleNormal,sampler_SkyPebbleNormal,pebbleUV).rgb*2-1;
+          n=normalize(n+half3(bump.x,0,bump.y)*.45*stoneMix*nearWeight);
+        }
+        half glint=pow(saturate(dot(reflect(-normalize(_AmiriLightDirection.xyz),n),normalize(_WorldSpaceCameraPos.xyz-i.world))),22);
+        half3 wetStone=half3(.305,.335,.35)*pebble*lerp(half3(1,1,1),gravelMicro,.23)+glint*(.025+.055*_Wet);
+        half3 grassPhoto=calibrated(SAMPLE_TEXTURE2D(_Grass,sampler_Grass,i.world.xz*.70).rgb,half3(.365,.339,.238),half3(.125,.107,.059));
+        dc=lerp(dc,wetStone,stoneMix);dc=lerp(dc,half3(.12,.27,.078)*grassPhoto,grassMix);
+        rel=lerp(rel,half3(1,1,1),saturate(stoneMix+grassMix));
+      }
       half litter=smoothstep(.45,.76,macro.r)*(1-roadMix)*(1-wr)*(1-_SnowAmount);
       dc=lerp(dc,dc*half3(.81,.96,.76),litter*.44);
     }

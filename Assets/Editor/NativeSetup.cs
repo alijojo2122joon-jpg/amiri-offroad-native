@@ -37,6 +37,16 @@ namespace AmiriOffroad.Native.Editor {
             if(!woodMat||!woodTex)throw new System.Exception("Original woodland texture missing");
             woodMat.SetTexture("_MainTex",woodTex);EditorUtility.SetDirty(woodMat);
             MaterialAsset("Terrain","Amiri/MobileVertexColor",Color.white);
+            foreach(string name in new[]{"SkyPebbleAlbedo","SkyPebbleNormal"}){
+                var pebbleImporter=AssetImporter.GetAtPath("Assets/Resources/Materials/"+name+".png") as TextureImporter;
+                if(pebbleImporter!=null){pebbleImporter.sRGBTexture=name=="SkyPebbleAlbedo";pebbleImporter.wrapMode=TextureWrapMode.Repeat;pebbleImporter.mipmapEnabled=true;pebbleImporter.anisoLevel=4;pebbleImporter.maxTextureSize=512;pebbleImporter.textureCompression=TextureImporterCompression.Compressed;pebbleImporter.SaveAndReimport();}
+            }
+            var terrainMat=AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/Terrain.mat");
+            var pebbleColor=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Materials/SkyPebbleAlbedo.png");
+            var pebbleNormal=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Materials/SkyPebbleNormal.png");
+            if(!terrainMat||!pebbleColor||!pebbleNormal)throw new System.Exception("Stone trail textures missing");
+            terrainMat.SetTexture("_SkyPebbles",pebbleColor);terrainMat.SetTexture("_SkyPebbleNormal",pebbleNormal);EditorUtility.SetDirty(terrainMat);
+            MaterialAsset("SkyTrailGrass","Amiri/SkyTrailGrass",Color.white);
             MaterialAsset("Road","Amiri/MobileRoad",new Color(.48f,.39f,.28f));
             var waterImporter=AssetImporter.GetAtPath("Assets/Resources/Materials/Original/WaterRipples.png") as TextureImporter;
             if(waterImporter!=null){waterImporter.sRGBTexture=false;waterImporter.wrapMode=TextureWrapMode.Repeat;waterImporter.mipmapEnabled=true;waterImporter.maxTextureSize=256;waterImporter.textureCompression=TextureImporterCompression.Uncompressed;waterImporter.SaveAndReimport();}

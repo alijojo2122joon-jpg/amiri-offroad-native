@@ -335,20 +335,26 @@ namespace AmiriOffroad.Native {
             }
             var rend=MakeMesh(root.transform,"Grassy sculpted canopy cap",landMaterial,p,t,col,uv,a.Meshes);
             // Same terrain triangles carry the dirt path; no raised ribbon to clip wheels.
-            const int M=194;
+            const int M=386;
             a.Mask=new Texture2D(M,M,TextureFormat.RGBA32,false,true){name="Sky trail mask "+i,wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
             var px=new Color32[M*M];
             for(int j=0;j<M;j++)for(int k=0;k<M;k++){
-                float u=(k+.5f-1f)/192f,vv=(j+.5f-1f)/192f;
+                float u=(k+.5f-1f)/(M-2f),vv=(j+.5f-1f)/(M-2f);
                 float x=a.MinX+(a.NX-1)*Grid*u,z=a.MinZ+(a.NZ-1)*Grid*vv;
-                byte m=(byte)Mathf.RoundToInt(255*(1-S(RoadWidth[i]-.4f,RoadWidth[i]+1.3f,Mathf.Abs(x-RoadX(i,z)))));
-                px[j*M+k]=new Color32(m,m,m,255);
+                float dx=Mathf.Abs(x-RoadX(i,z)),w=RoadWidth[i];
+                float edgeNoise=.11f*Mathf.Sin(z*.63f+i)+.06f*Mathf.Sin(z*1.72f+x*.47f);
+                float center=1-S(.36f+edgeNoise,.77f+edgeNoise,dx);
+                float shoulder=S(w-.82f+edgeNoise,w+.28f+edgeNoise,dx);
+                byte m=(byte)Mathf.RoundToInt(255*(1-S(w-.4f,w+1.3f,dx)));
+                byte grass=(byte)Mathf.RoundToInt(255*Mathf.Max(center,shoulder));
+                px[j*M+k]=new Color32(m,grass,(byte)(255-grass),255);
             }
             a.Mask.SetPixels32(px);a.Mask.Apply(false,true);
-            var block=new MaterialPropertyBlock();block.SetTexture("_RoadMask",a.Mask);rend.SetPropertyBlock(block);
+            var block=new MaterialPropertyBlock();block.SetTexture("_RoadMask",a.Mask);block.SetFloat("_SkyTrailMaskSize",M);rend.SetPropertyBlock(block);
             CreateCliff(a,p,boundary);
             SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes);
             CreateForest(a);
+            CreateTrailGrass(a);
             CreateCheckpoints(a);
             SkyIslandDecor.Populate(root.transform,i,Center(i),RX[i],
                 landMaterial,(x,z)=>a.Sample(x,z,out _,out _),
@@ -458,6 +464,32 @@ namespace AmiriOffroad.Native {
                 var rays=new GameObject("Canopy sunlight and drifting mist");rays.transform.SetParent(a.Root.transform,false);
                 rays.AddComponent<SkyCanopyShafts>().Init(canopy,(x,z)=>a.Sample(x,z,out float h,out _)?h:float.NaN,()=>VisualQuality);
             }
+        }
+        void CreateTrailGrass(Island a){
+            Material grass=Resources.Load<Material>("Materials/SkyTrailGrass");if(!grass)return;
+            var p=new List<Vector3>(4100);var t=new List<int>(4100);var c=new List<Color>(4100);var normals=new List<Vector3>(4100);
+            uint seed=unchecked((uint)(90371+a.Index*391));float cz=CenterZ(a.Index);
+            // Low, uneven native blades only along the green strip and margins.
+            // One mesh/draw; no physics collider, no grass on suspended bridges.
+            for(float z=cz-73;z<cz+73;z+=.92f)
+            for(int strip=-1;strip<=1;strip++){
+                float jitter=(Rand(ref seed)-.5f)*.65f,zz=z+jitter;
+                float xx=RoadX(a.Index,zz)+(strip==0?(Rand(ref seed)-.5f)*.58f:strip*(RoadWidth[a.Index]-.23f+Rand(ref seed)*1.02f));
+                if(!a.Sample(xx,zz,out float h,out Vector3 n)||n.y<.65f)continue;
+                int blades=strip==0?4:3;
+                for(int k=0;k<blades;k++){
+                    float spin=Rand(ref seed)*Mathf.PI*2f,dx=(Rand(ref seed)-.5f)*.13f,dz=(Rand(ref seed)-.5f)*.17f;
+                    if(!a.Sample(xx+dx,zz+dz,out float hh,out _))continue;
+                    float tall=Mathf.Lerp(.065f,strip==0?.14f:.205f,Rand(ref seed)),wide=Mathf.Lerp(.018f,.035f,Rand(ref seed));
+                    Vector3 side=new Vector3(Mathf.Cos(spin),0,Mathf.Sin(spin))*wide,baseP=new Vector3(xx+dx,hh+.01f,zz+dz);
+                    Vector3 tip=baseP+Vector3.up*tall+new Vector3(Mathf.Sin(spin),0,-Mathf.Cos(spin))*tall*.29f;
+                    Color dark=Color.Lerp(new Color(.07f,.145f,.038f,0),new Color(.14f,.29f,.055f,0),Rand(ref seed));
+                    Color light=Color.Lerp(new Color(.15f,.34f,.06f,1),new Color(.31f,.49f,.095f,1),Rand(ref seed));
+                    int j=p.Count;p.Add(baseP-side);p.Add(baseP+side);p.Add(tip);c.Add(dark);c.Add(dark);c.Add(light);
+                    normals.Add(n);normals.Add(n);normals.Add(n);t.Add(j);t.Add(j+1);t.Add(j+2);
+                }
+            }
+            if(p.Count>0)MakeMesh(a.Root.transform,"Natural central grass and trail margins",grass,p,t,c,null,a.Meshes,normals);
         }
         void CreateCheckpoints(Island a){
             var p=new List<Vector3>();var t=new List<int>();var c=new List<Color>();
