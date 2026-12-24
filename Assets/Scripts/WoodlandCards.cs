@@ -88,7 +88,7 @@ namespace AmiriOffroad.Native {
         public void AddUnderstory(Vector3 p,float yaw,float tint){
             for(int j=0;j<3;j++){
                 float a=j*2.39996f,cs=Mathf.Cos(a),sn=Mathf.Sin(a);
-                Vector3 d=new(cs,0,sn),w=new(-sn,0,cs)*.58f,end=d*(1.15f+j*.14f)+Vector3.up*(.86f+j*.15f);
+                Vector3 d=new(cs,0,sn),w=new Vector3(-sn,0,cs)*.58f,end=d*(1.15f+j*.14f)+Vector3.up*(.86f+j*.15f);
                 Quad(new[]{-w*.14f,w*.14f,end+w,end-w},new Vector3(cs*.3f,.93f,sn*.3f),p,.9f,yaw,6,.68f+tint*.16f);
             }
         }
