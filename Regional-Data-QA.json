@@ -1,0 +1,56 @@
+[
+  {
+    "map": "dayk",
+    "sourceSha256": "10030f59195b10aad5aed98e9b9b51ef6438695195cff79db1fae3713c6fcf24",
+    "outputSha256": "ae3784ba461d0e96bff37dcf101fdf06df1175f28052782077ece8cbfde94092",
+    "bytes": 1853267,
+    "rawBytes": 2327730,
+    "origin": [
+      34843.8,
+      326.3,
+      -2200.1
+    ],
+    "routeSamples": [
+      27835
+    ],
+    "lengthsKm": [
+      55.06837761337105
+    ],
+    "houseCount": 10068,
+    "poiCount": 7,
+    "riverCount": 18,
+    "bridgeCount": 3,
+    "lakeCount": 0,
+    "drape": false,
+    "fineDrape": false,
+    "wideElevation": false
+  },
+  {
+    "map": "bamir",
+    "sourceSha256": "1a639300b76af7b8abbf409c277c8eb212350f33ae52b72b2b254d8f19bed0a9",
+    "outputSha256": "c6cf4ecf3e8243e2c7ebeeccf5dd19e645aebc7de12fb53e95ab6318e910e233",
+    "bytes": 4222240,
+    "rawBytes": 8342061,
+    "origin": [
+      57380.9,
+      912.9,
+      -22960.5
+    ],
+    "routeSamples": [
+      6819,
+      2937
+    ],
+    "lengthsKm": [
+      13.61958872327341,
+      6.06813123869793
+    ],
+    "houseCount": 663,
+    "poiCount": 6,
+    "riverCount": 0,
+    "bridgeCount": 0,
+    "lakeCount": 5,
+    "drape": true,
+    "fineDrape": true,
+    "wideElevation": true
+  }
+]
