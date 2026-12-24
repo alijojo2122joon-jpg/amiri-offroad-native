@@ -11,17 +11,31 @@ Shader "Amiri/SkyWaterWake" {
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
  #include "WorldLighting.hlsl"
  TEXTURE2D(_CausticFoam);SAMPLER(sampler_CausticFoam);
- struct A{float4 pos:POSITION;float2 uv:TEXCOORD0;half4 color:COLOR;};
- struct V{float4 pos:SV_POSITION;float3 world:TEXCOORD0;float2 uv:TEXCOORD1;half4 color:COLOR;half fog:TEXCOORD2;};
- V vert(A i){V o;o.world=TransformObjectToWorld(i.pos.xyz);o.pos=TransformWorldToHClip(o.world);o.uv=i.uv;o.color=i.color;o.fog=ComputeFogFactor(o.pos.z);return o;}
+ struct A{float4 pos:POSITION;float3 normal:NORMAL;float2 uv:TEXCOORD0;half4 color:COLOR;};
+ struct V{float4 pos:SV_POSITION;float3 world:TEXCOORD0;float2 uv:TEXCOORD1;half4 color:TEXCOORD2;half fog:TEXCOORD3;half3 normal:TEXCOORD4;};
+ V vert(A i){V o;o.world=TransformObjectToWorld(i.pos.xyz);o.pos=TransformWorldToHClip(o.world);o.uv=i.uv;o.color=i.color;o.fog=ComputeFogFactor(o.pos.z);o.normal=TransformObjectToWorldNormal(i.normal);return o;}
  half4 frag(V i):SV_Target{
-  float2 q=i.world.xz*.31+float2(-_Time.y*.053,_Time.y*.017);
+  float t=_Time.y;
+  float2 q=i.uv*float2(2.5,4.1)+i.world.xz*.13+float2(-t*.65,t*.14);
   half3 cell=SAMPLE_TEXTURE2D(_CausticFoam,sampler_CausticFoam,q).rgb;
-  half shape=1-smoothstep(.22,1,abs(i.uv.x*2-1));
-  half lace=smoothstep(.16,.76,cell.g);
-  half alpha=i.color.a*shape*(.36+.64*lace);
-  half day=saturate(_AmiriAtmosphere.z);half3 col=lerp(half3(.33,.47,.54),half3(.88,.96,.96),day)*i.color.rgb;
-  clip(alpha-.005);return half4(AmiriWorldFog(col,i.fog,i.world),alpha);
+  half air=saturate((i.color.r-.30)/.70);
+  half lace=smoothstep(.26,.73,cell.g+air*.16);
+  half3 view=normalize(_WorldSpaceCameraPos.xyz-i.world);
+  half3 n=normalize(i.normal+half3(cell.b-.5,.13,cell.g-.5)*.45);
+  if(dot(view,n)<0)n=-n;
+  half fresnel=.035+.965*pow(1-saturate(dot(n,view)),4.0);
+  half day=saturate(_AmiriAtmosphere.z);
+  half3 liquid=lerp(half3(.035,.12,.15),half3(.29,.69,.70),day);
+  half3 reflected=lerp(half3(.19,.29,.35),_AmiriSkyMist.rgb,day);
+  half3 color=lerp(liquid,reflected,fresnel*.86);
+  half spec=pow(saturate(dot(normalize(view+_AmiriLightDirection.xyz),n)),30);
+  color+=spec*_AmiriShaftColor.rgb*.32+cell.r*.08;
+  half foam=saturate(air*lace*.92+fresnel*air*.26);
+  color=lerp(color,lerp(half3(.32,.45,.51),half3(.91,.97,.96),day),foam);
+  half alpha=i.color.a*(.53+.30*fresnel+.17*foam);
+  // Only the top, aerated rim breaks into irregular spray strands.
+  alpha*=lerp(1,smoothstep(.06,.48,cell.g),air*air*.65);
+  clip(alpha-.006);return half4(AmiriWorldFog(color,i.fog,i.world),alpha);
  }
  ENDHLSL
  }

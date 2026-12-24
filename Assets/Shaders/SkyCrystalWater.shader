@@ -19,6 +19,17 @@ Shader "Amiri/SkyCrystalWater" {
  #include "WorldLighting.hlsl"
  TEXTURE2D(_Ripples); SAMPLER(sampler_Ripples);
  TEXTURE2D(_CausticFoam); SAMPLER(sampler_CausticFoam);
+ TEXTURE2D(_AmiriCarWaterField); SAMPLER(sampler_AmiriCarWaterField);
+ float4 _AmiriCarWaterRegion; // world min X/Z, inverse extent, water level
+ float4 CarWater(float3 world){
+   if(_AmiriCarWaterRegion.z<=0||abs(world.y-_AmiriCarWaterRegion.w)>.9)return 0;
+   float2 uv=(world.xz-_AmiriCarWaterRegion.xy)*_AmiriCarWaterRegion.z;
+   if(any(uv<0)||any(uv>1))return 0;
+   float border=smoothstep(0,.075,min(min(uv.x,1-uv.x),min(uv.y,1-uv.y)));
+   float4 field=SAMPLE_TEXTURE2D_LOD(_AmiriCarWaterField,sampler_AmiriCarWaterField,uv,0);
+   // 128 is the exact neutral byte; channels share the CPU field's units.
+   return float4((field.r*255-128)*(.60/127),(field.g*255-128)*(1.8/127),(field.b*255-128)*(1.8/127),field.a)*border;
+ }
  CBUFFER_START(UnityPerMaterial)
  half4 _Tint;half _PhotoQuality,_Wet;
  CBUFFER_END
@@ -29,7 +40,11 @@ Shader "Amiri/SkyCrystalWater" {
   float t=_Time.y;
   // Two small smooth waves, zero displacement at the mesh's exact shoreline.
   float swell=(sin(p.x*.62+p.z*.26-t*1.36)*.021+sin(p.x*.34-p.z*.72+t*1.12)*.013);
-  p.y+=swell*smoothstep(.04,.40,i.color.r*6);
+  float bathymetry=i.color.r*6;
+  float3 flatWorld=TransformObjectToWorld(p);
+  float4 disturbance=CarWater(flatWorld);
+  float bank=smoothstep(.012,.095,bathymetry);
+  p.y+=swell*smoothstep(.012,.35,bathymetry)+clamp(disturbance.x,-bathymetry*.82,.52)*bank;
   o.world=TransformObjectToWorld(p);o.pos=TransformWorldToHClip(o.world);o.depth=i.color.r*6;o.uv=i.uv;o.river=i.color.b;
   o.fog=ComputeFogFactor(o.pos.z);return o;
  }
@@ -43,7 +58,11 @@ Shader "Amiri/SkyCrystalWater" {
   half2 b=SAMPLE_TEXTURE2D(_Ripples,sampler_Ripples,q*1.87+float2(-t*.032,t*.026)).rg*2-1;
   half2 micro=0;
   if(_PhotoQuality>1.5&&close>.02)micro=(SAMPLE_TEXTURE2D(_Ripples,sampler_Ripples,q*5.2+float2(t*.061,t*.045)).rg*2-1)*close;
-  half2 slopes=(a*2.7+b*1.8+micro*.8)*(1+.55*_Wet);
+  float4 disturbance=CarWater(i.world);
+  half agitation=saturate(disturbance.a+abs(disturbance.x)*1.4);
+  half2 slopes=(a*.72+b*.48+micro*.25)*(1+.55*_Wet)+disturbance.gb*1.25;
+  // Aeration changes both the normal and floor refraction where tires pass.
+  slopes+=(a-b)*agitation*.32;
   half3 normal=normalize(half3(-slopes.x,1,-slopes.y));
   half nv=saturate(dot(view,normal)),fresnel=.022+.978*pow(1-nv,5);
   half day=saturate(_AmiriAtmosphere.z);
@@ -63,7 +82,7 @@ Shader "Amiri/SkyCrystalWater" {
    half cellB=SAMPLE_TEXTURE2D(_CausticFoam,sampler_CausticFoam,floorUV*1.37-bend+float2(-t*.025,t*.030)).r;
    caustic=max(caustic*.86,cellB*.62);
   }
-  half floorLight=exp(-depth*.44)*sunny*(1-fresnel)*(.62+.38*close);
+  half floorLight=exp(-depth*.44)*sunny*(1-fresnel)*(.62+.38*close)*(1-agitation*.60);
   // Depth controls absorption and transmission; the actual terrain is visible
   // through the shallow part, not just a painted ocean color.
   half3 shallow=lerp(half3(.13,.21,.23),half3(.52,.81,.74),day);
@@ -85,10 +104,16 @@ Shader "Amiri/SkyCrystalWater" {
   half nearBank=1-smoothstep(.22,1.25,depth);
   half thinLine=(1-smoothstep(.018,.11,depth))*.50;
   half foam=saturate((thinLine+crest*nearBank*(.20+.62*cellA.g))*(.62+.38*_Wet)+i.river*cellA.g*.09);
+  // Foam belongs to the same moving surface as the actual trough,
+  // distributed tire wakes and expanding breaking crest, not a flat overlay.
+  half movingFoam=disturbance.a*(.37+.63*smoothstep(.15,.80,cellA.g));
+  foam=saturate(foam+movingFoam+smoothstep(.15,.45,disturbance.x)*agitation*.34);
+  color=lerp(color,color*half3(.78,.85,.88)+half3(.11,.13,.11),agitation*.42);
   half3 foamColor=lerp(half3(.38,.47,.51),half3(.91,.97,.94),day);
   color=lerp(color,foamColor,foam*.93);
   half alpha=lerp(.19,.91,smoothstep(.05,4.7,depth));
   alpha=lerp(alpha,.985,saturate(fresnel*.94+foam*.85+caustic*floorLight*.30+sparkle*sunny*.50));
+  alpha=lerp(alpha,.94,agitation*.40);
   alpha*=smoothstep(-.003,.018,depth+.005);
   return half4(AmiriWorldFog(color*_Tint.rgb,i.fog,i.world),alpha);
  }
@@ -96,3 +121,4 @@ Shader "Amiri/SkyCrystalWater" {
  }
  }
 }
+

@@ -39,20 +39,32 @@ namespace AmiriOffroad.Native {
                 if(Mathf.Min(ra,Mathf.Min(rb,rc))>(ford?.91f:.95f))continue;
                 poly.Clear();ClipEdge(a,b,level,poly);ClipEdge(b,c,level,poly);ClipEdge(c,a,level,poly);
                 if(poly.Count<3)continue;
-                int first=vertices.Count;
-                foreach(Vector3 p in poly){
-                    float depth=Mathf.Max(0,level-p.y);
-                    // Water slightly above the mathematical intersection only to
-                    // avoid z-fighting. Fade animation to zero at the exact shore.
-                    vertices.Add(new Vector3(p.x,level+.022f,p.z));
-                    colors.Add(new Color(Mathf.Clamp01(depth/6),1,ford?1:0,1));uv.Add(new Vector2(p.x,p.z));n.Add(Vector3.up);
+                // Subdivide the exact clipped triangles, not the terrain itself.
+                // A 2.5 m ground cell was far too coarse for a tire-width wave.
+                // Preserve barycentric bathymetry and the identical outline.
+                int divisions=ford?10:7;
+                for(int k=1;k+1<poly.Count;k++){
+                    Vector3 pa=poly[0],pb=poly[k],pc=poly[k+1];
+                    int first=vertices.Count;
+                    for(int row=0;row<=divisions;row++)for(int column=0;column<=divisions-row;column++){
+                        float u=row/(float)divisions,v=column/(float)divisions;
+                        Vector3 p=pa+(pb-pa)*u+(pc-pa)*v;float depth=Mathf.Max(0,level-p.y);
+                        vertices.Add(new Vector3(p.x,level+.022f,p.z));
+                        colors.Add(new Color(Mathf.Clamp01(depth/6),1,ford?1:0,1));uv.Add(new Vector2(p.x,p.z));n.Add(Vector3.up);
+                    }
+                    int Row(int r)=>first+r*(divisions+1)-r*(r-1)/2;
+                    for(int row=0;row<divisions;row++)for(int column=0;column<divisions-row;column++){
+                        int a0=Row(row)+column,b0=Row(row+1)+column,c0=a0+1;
+                        tris.Add(a0);tris.Add(b0);tris.Add(c0);
+                        if(column<divisions-row-1){tris.Add(c0);tris.Add(b0);tris.Add(b0+1);}
+                    }
                 }
-                for(int k=1;k+1<poly.Count;k++){tris.Add(first);tris.Add(first+k);tris.Add(first+k+1);}
             }
             if(tris.Count==0)return;
             var mesh=new Mesh{name=(ford?"Clipped shallow ford ":"Clipped crystal lagoon ")+(stage+1)};
+            if(vertices.Count>65535)mesh.indexFormat=IndexFormat.UInt32;
             mesh.SetVertices(vertices);mesh.SetColors(colors);mesh.SetUVs(0,uv);mesh.SetNormals(n);mesh.SetTriangles(tris,0);
-            mesh.RecalculateBounds();var bounds=mesh.bounds;bounds.Expand(.18f);mesh.bounds=bounds;
+            mesh.RecalculateBounds();var bounds=mesh.bounds;bounds.Expand(new Vector3(.20f,1.65f,.20f));mesh.bounds=bounds;
             mesh.UploadMeshData(true);owned.Add(mesh);
             var go=new GameObject(ford?"Driveable shallow woodland ford":"Turquoise basin with shallow pebble shore");go.transform.SetParent(parent,false);
             go.AddComponent<MeshFilter>().sharedMesh=mesh;
@@ -60,3 +72,4 @@ namespace AmiriOffroad.Native {
         }
     }
 }
+
