@@ -10,6 +10,7 @@ namespace AmiriOffroad.Native {
         bool autoReverse;float reverseHold;
         public string GearLabel=>Gear==1?"D":Gear==-1?"R":Gear==0?"N":"P";
         public void SelectGear(int next){if(Mathf.Abs(Speed)>.4f)return;Gear=next;autoReverse=false;reverseHold=0;}
+        public float EngineRpm{get;private set;}=780;public int DriveRatio{get;private set;}=1;
         public float MaxSpeed=IslandTerrainPhysics.TopSpeed;public CarTuning Tuning{get;private set;}
         MaterialPropertyBlock tintBlock;
         public Func<float,float,float> WaterLevel;
@@ -25,7 +26,7 @@ namespace AmiriOffroad.Native {
         sealed class LampSurface{public Renderer Renderer;public int Slot,Kind;}
         static readonly int BeamLeft=Shader.PropertyToID("_AmiriHeadlampLeft"),BeamRight=Shader.PropertyToID("_AmiriHeadlampRight"),BeamDir=Shader.PropertyToID("_AmiriHeadlampDirection");
         static readonly int Emission=Shader.PropertyToID("_EmissionColor");
-        Rigidbody body;LODGroup detailGroup;AudioSource idle,engine,gravel;float steer,steeringDemand;int forcedLOD=-2;
+        Rigidbody body;LODGroup detailGroup;AudioSource idle,engine,gravel;float steer,steeringDemand;float shiftAt;int forcedLOD=-2;
         static readonly string[] Keys={"wheel_fr","wheel_fl","wheel_rr","wheel_rl"};
         static readonly Vector3[] Hull={new(-.92f,.25f,-2.2f),new(.92f,.25f,-2.2f),new(-.92f,.25f,2.2f),new(.92f,.25f,2.2f),new(-.94f,1.35f,-1.2f),new(.94f,1.35f,-1.2f),new(-.94f,1.5f,1.2f),new(.94f,1.5f,1.2f)};
         float Level(float x,float z)=>WaterLevel!=null?WaterLevel(x,z):0;
@@ -204,9 +205,27 @@ namespace AmiriOffroad.Native {
             if(GroundedWheels>0){Vector3 spin=body.angularVelocity;body.AddTorque(-right*Vector3.Dot(spin,right)*4780*.85f-forward*Vector3.Dot(spin,forward)*1760*.85f-up*Vector3.Dot(spin,up)*4525*.35f,ForceMode.Force);}
             if(cabinSteering)cabinSteering.localRotation=Quaternion.AngleAxis(-steer*390f,new Vector3(0,-.408f,.913f).normalized);
             foreach(var w in visuals){w.steer.localPosition=w.neutralAt+Vector3.up*w.wheel.compression;if(w.front)w.steer.localRotation=w.neutral*Quaternion.Euler(0,WheelSteer(w.wheel)*Mathf.Rad2Deg,0);w.roll.localRotation=Quaternion.Euler(w.wheel.spin,0,0);}
-            if(idle){idle.pitch=Mathf.Lerp(idle.pitch,1+Mathf.Abs(Speed)*.02f+gas*.13f,dt*6);idle.volume=Mathf.Lerp(idle.volume,.19f*(1-Mathf.Clamp01(Mathf.Abs(Speed)/17)),dt*6);}
-            if(engine){engine.volume=Mathf.Lerp(engine.volume,.22f*Mathf.Clamp01(Mathf.Abs(Speed)/12+gas*.25f),dt*6);engine.pitch=Mathf.Lerp(engine.pitch,.65f+Mathf.Abs(Speed)*.025f+gas*.18f,dt*6);}
-            if(gravel)gravel.volume=centerSurface==IslandTerrainPhysics.Surface.Gravel?.12f*Mathf.Clamp01(Mathf.Abs(Speed)/10):0;
+            UpdateEngineAudio(gas,dt,centerSurface);
+        }
+        void UpdateEngineAudio(float gas,float dt,IslandTerrainPhysics.Surface surface){
+            // Audio/tachometer model only: leave the proven wheel-force physics
+            // unchanged. Use vehicle speed, wheel radius and transmission ratios.
+            float kph=Mathf.Abs(Speed)*3.6f;
+            if(Gear==1){
+                float up=DriveRatio==1?20:DriveRatio==2?42:DriveRatio==3?68:DriveRatio==4?100:999;
+                float down=DriveRatio==2?17:DriveRatio==3?39:DriveRatio==4?64:DriveRatio==5?96:-1;
+                if(kph>up&&Time.time>=shiftAt){DriveRatio++;shiftAt=Time.time+.40f;}
+                else if(kph<down&&Time.time>=shiftAt){DriveRatio--;shiftAt=Time.time+.40f;}
+            }else DriveRatio=1;
+            float ratio=DriveRatio==1?2.8f:DriveRatio==2?1.55f:DriveRatio==3?1f:DriveRatio==4?.74f:.56f;
+            float wheelRpm=Mathf.Abs(Speed)*60f/(2*Mathf.PI*.43f);
+            float target=Gear==0||Gear==2?780+gas*3100:Mathf.Clamp(wheelRpm*ratio*4.1f+gas*850,780,4700);
+            if(!EngineOn)target=0;
+            EngineRpm=Mathf.Lerp(EngineRpm,target,1-Mathf.Exp(-dt*(target>EngineRpm?6:8)));
+            float rev=Mathf.Clamp01((EngineRpm-780)/3900);
+            if(idle){idle.pitch=Mathf.Lerp(idle.pitch,.92f+rev*.48f,dt*6);idle.volume=Mathf.Lerp(idle.volume,EngineOn?.20f*(1-rev)*(1-.30f*gas):0,dt*6);}
+            if(engine){engine.pitch=Mathf.Lerp(engine.pitch,.66f+rev*1.16f,dt*6);engine.volume=Mathf.Lerp(engine.volume,EngineOn?(rev*.24f+gas*.075f)*Mathf.Clamp01((EngineRpm-700)/600):0,dt*6);}
+            if(gravel)gravel.volume=Mathf.Lerp(gravel.volume,surface==IslandTerrainPhysics.Surface.Gravel?.12f*Mathf.Clamp01(kph/35f):0,dt*6);
         }
     }
 }

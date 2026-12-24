@@ -87,12 +87,19 @@ namespace AmiriOffroad.Native {
             Vector2 car=ScreenPoint(rect,AtPlayer(),uv);if(rect.Contains(car)){
                 float w=full?18:14;Color c=GUI.color;Matrix4x4 old=GUI.matrix;GUI.color=new Color(.16f,.85f,1,1);GUIUtility.RotateAroundPivot(player.eulerAngles.y,car);GUI.DrawTexture(new Rect(car.x-w*.3f,car.y-w*.6f,w*.6f,w*1.2f),Texture2D.whiteTexture);GUI.matrix=old;GUI.color=c;}
         }
+        public static Rect MinimapRect(){
+            Rect safe=DrivingUI.SafeRect();float s=safe.height*.205f;
+            return new Rect(safe.center.x-s*.5f,safe.y+safe.height*.025f,s,s);
+        }
+        public static Rect MinimapHitRect(){
+            var r=MinimapRect();r.height+=Mathf.Max(28,Screen.height*.06f);return r;
+        }
         public void GUIOverlay(){
             if(mapTexture==null||player==null)return;float w=Screen.width,h=Screen.height;float s=Mathf.Min(w,h)*.25f;
             if(!IsOpen){
-                var r=new Rect(w*.5f-s*.5f,Mathf.Max(8,h*.05f),s,s);float u=U(player.position.x),v=U(player.position.z),zoom=.22f;
+                var r=MinimapRect();float u=U(player.position.x),v=U(player.position.z),zoom=.22f;
                 var uv=new Rect(Mathf.Clamp(u-zoom/2,0,1-zoom),Mathf.Clamp(v-zoom/2,0,1-zoom),zoom,zoom);
-                DrawMap(r,uv,false);if(GUI.Button(new Rect(r.x,r.yMax,r.width,Mathf.Max(28,h*.065f)),selected<0?"MAP":(distance/1000).ToString("0.0")+" km • MAP")){IsOpen=true;center=new(.5f,.5f);span=1;}
+                DrawMap(r,uv,false);if(GUI.Button(new Rect(r.x,r.yMax,r.width,Mathf.Max(28,h*.06f)),selected<0?"MAP":(distance/1000).ToString("0.0")+" km • MAP")){IsOpen=true;center=new(.5f,.5f);span=1;}
             }else{
                 GUI.Box(new Rect(0,0,w,h),"");float mapSize=Mathf.Min(h*.83f,w*.65f);var r=new Rect(w*.42f-mapSize*.5f,h*.1f,mapSize,mapSize);fullRect=r;DrawMap(r,ViewUV(),true);
                 float panelX=r.xMax+18,panelW=Mathf.Max(100,w-panelX-15);

@@ -12,7 +12,7 @@ namespace AmiriOffroad.Native {
         Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; IslandNavigation navigation;GaragePanel garage; float saveAt,odometer;Vector3 lastSavePoint; float fps,frameAverage=1f/60f; bool[] discovered;
         IslandEnvironment environment;NativeWipers wipers;float orbit;DrivingUI ui;CameraGestures gestures;bool mainGarage;Rect keyButton,lightButton,hornButton,wiperButton,pauseButton;
         Rect wheelRect,gas,brake,gear,view,reset,quality,garageButton;Texture2D wheelImage;float wheelAngle,lastAngle,pedalGas,pedalBrake;int wheelFinger=-1,gasFinger=-1,brakeFinger=-1;const float WheelLock=390f; int qualityLevel=1; bool autoQuality=true; float autoAt=8;int fastWindows;
-        string status=""; float statusUntil; GUIStyle button, label;
+        string status=""; float statusUntil; GUIStyle button, label,speedStyle,hudSmall,hudGear;
         Material terrainMat,roadMat;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot(){NativeUpdateGate.CheckThenLaunch(Launch);}
@@ -150,7 +150,7 @@ namespace AmiriOffroad.Native {
             if(!motor||!cam)return;var car=motor.transform;var p=car.position;float dt=Time.unscaledDeltaTime;
             if(ui.Page==DrivingUI.Panel.MainMenu||ui.Page==DrivingUI.Panel.Help||(garage&&garage.IsOpen)){
                 orbit+=dt*.12f;float r=garage&&garage.IsOpen?8.5f:8.7f;Vector3 focus=p+Vector3.up*1.0f;motor.SetLowDetail(false);
-                Vector3 at=p+new Vector3(Mathf.Sin(orbit)*r,3.2f,Mathf.Cos(orbit)*r);cam.transform.position=Vector3.Lerp(cam.transform.position,SafeCamera(focus,at),1-Mathf.Exp(-dt*4));Vector3 viewRight=Vector3.Cross(Vector3.up,focus-cam.transform.position).normalized;Vector3 framed=ui.Page==DrivingUI.Panel.MainMenu?focus+viewRight*2.4f:focus;cam.transform.LookAt(framed);cam.fieldOfView=52;return;
+                Vector3 at=p+new Vector3(Mathf.Sin(orbit)*r,3.2f,Mathf.Cos(orbit)*r);cam.transform.position=Vector3.Lerp(cam.transform.position,SafeCamera(focus,at),1-Mathf.Exp(-dt*4));Vector3 viewRight=Vector3.Cross(Vector3.up,focus-cam.transform.position).normalized;Vector3 framed=(ui.Page==DrivingUI.Panel.MainMenu||(garage&&garage.IsOpen))?focus+viewRight*2.4f:focus;cam.transform.LookAt(framed);cam.fieldOfView=52;return;
             }
             var st=gestures.Get(camMode);Vector3 levelForward=Vector3.ProjectOnPlane(car.forward,Vector3.up).normalized;if(levelForward.sqrMagnitude<.01f)levelForward=Vector3.forward;
             Vector3 target,look;float fov;float yaw=st.Yaw*Mathf.Deg2Rad,pitch=st.Pitch*Mathf.Deg2Rad;
@@ -166,6 +166,29 @@ namespace AmiriOffroad.Native {
             target=SafeCamera(look,target);float f=1-Mathf.Exp(-dt*(camMode==2?3:5));cam.transform.position=SafeCamera(look,Vector3.Lerp(cam.transform.position,target,f));
             if((look-cam.transform.position).sqrMagnitude>1)cam.transform.rotation=Quaternion.Slerp(cam.transform.rotation,Quaternion.LookRotation(look-cam.transform.position),f);cam.fieldOfView=Mathf.Lerp(cam.fieldOfView,fov,f);
         }
+        static void HudFill(Rect r,Color c){Color old=GUI.color;GUI.color=c;GUI.DrawTexture(r,Texture2D.whiteTexture);GUI.color=old;}
+        void DrawTelemetry(){
+            Rect safe=DrivingUI.SafeRect();float h=safe.height,w=safe.width,x=safe.x+h*.022f,y=safe.y+h*.022f,pw=Mathf.Min(w*.29f,h*.60f),ph=h*.205f;
+            if(speedStyle==null){
+                speedStyle=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=Color.white},alignment=TextAnchor.MiddleLeft};
+                hudSmall=new GUIStyle(GUI.skin.label){normal={textColor=new Color(.80f,.88f,.90f)},alignment=TextAnchor.MiddleLeft};
+                hudGear=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=new Color(.60f,.91f,.66f)},alignment=TextAnchor.MiddleCenter};
+            }
+            speedStyle.fontSize=Mathf.RoundToInt(h*.072f);hudSmall.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.024f));hudGear.fontSize=Mathf.RoundToInt(h*.049f);
+            HudFill(new Rect(x,y,pw,ph),new Color(.055f,.082f,.09f,.82f));
+            HudFill(new Rect(x,y,h*.004f,ph),new Color(.49f,.80f,.53f,.95f));
+            Rect big=new Rect(x+h*.016f,y+h*.006f,pw*.56f,h*.095f);
+            GUI.Label(big,Mathf.RoundToInt(Mathf.Abs(motor.Speed)*(ui.Mph?2.23694f:3.6f)).ToString("0"),speedStyle);
+            GUI.Label(new Rect(x+pw*.46f,y+h*.046f,pw*.29f,h*.036f),ui.Mph?"mph":"km/h",hudSmall);
+            GUI.Label(new Rect(x+pw*.75f,y+h*.011f,pw*.20f,h*.08f),motor.GearLabel,hudGear);
+            float bx=x+h*.016f,by=y+h*.105f,bw=pw-h*.032f,bh=h*.009f;
+            HudFill(new Rect(bx,by,bw,bh),new Color(.36f,.43f,.44f,.70f));
+            float rev=Mathf.Clamp01(motor.EngineRpm/5000);HudFill(new Rect(bx,by,bw*rev,bh),rev>.83f?new Color(.95f,.38f,.22f):new Color(.47f,.86f,.59f));
+            string info=(ui.Fps?fps.ToString("0")+" FPS  •  ":"")+"POI "+found+"/"+data.places.Length+"  •  $"+coins;
+            GUI.Label(new Rect(bx,y+h*.12f,bw,h*.033f),info,hudSmall);
+            string surface=!motor.Ready?"Loading terrain…":Time.unscaledTime<statusUntil?status:motor.SurfaceName+" • "+motor.GroundedWheels+"/4 • "+(odometer/1000).ToString("0.0")+" km";
+            GUI.Label(new Rect(bx,y+h*.155f,bw,h*.04f),surface,hudSmall);
+        }
         void OnGUI(){
             if(!motor||NativeUpdateGate.IsBlocked)return;Layout();
             if(ui.Page==DrivingUI.Panel.MainMenu){ui.MainMenu(coins,()=>ui.Page=DrivingUI.Panel.Drive,()=>{if(Mathf.Abs(motor.Speed)<1){mainGarage=true;ui.Page=DrivingUI.Panel.Drive;garage.Open();}},()=>{SaveProgress();Application.Quit();});return;}
@@ -176,10 +199,7 @@ namespace AmiriOffroad.Native {
             if(ui.Page==DrivingUI.Panel.Environment){ui.EnvironmentMenu(ApplySettings);return;}
 if(garage&&garage.IsOpen){garage.Draw(coins);return;}if(navigation&&navigation.IsOpen){navigation.GUIOverlay();return;}if(button==null){button=new GUIStyle(GUI.skin.button);label=new GUIStyle(GUI.skin.label){normal={textColor=Color.white}};}
             button.fontSize=Mathf.RoundToInt(Mathf.Min(Screen.width,Screen.height)*.039f);label.fontSize=Mathf.RoundToInt(button.fontSize*.9f);
-            GUI.Box(new Rect(10,10,Screen.width*.38f,button.fontSize*4.3f),"");
-            GUI.Label(new Rect(18,15,Screen.width*.38f,button.fontSize*1.2f),$"ISLAND  •  {Mathf.RoundToInt(Mathf.Abs(motor.Speed)*(ui.Mph?2.23694f:3.6f))} {(ui.Mph?"mph":"km/h")}",label);
-            GUI.Label(new Rect(18,15+button.fontSize*1.3f,Screen.width*.38f,button.fontSize*1.2f),$"{(ui.Fps?fps.ToString("0")+" FPS  |  ":"")}POI {found}/{data.places.Length}   |   $ {coins}",label);
-            GUI.Label(new Rect(18,15+button.fontSize*2.6f,Screen.width*.38f,button.fontSize*1.2f),!motor.Ready?"Loading terrain...":Time.unscaledTime<statusUntil?status:motor.SurfaceName+"  |  "+motor.GroundedWheels+"/4 wheels  |  "+(odometer/1000).ToString("0.0")+" km",label);
+            DrawTelemetry();
             if(wheelImage){var oldMatrix=GUI.matrix;var oldColor=GUI.color;GUI.color=new Color(1,1,1,wheelFinger==-1?.72f:.98f);GUIUtility.RotateAroundPivot(wheelAngle,wheelRect.center);GUI.DrawTexture(wheelRect,wheelImage,ScaleMode.ScaleToFit,true);GUI.matrix=oldMatrix;GUI.color=oldColor;}else GUI.Box(wheelRect,"STEER",button);
             Pedal(gas,"GAS",pedalGas,new Color(.2f,.7f,.4f,.75f));Pedal(brake,"BRAKE",pedalBrake,new Color(.8f,.25f,.2f,.75f));GearSelector();
             if(ui.Icon(pauseButton,0,"Pause")){ui.Page=DrivingUI.Panel.Pause;ClearPointers();}

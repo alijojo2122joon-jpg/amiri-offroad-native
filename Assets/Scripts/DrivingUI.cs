@@ -18,7 +18,7 @@ namespace AmiriOffroad.Native {
         readonly Dictionary<string,Rect> rectangles=new();
         string moving;int finger=-1;Vector2 delta;
         public bool IsBlocking=>Page!=Panel.Drive;
-        public bool IsControlPoint(Vector2 p){foreach(var a in rectangles.Values)if(a.Contains(p))return true;return false;}
+        public bool IsControlPoint(Vector2 p){if(IslandNavigation.MinimapHitRect().Contains(p))return true;foreach(var a in rectangles.Values)if(a.Contains(p))return true;return false;}
         public void OpenSettings(Panel from){settingsBack=from;Page=Panel.Settings;}
         public void Save(){
             PlayerPrefs.SetFloat(Prefix+"volume",Volume);PlayerPrefs.SetFloat(Prefix+"steering",Sensitivity);

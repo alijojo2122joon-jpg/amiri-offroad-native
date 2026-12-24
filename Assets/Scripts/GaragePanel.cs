@@ -9,7 +9,7 @@ namespace AmiriOffroad.Native {
         void Panel(Rect r,Color c){var old=GUI.color;GUI.color=c;GUI.DrawTexture(r,Texture2D.whiteTexture);GUI.color=old;}
         public void Draw(int coins){
             if(!IsOpen||!motor||motor.Tuning==null)return;float w=Screen.width,h=Screen.height;Style(h);var t=motor.Tuning;
-            float x=w*.57f,pw=w*.40f,hh=h*.90f,y=h*.05f;Panel(new Rect(x,y,pw,hh),new Color(.063f,.11f,.15f,.94f));
+            var safe=DrivingUI.SafeRect();float pw=safe.width*.42f,x=safe.xMax-pw-safe.height*.02f,hh=safe.height*.90f,y=safe.y+safe.height*.05f;Panel(new Rect(x,y,pw,hh),new Color(.063f,.11f,.15f,.94f));
             OriginalLabels.Draw(new Rect(x+14,y+8,pw*.55f,h*.07f),0,"GARAGE");GUI.Label(new Rect(x+pw*.62f,y+10,pw*.37f,h*.05f),"LC100",heading);
             GUI.Label(new Rect(x+14,y+h*.08f,pw-28,h*.05f),$"{coins} COINS   |   TEST: FREE",small);
             string[] tabs={"UPGRADES","PAINT","TIRE PRESSURE"};
