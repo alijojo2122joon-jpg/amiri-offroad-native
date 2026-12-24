@@ -136,6 +136,15 @@ namespace AmiriOffroad.Native {
             float shoulder=-.56f*S(w-.28f,w+1.55f,Mathf.Abs(dx));
             return weight*severity*(bump+rut+camber+shoulder);
         }
+        // Two deliberately muddy inclines, early and late in the campaign.
+        // Geometry itself climbs; the soft layer is placed on the same mesh.
+        static float MudRamp(int i,float x,float z){
+            float zz=z-CenterZ(i),dx=Mathf.Abs(x-RoadX(i,z)),rise=0;
+            if(i==0)rise=2.35f*S(-29,-11,zz)*(1-S(-6,25,zz));
+            else if(i==4)rise=1.25f*S(4,23,zz)*(1-S(26,54,zz));
+            float protect=(1-S(3.5f,7.8f,dx))*S(1.36f,1.78f,SkyShallowFord.Radius(i,x,z))*S(1.32f,1.65f,SkyCrystalBasin.Radius(i,x,z));
+            return rise*protect;
+        }
         static float TopHeight(int i,float x,float z){
             float zz=z-CenterZ(i),phase=i*1.35f;
             float wave=4.8f*Mathf.Sin(x*.060f+phase)*Mathf.Cos(zz*.056f-.5f*phase)
@@ -149,7 +158,7 @@ namespace AmiriOffroad.Native {
             scenic+=KarstHeight(i,x,zz)*S(RoadWidth[i]+8f,RoadWidth[i]+21f,protectedOffset);
             float ridge=SkyRidgeFeature.Sculpt(i,x,z,Mathf.Lerp(RoadY(i,z),scenic,side),RoadX(i,z),RoadWidth[i]);
             float basin=SkyCrystalBasin.Sculpt(i,x,z,ridge,protectedOffset,RoadWidth[i]);
-            return SkyShallowFord.Sculpt(i,x,z,basin)+RoughTrail(i,x,z);
+            return SkyShallowFord.Sculpt(i,x,z,basin)+RoughTrail(i,x,z)+MudRamp(i,x,z);
         }
         public void Init(Material terrain,Material road){
             if(initialized)return;
@@ -201,7 +210,19 @@ namespace AmiriOffroad.Native {
                 if(islands[i]!=null&&islands[i].Sample(x,z,out _,out _)&&Mathf.Abs(x-RoadX(i,z))<=TrailWidth(i,z)+.32f)return true;
             return false;
         }
+        public bool TryMud(float x,float z,out float depth,out float support,out float stoneMix){
+            depth=support=stoneMix=0;
+            foreach(var a in islands)if(a!=null&&a.Mud&&a.Mud.Sample(x,z,out depth,out support,out stoneMix))return true;
+            return false;
+        }
+        public void PressMud(int wheel,float x,float z,float loadFraction,float dt){
+            foreach(var a in islands)if(a!=null&&a.Mud){
+                if(a.Mud.Sample(x,z,out _,out _,out _))a.Mud.Press(wheel,x,z,loadFraction,dt);else a.Mud.Release(wheel);
+            }
+        }
+        public void ReleaseMudWheel(int wheel){foreach(var a in islands)if(a!=null&&a.Mud)a.Mud.Release(wheel);}
         public IslandTerrainPhysics.Surface DrivingSurface(float x,float z){
+            if(TryMud(x,z,out float mudDepth,out _,out _)&&mudDepth>.035f)return IslandTerrainPhysics.Surface.Mud;
             for(int i=0;i<Count-1;i++)if(bridges[i]!=null&&bridges[i].Sample(x,z,out _,out _))return IslandTerrainPhysics.Surface.Rock;
             for(int i=0;i<Count;i++){
                 var a=islands[i];if(a==null||!a.Sample(x,z,out _,out Vector3 n))continue;
@@ -288,7 +309,7 @@ namespace AmiriOffroad.Native {
             public bool[] V;
             public GameObject Root;
             public Texture2D Mask;
-            public SkyRidgeFeature.Boardwalk Deck;
+            public SkyRidgeFeature.Boardwalk Deck;public SkyMudField Mud;
             public readonly List<Mesh> Meshes=new List<Mesh>();
             bool WetVertex(int vertex,bool ford,float level){
                 if(H[vertex]>=level)return false;
@@ -431,6 +452,12 @@ namespace AmiriOffroad.Native {
             a.Deck=SkyRidgeFeature.CreateBoardwalk(root.transform,i,timberMaterial,z=>RoadX(i,z),z=>RoadY(i,z),a.Meshes);
             SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes);
             SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes,true);
+            if(i==0||i==4){
+                var mud=new GameObject("Deep cohesive mud on uphill track");mud.transform.SetParent(root.transform,false);
+                a.Mud=mud.AddComponent<SkyMudField>();
+                float begin=CenterZ(i)+(i==0?-24f:6f),end=CenterZ(i)+(i==0?-8f:25f);
+                a.Mud.Init(this,landMaterial,begin,end,i==0?2.48f:2.55f,z=>RoadX(i,z),92771+i*1703);
+            }
             CreateForest(a);
             CreateTrailGrass(a);
             CreateCheckpoints(a);

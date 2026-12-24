@@ -38,7 +38,7 @@ namespace AmiriOffroad.Native {
         static readonly Vector3[] BmwHull=BMWVehiclePack.ChassisHull();
         static readonly Vector3[] Hull={new(-.92f,.25f,-2.2f),new(.92f,.25f,-2.2f),new(-.92f,.25f,2.2f),new(.92f,.25f,2.2f),new(-.94f,1.35f,-1.2f),new(.94f,1.35f,-1.2f),new(-.94f,1.5f,1.2f),new(.94f,1.5f,1.2f)};
         float Level(float x,float z)=>WaterLevel!=null?WaterLevel(x,z):0;
-        float Ground(float x,float z){if(Sky)return Sky.Sample(x,z,out float skyHeight,out _)?skyHeight:-1000f;float h=Stream!=null?Stream.PhysicalHeight(x,z):Map.Ground(x,z),wl=Level(x,z);return wl>100&&z>850&&h<wl?wl:h+(Snow?Snow.CompressedDepth(x,z):0);}
+        float Ground(float x,float z){if(Sky){if(!Sky.Sample(x,z,out float skyHeight,out _))return -1000f;if(Sky.TryMud(x,z,out _,out float support,out _))skyHeight=Mathf.Max(skyHeight,support);return skyHeight;}float h=Stream!=null?Stream.PhysicalHeight(x,z):Map.Ground(x,z),wl=Level(x,z);return wl>100&&z>850&&h<wl?wl:h+(Snow?Snow.CompressedDepth(x,z):0);}
         Vector3 Normal(float x,float z){if(Sky)return Sky.Sample(x,z,out _,out Vector3 n)?n:Vector3.up;const float d=1.2f;return new Vector3(Ground(x-d,z)-Ground(x+d,z),2*d,Ground(x,z-d)-Ground(x,z+d)).normalized;}
         IslandTerrainPhysics.Surface SurfaceAt(float x,float z)=>Sky?Sky.DrivingSurface(x,z):IslandTerrainPhysics.Classify(Map,x,z,Level(x,z));
         public void Init(MapData map,TerrainStream stream,Vector3 spawn,GameObject model,GameObject low,SkyAdventureWorld sky=null){
@@ -103,7 +103,7 @@ namespace AmiriOffroad.Native {
             }
         }
         public void SetLowDetail(bool low){int lod=low?1:-1;if(detailGroup&&forcedLOD!=lod){detailGroup.ForceLOD(lod);forcedLOD=lod;}}
-        public void ResetAt(Vector3 p,float yaw=0){Settle(p,yaw);Speed=0;steer=0;steeringDemand=0;reverseHold=0;autoReverse=false;Gear=1;foreach(var w in wheels){w.compression=0;w.spin=0;w.supported=false;w.contactNormal=Vector3.up;w.load=0;}if(tracks)tracks.ResetAll();if(Snow)Snow.ResetTracks();}
+        public void ResetAt(Vector3 p,float yaw=0){Settle(p,yaw);Speed=0;steer=0;steeringDemand=0;reverseHold=0;autoReverse=false;Gear=1;foreach(var w in wheels){w.compression=0;w.spin=0;w.supported=false;w.contactNormal=Vector3.up;w.load=0;}if(tracks)tracks.ResetAll();if(Snow)Snow.ResetTracks();if(Sky)for(int i=0;i<4;i++)Sky.ReleaseMudWheel(i);}
         void Settle(Vector3 p,float yaw){
             submergedTime=0;
             body.isKinematic=true;body.useGravity=false;Vector3 n=Normal(p.x,p.z);Vector3 f=Quaternion.Euler(0,yaw,0)*Vector3.forward;
@@ -130,7 +130,7 @@ namespace AmiriOffroad.Native {
         }
         void MarkTrail(int wi,Vector3 contact,Vector3 right,IslandTerrainPhysics.Surface surface,float speed,float lateral){
             if(!tracks||!tracks.Available)return;
-            if(EffectsQuality<2||InputSuspended||Mathf.Abs(speed)<1.2f||surface==IslandTerrainPhysics.Surface.Water||surface==IslandTerrainPhysics.Surface.Ice||(Snow&&Snow.UncompressedDepth(contact.x,contact.z)>.055f)){tracks.ResetWheel(wi);return;}
+            if(EffectsQuality<2||InputSuspended||Mathf.Abs(speed)<1.2f||surface==IslandTerrainPhysics.Surface.Water||surface==IslandTerrainPhysics.Surface.Ice||surface==IslandTerrainPhysics.Surface.Mud||(Snow&&Snow.UncompressedDepth(contact.x,contact.z)>.055f)){tracks.ResetWheel(wi);return;}
             bool loose=surface==IslandTerrainPhysics.Surface.Sand||surface==IslandTerrainPhysics.Surface.Snow||surface==IslandTerrainPhysics.Surface.Gravel||surface==IslandTerrainPhysics.Surface.Grass;
             if(!loose&&Mathf.Abs(lateral)<1.5f&&Brake<.65f){tracks.ResetWheel(wi);return;}
             contact.y=Ground(contact.x,contact.z)+.035f;
@@ -139,19 +139,20 @@ namespace AmiriOffroad.Native {
         }
         float SprayRand(){unchecked{sprayRandom=1664525u*sprayRandom+1013904223u;return (sprayRandom>>8)/16777216f;}}
         void EmitSurface(Wheel w,Vector3 contact,Vector3 forward,Vector3 side,float speed,float lateral,IslandTerrainPhysics.Surface surface,float gas,float dt){
-            if(!tireSpray||EffectsQuality==0||InputSuspended||Mathf.Abs(speed)<1)return;
+            bool muddy=surface==IslandTerrainPhysics.Surface.Mud;
+            if(!tireSpray||EffectsQuality==0||InputSuspended||Mathf.Abs(speed)<1&&(!muddy||gas<.40f))return;
             bool powder=surface==IslandTerrainPhysics.Surface.Snow,wet=surface==IslandTerrainPhysics.Surface.Water||BodyWetness>.63f;
-            float rate=surface==IslandTerrainPhysics.Surface.Gravel||surface==IslandTerrainPhysics.Surface.Sand?1:powder?1:surface==IslandTerrainPhysics.Surface.Grass?.35f:wet?.5f:0;
+            float rate=muddy?1.4f:surface==IslandTerrainPhysics.Surface.Gravel||surface==IslandTerrainPhysics.Surface.Sand?1:powder?1:surface==IslandTerrainPhysics.Surface.Grass?.35f:wet?.5f:0;
             if(rate<=0)return;
             float intensity=Mathf.Clamp01(Mathf.Abs(speed)/14+Mathf.Abs(lateral)*.16f+gas*.18f);
             w.sprayBudget+=rate*intensity*(EffectsQuality==2?10f:7f)*dt;
             if(w.sprayBudget<1)return;w.sprayBudget-=1;
-            Color c=powder?new Color(.90f,.94f,.97f,.43f):wet?new Color(.52f,.65f,.70f,.34f):surface==IslandTerrainPhysics.Surface.Grass?new Color(.45f,.45f,.26f,.25f):new Color(.67f,.55f,.38f,.34f);
+            Color c=muddy?new Color(.30f,.18f,.09f,.77f):powder?new Color(.90f,.94f,.97f,.43f):wet?new Color(.52f,.65f,.70f,.34f):surface==IslandTerrainPhysics.Surface.Grass?new Color(.45f,.45f,.26f,.25f):new Color(.67f,.55f,.38f,.34f);
             float jitter=(SprayRand()-.5f);
             var emit=new ParticleSystem.EmitParams{
                 position=contact+Vector3.up*.07f+side*jitter*.16f,
-                velocity=-forward*Mathf.Sign(speed)*(1.1f+intensity*2.0f)+Vector3.up*(.35f+SprayRand()*.4f)+side*jitter*.9f,
-                startColor=c,startLifetime=.4f+SprayRand()*.48f,startSize=(powder?.15f:.20f)+intensity*.22f
+                velocity=-forward*(Mathf.Abs(speed)>.1f?Mathf.Sign(speed):Gear<0?-1:1)*(1.1f+intensity*2.0f)+Vector3.up*(.35f+SprayRand()*.4f)+side*jitter*.9f,
+                startColor=c,startLifetime=muddy?.28f+SprayRand()*.25f:.4f+SprayRand()*.48f,startSize=muddy?.045f+intensity*.09f:(powder?.15f:.20f)+intensity*.22f
             };
             tireSpray.Emit(emit,1);
         }
@@ -268,13 +269,13 @@ namespace AmiriOffroad.Native {
             GroundedWheels=0;var centerSurface=SurfaceAt(p.x,p.z);if(Snow&&Snow.UncompressedDepth(p.x,p.z)>.055f)centerSurface=IslandTerrainPhysics.Surface.Snow;SurfaceName=centerSurface.ToString();
             for(int wi=0;wi<wheels.Count;wi++){var w=wheels[wi];w.supported=false;w.load=0;
                 Vector3 wc=p+rot*w.at;float ground=Ground(wc.x,wc.z);
-                if(Sky&&wc.y<ground-1.5f){if(tracks)tracks.ResetWheel(wi);continue;}
+                if(Sky&&wc.y<ground-1.5f){if(tracks)tracks.ResetWheel(wi);Sky.ReleaseMudWheel(wi);continue;}
                 float compression=ground+w.radius-wc.y+preload;w.compression=Mathf.Lerp(w.compression,Mathf.Clamp(compression-preload,-travel,travel),Mathf.Min(1,dt*15));
-                if(compression<=0||up.y<.3f){if(tracks)tracks.ResetWheel(wi);if(Snow)Snow.ReleaseWheel(wi);continue;}
+                if(compression<=0||up.y<.3f){if(tracks)tracks.ResetWheel(wi);if(Snow)Snow.ReleaseWheel(wi);if(Sky)Sky.ReleaseMudWheel(wi);continue;}
                 // Exact central ground contact prevents bridging a cliff edge.
                 // Blend only its local tangent plane, not its physical height.
                 Vector3 measured=Normal(wc.x,wc.z);
-                if(measured.y<.18f)continue;
+                if(measured.y<.18f){if(Sky)Sky.ReleaseMudWheel(wi);continue;}
                 w.contactNormal=Vector3.Slerp(w.contactNormal,measured,1-Mathf.Exp(-dt*26f)).normalized;
                 Vector3 normal=w.contactNormal;Vector3 contact=new(wc.x,ground,wc.z);
                 Vector3 velocity=body.GetPointVelocity(contact);float vn=Vector3.Dot(velocity,normal);
@@ -283,11 +284,18 @@ namespace AmiriOffroad.Native {
                 // Progressive bump stop and critically damped travel, capped
                 // to avoid a hard launch off tiny terrain discontinuities.
                 float load=Mathf.Clamp(spring*Mathf.Min(compression,maxCompression)-damper*vn+spring*(2.2f*over+7f*over*over),0,staticLoad*3.1f);
-                if(load<staticLoad*.025f){if(tracks)tracks.ResetWheel(wi);continue;}
+                if(load<staticLoad*.025f){if(tracks)tracks.ResetWheel(wi);if(Sky)Sky.ReleaseMudWheel(wi);continue;}
                 w.supported=true;w.load=load;w.contact=contact;GroundedWheels++;
                 body.AddForceAtPosition(normal*load,contact,ForceMode.Force);
                 float angle=w.key.Contains("_f")?WheelSteer(w)*Mathf.Rad2Deg:0;Vector3 fw=Quaternion.AngleAxis(angle,up)*forward;fw=Vector3.ProjectOnPlane(fw,normal).normalized;Vector3 rt=Vector3.Cross(normal,fw).normalized;
                 float fwd=Vector3.Dot(velocity,fw),side=Vector3.Dot(velocity,rt);var surface=SurfaceAt(wc.x,wc.z);float snowDepth=Snow?Snow.UncompressedDepth(wc.x,wc.z):0;if(snowDepth>.055f){surface=IslandTerrainPhysics.Surface.Snow;Snow.Press(wi,wc.x,wc.z);SurfaceName="Snow";}else if(Snow)Snow.ReleaseWheel(wi);float loose=IslandTerrainPhysics.Loose(surface);
+                float mudDepth=0,stoneMix=0;
+                if(Sky){
+                    if(Sky.TryMud(wc.x,wc.z,out mudDepth,out _,out stoneMix)&&mudDepth>.035f){
+                        surface=IslandTerrainPhysics.Surface.Mud;SurfaceName="Mud";
+                        Sky.PressMud(wi,wc.x,wc.z,load/staticLoad,dt);
+                    }else Sky.ReleaseMudWheel(wi);
+                }
                 float pressure=Tuning!=null?Tuning.Pressure:1;
                 float fordDepth=0;
                 if(Sky&&Sky.TryWater(wc.x,wc.z,out float waterY,out float waterDepth)&&waterY>wc.y+w.compression-w.radius-.055f){fordDepth=Mathf.Min(.65f,waterDepth);if(fordDepth>.035f)SurfaceName="Water";}
@@ -297,6 +305,12 @@ namespace AmiriOffroad.Native {
                 float crr=IslandTerrainPhysics.RollingResistance(surface)*(1+(1-pressure)*.5f);
                 float rolling=crr*load*fwd/Mathf.Sqrt(.28f+fwd*fwd);
                 float fx=body.mass*wheelDrive-rolling;
+                if(mudDepth>.035f){
+                    // Cohesive depth resists the rotating tire, even at walking
+                    // speeds; small rocks produce actual suspension bumps.
+                    float drag=Mathf.Min(.16f,mudDepth*(.18f+.037f*Mathf.Abs(fwd)));
+                    fx-=load*drag*fwd/Mathf.Sqrt(.19f+fwd*fwd);
+                }
                 if(snowDepth>.055f)fx-=Mathf.Sign(fwd)*Mathf.Min(load*.23f,Mathf.Abs(fwd)*snowDepth*body.mass*.22f/count);
                 if(fordDepth>.015f){
                     // Shallow water resistance depends on actual immersion and
@@ -309,8 +323,9 @@ namespace AmiriOffroad.Native {
                     fx-=Mathf.Sign(fwd)*Mathf.Min(braking,Mathf.Abs(fwd)*body.mass/(count*Mathf.Max(.02f,dt)));
                     if(Mathf.Abs(fwd)<.45f)fx+=Vector3.Dot(Vector3.up,fw)*body.mass*9.81f/count*brakeInput;
                 }
-                float gripBudget=load*IslandTerrainPhysics.Grip(surface)*Mathf.Lerp(1,.72f,Mathf.Clamp01(fordDepth/.35f))*Mathf.Clamp(WeatherGrip,.28f,1.15f)*(Tuning!=null?Tuning.Grip:1f)*(loose>0?1+(1-pressure)*.13f:1-(1-pressure)*.08f);
-                float stiffness=surface==IslandTerrainPhysics.Surface.Ice?3.2f:surface==IslandTerrainPhysics.Surface.Snow?4.2f:loose>.3f?5.0f:6.8f;
+                float contactGrip=Mathf.Lerp(IslandTerrainPhysics.Grip(surface),.83f,stoneMix);
+                float gripBudget=load*contactGrip*Mathf.Lerp(1,.72f,Mathf.Clamp01(fordDepth/.35f))*Mathf.Clamp(WeatherGrip,.28f,1.15f)*(Tuning!=null?Tuning.Grip:1f)*(loose>0?1+(1-pressure)*.13f:1-(1-pressure)*.08f);
+                float stiffness=surface==IslandTerrainPhysics.Surface.Ice?3.2f:surface==IslandTerrainPhysics.Surface.Snow?4.2f:surface==IslandTerrainPhysics.Surface.Mud?4.4f:loose>.3f?5.0f:6.8f;
                 float fy=IslandTerrainPhysics.TireLateral(fwd,side,gripBudget,stiffness*(w.key.Contains("_f")?.92f:1.23f));
                 // Wheel torque shares the combined-slip traction budget with
                 // lateral direction changes. No fake body rotation or yaw boost.
@@ -321,7 +336,12 @@ namespace AmiriOffroad.Native {
                 }
                 var f=IslandTerrainPhysics.FrictionCircle(fx,fy,gripBudget);
                 body.AddForceAtPosition(f.x*fw+f.y*rt,contact,ForceMode.Force);
-                w.spin=(w.spin+fwd*dt/Mathf.Max(.3f,w.radius)*Mathf.Rad2Deg)%360;EmitSurface(w,contact,fw,rt,fwd,side,surface,gas,dt);MarkTrail(wi,contact,rt,surface,fwd,side);
+                float treadSpeed=fwd;
+                if(surface==IslandTerrainPhysics.Surface.Mud&&gas>.15f&&Mathf.Abs(wheelDrive)>.05f){
+                    float slip=Mathf.Clamp01((Mathf.Abs(body.mass*wheelDrive)-Mathf.Abs(f.x))/Mathf.Max(1,gripBudget));
+                    treadSpeed+=Mathf.Sign(wheelDrive)*gas*(.36f+slip*2.7f)*Mathf.Clamp01(mudDepth/.24f);
+                }
+                w.spin=(w.spin+treadSpeed*dt/Mathf.Max(.3f,w.radius)*Mathf.Rad2Deg)%360;EmitSurface(w,contact,fw,rt,fwd,side,surface,gas,dt);MarkTrail(wi,contact,rt,surface,fwd,side);
             }
             // Sample body corners to prevent nose/roof tunnelling without building a vast collider world.
             foreach(Vector3 q in (IsBMW?BmwHull:Hull)){

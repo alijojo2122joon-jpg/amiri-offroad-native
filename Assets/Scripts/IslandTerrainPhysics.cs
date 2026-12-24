@@ -4,7 +4,7 @@ namespace AmiriOffroad.Native {
     // The native Rigidbody integrates force and torque; four terrain probes replace
     // the browser's per-wheel JS loop. This branch is untested in Unity on device.
     public static class IslandTerrainPhysics {
-        public enum Surface { Gravel, Grass, Rock, Sand, Snow, Ice, Water }
+        public enum Surface { Gravel, Grass, Rock, Sand, Snow, Ice, Water, Mud }
         public static Surface Classify(MapData map, float x, float z, float waterLevel) {
             float h=map.Ground(x,z);
             if(h<waterLevel-.08f) return waterLevel>100 && z>850?Surface.Ice:Surface.Water;
@@ -14,11 +14,11 @@ namespace AmiriOffroad.Native {
             if(map.GroundNormal(x,z).y<.74f) return Surface.Rock;
             return Surface.Grass;
         }
-        public static float Grip(Surface s)=>s switch {Surface.Gravel=>.78f,Surface.Grass=>.67f,Surface.Rock=>.90f,Surface.Sand=>.52f,Surface.Snow=>.40f,Surface.Ice=>.16f,_=>.55f};
-        public static float Loose(Surface s)=>s switch {Surface.Grass=>.15f,Surface.Sand=>.6f,Surface.Snow=>.55f,Surface.Water=>.8f,_=>0};
+        public static float Grip(Surface s)=>s switch {Surface.Gravel=>.78f,Surface.Grass=>.67f,Surface.Rock=>.90f,Surface.Sand=>.52f,Surface.Snow=>.40f,Surface.Ice=>.16f,Surface.Mud=>.64f,_=>.55f};
+        public static float Loose(Surface s)=>s switch {Surface.Grass=>.15f,Surface.Sand=>.6f,Surface.Snow=>.55f,Surface.Water=>.8f,Surface.Mud=>.72f,_=>0};
         public const float SpeedMultiplier=1f;public const float TopSpeed=172f/3.6f;
         public const float AirDrag=.00038f;public const float LinearDamping=.008f;
-        public static float RollingResistance(Surface s)=>s switch {Surface.Gravel=>.029f,Surface.Grass=>.041f,Surface.Rock=>.021f,Surface.Sand=>.068f,Surface.Snow=>.057f,Surface.Ice=>.009f,_=>.060f};
+        public static float RollingResistance(Surface s)=>s switch {Surface.Gravel=>.029f,Surface.Grass=>.041f,Surface.Rock=>.021f,Surface.Sand=>.068f,Surface.Snow=>.057f,Surface.Ice=>.009f,Surface.Mud=>.067f,_=>.060f};
         // Smoothly saturating lateral tire force from a contact-patch slip
         // angle; the load-dependent friction circle imposes Coulomb's limit.
         public static float TireLateral(float longitudinal,float lateral,float grip,float stiffness){
