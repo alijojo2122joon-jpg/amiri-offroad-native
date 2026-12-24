@@ -1,15 +1,16 @@
 using UnityEngine;
 namespace AmiriOffroad.Native {
-    // Mode chooser loads no map. Original free island remains available; the
-    // Sky Journey is a new self-contained campaign and has independent progress.
+    // Sky Journey is the only playable world. The original island is preserved in earlier source revisions only.
     public sealed class WorldModeMenu : MonoBehaviour {
         Camera backdrop;GUIStyle title,sub,action,active;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot(){NativeUpdateGate.CheckThenLaunch(Open);}
         public static void Open(){if(!FindAnyObjectByType<WorldModeMenu>())new GameObject("Amiri world selection").AddComponent<WorldModeMenu>();}
         void Start(){var go=new GameObject("Menu backdrop");go.transform.SetParent(transform,false);backdrop=go.AddComponent<Camera>();backdrop.clearFlags=CameraClearFlags.SolidColor;backdrop.backgroundColor=new Color(.76f,.81f,.78f);backdrop.cullingMask=0;}
-        void Choose(bool sky,bool fresh){
+        void Choose(bool fresh){
             if(fresh){PlayerPrefs.SetInt("amiri.sky.stage",0);PlayerPrefs.Save();}
             enabled=false;if(backdrop)backdrop.enabled=false;Destroy(gameObject);
-            if(sky)new GameObject("Amiri Sky Journey").AddComponent<SkyAdventureGame>();else new GameObject("Amiri Offroad | Island free drive").AddComponent<IslandGame>();
+            new GameObject("Amiri Sky Journey").AddComponent<SkyAdventureGame>();
         }
         void OnGUI(){
             if(NativeUpdateGate.IsBlocked)return;
@@ -22,10 +23,9 @@ namespace AmiriOffroad.Native {
             GUI.Label(new Rect(x+pw*.1f,y+h*.205f,pw*.8f,h*.095f),"Cross the clouds. Discover the floating worlds.",sub);
             int saved=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.stage",0),0,2);
             active.fontSize=action.fontSize;
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.325f,pw*.72f,h*.15f),saved>0?"CONTINUE SKY JOURNEY  •  STAGE "+(saved+1):"START SKY JOURNEY",active)){Choose(true,false);return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.50f,pw*.72f,h*.115f),"RESTART JOURNEY",action)){Choose(true,true);return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.635f,pw*.72f,h*.115f),"FREE DRIVE  /  ORIGINAL ISLAND",action)){Choose(false,false);return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.77f,pw*.72f,h*.105f),"EXIT",action))Application.Quit();
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.33f,pw*.72f,h*.17f),saved>0?"CONTINUE SKY JOURNEY  •  STAGE "+(saved+1):"START SKY JOURNEY",active)){Choose(false);return;}
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.53f,pw*.72f,h*.125f),"RESTART JOURNEY",action)){Choose(true);return;}
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.69f,pw*.72f,h*.125f),"EXIT",action))Application.Quit();
         }
     }
 }

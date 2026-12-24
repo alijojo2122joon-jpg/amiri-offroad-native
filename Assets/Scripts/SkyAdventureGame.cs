@@ -8,10 +8,10 @@ namespace AmiriOffroad.Native {
         SkyAdventureWorld world;SkyCloudSea cloud;VehicleMotor motor;Camera cam;IslandEnvironment environment;
         DrivingUI ui;CameraGestures gestures;Texture2D wheelImage;GUIStyle title,text,centerText;
         int stage=-1,camMode,quality=1,steerFinger=-1,gasFinger=-1,brakeFinger=-1,fastWindows;
-        bool paused,finished,settings;float wheelAngle,gas,brake,fps,frameAverage=1f/60f,qualityAt,noticeUntil;
+        bool paused,finished,settings;float wheelAngle,lastAngle,gas,brake,fps,frameAverage=1f/60f,qualityAt,noticeUntil;
         string notice="";
         Rect wheelRect,gasRect,brakeRect,gearRect,pauseRect,cameraRect,rescueRect,lightRect,engineRect,hornRect;
-        const string ProgressKey="amiri.sky.stage";const float WheelLock=MobileSteeringGesture.Lock;MobileSteeringGesture wheelGesture;
+        const string ProgressKey="amiri.sky.stage";const float WheelLock=390f;
         GameObject Child(string name){var go=new GameObject(name);go.transform.SetParent(transform,false);return go;}
         void Start(){
             ui=new DrivingUI();ui.Weather=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.weather",1),0,5);ui.Hour=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.hour",2),0,5);ui.Page=DrivingUI.Panel.Drive;gestures=new CameraGestures();wheelImage=Resources.Load<Texture2D>("HUD/SteeringWheel");
@@ -21,7 +21,7 @@ namespace AmiriOffroad.Native {
             if(!terrain||!road||!model){Debug.LogError("Sky journey resources unavailable");ReturnToMenu();return;}
             world=Child("Floating islands and streamed bridges").AddComponent<SkyAdventureWorld>();world.Init(terrain,road);
             stage=Mathf.Clamp(PlayerPrefs.GetInt(ProgressKey,0),0,world.StageCount-1);world.ResetStage(stage);
-            var sun=Child("Sky journey sun").AddComponent<Light>();sun.type=LightType.Directional;sun.intensity=1.15f;sun.shadows=LightShadows.None;
+            var sun=Child("Sky journey sun").AddComponent<Light>();sun.type=LightType.Directional;sun.intensity=1.15f;sun.shadows=LightShadows.None;RenderSettings.sun=sun;
             RenderSettings.fog=true;RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogColor=new Color(.65f,.70f,.72f);RenderSettings.fogStartDistance=14;RenderSettings.fogEndDistance=182;
             var sky=Resources.Load<Material>("Materials/Sky");if(sky)RenderSettings.skybox=sky;
             cam=Child("Sky journey camera").AddComponent<Camera>();cam.tag="MainCamera";cam.nearClipPlane=.15f;cam.farClipPlane=700;cam.fieldOfView=65;cam.clearFlags=sky?CameraClearFlags.Skybox:CameraClearFlags.SolidColor;cam.backgroundColor=RenderSettings.fogColor;cam.gameObject.AddComponent<AudioListener>();
@@ -34,7 +34,7 @@ namespace AmiriOffroad.Native {
             ApplyQuality(ui.Quality<0?1:ui.Quality);ApplySettings();ShowStage();
         }
         void ApplyQuality(int q){
-            quality=Mathf.Clamp(q,0,2);if(!motor)return;motor.EffectsQuality=quality;motor.SetLowDetail(quality==0&&camMode==1);if(environment)environment.Quality=quality;if(cloud)cloud.Quality=quality;
+            quality=Mathf.Clamp(q,0,2);if(!motor)return;motor.EffectsQuality=quality;motor.SetLowDetail(quality==0&&camMode==1);if(environment)environment.Quality=quality;if(cloud)cloud.Quality=quality;if(world)world.VisualQuality=quality;
             if(cam)cam.farClipPlane=quality==0?480:quality==1?740:1100;
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)urp.renderScale=quality==0?.72f:quality==1?.84f:1f;
         }
@@ -55,10 +55,11 @@ namespace AmiriOffroad.Native {
             pauseRect=ui.Control("Pause",R(w-k-m,m,k,k));cameraRect=ui.Control("Camera",R(w-2.2f*k-m,m,k,k));rescueRect=ui.Control("Rescue",R(w-3.4f*k-m,m,k,k));
             lightRect=ui.Control("Lights",R(w-k-m,m+k*1.2f,k,k));engineRect=ui.Control("Engine",R(w-2.2f*k-m,m+k*1.2f,k,k));hornRect=ui.Control("Horn",R(w-3.4f*k-m,m+k*1.2f,k,k));
         }
+        float Angle(Vector2 p)=>Mathf.Atan2(p.y-wheelRect.center.y,p.x-wheelRect.center.x)*Mathf.Rad2Deg;
         void Pointer(int id,Vector2 p,bool begin,bool end){
             if(end){if(id==steerFinger)steerFinger=-1;if(id==gasFinger){gasFinger=-1;gas=0;}if(id==brakeFinger){brakeFinger=-1;brake=0;}return;}
-            if(begin){if(steerFinger==-1&&wheelRect.Contains(p)){steerFinger=id;wheelGesture.Begin(wheelRect,p);}else if(gasFinger==-1&&gasRect.Contains(p))gasFinger=id;else if(brakeFinger==-1&&brakeRect.Contains(p))brakeFinger=id;}
-            if(id==steerFinger)wheelAngle=wheelGesture.Drag(wheelRect,p,wheelAngle);
+            if(begin){if(steerFinger==-1&&wheelRect.Contains(p)){steerFinger=id;lastAngle=Angle(p);}else if(gasFinger==-1&&gasRect.Contains(p))gasFinger=id;else if(brakeFinger==-1&&brakeRect.Contains(p))brakeFinger=id;}
+            if(id==steerFinger&&(p-wheelRect.center).sqrMagnitude>wheelRect.width*wheelRect.width*.006f){float angle=Angle(p);wheelAngle=Mathf.Clamp(wheelAngle+Mathf.DeltaAngle(lastAngle,angle),-WheelLock,WheelLock);lastAngle=angle;}
             if(id==gasFinger)gas=Mathf.Clamp((gasRect.yMax-p.y)/gasRect.height,.08f,1);
             if(id==brakeFinger)brake=Mathf.Clamp((brakeRect.yMax-p.y)/brakeRect.height,.08f,1);
         }
@@ -82,7 +83,7 @@ namespace AmiriOffroad.Native {
             for(int i=0;i<Input.touchCount;i++){var t=Input.GetTouch(i);Pointer(t.fingerId,new Vector2(t.position.x,Screen.height-t.position.y),t.phase==TouchPhase.Began,t.phase==TouchPhase.Ended||t.phase==TouchPhase.Canceled);}
             if(Input.touchCount==0&&(Input.GetMouseButton(0)||Input.GetMouseButtonDown(0)||Input.GetMouseButtonUp(0)))Pointer(-2,new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y),Input.GetMouseButtonDown(0),Input.GetMouseButtonUp(0));
 #endif
-            if(steerFinger==-1)wheelAngle=MobileSteeringGesture.Released(wheelAngle,motor.Speed,dt);
+            if(steerFinger==-1){wheelAngle*=Mathf.Exp(-dt*Mathf.Lerp(.75f,5.5f,Mathf.InverseLerp(0,18,Mathf.Abs(motor.Speed))));if(Mathf.Abs(wheelAngle)<.6f)wheelAngle=0;}
             motor.WheelInput=Mathf.Abs(keySteer)<.01f;motor.Throttle=Mathf.Max(keyGas,gas);motor.Brake=Mathf.Max(keyBrake,brake);motor.Steering=Mathf.Clamp(keySteer+wheelAngle/WheelLock*ui.Sensitivity,-1,1);
             if(ui.Quality<0&&Time.unscaledTime>qualityAt){qualityAt=Time.unscaledTime+8;if(fps<ui.FrameCap*.74f&&quality>0){fastWindows=0;ApplyQuality(quality-1);}else if(quality<1&&fps>ui.FrameCap*.96f){if(++fastWindows>=3){fastWindows=0;ApplyQuality(quality+1);}}else fastWindows=0;}
         }
@@ -98,8 +99,8 @@ namespace AmiriOffroad.Native {
             Vector3 back=Quaternion.AngleAxis(st.Yaw,Vector3.up)*(-forward);
             float elevation=Mathf.Clamp((camMode==2?23:14)+st.Pitch*.45f,-5,42)*Mathf.Deg2Rad;
             Vector3 target=aim+back*(Mathf.Cos(elevation)*dist)+Vector3.up*(Mathf.Sin(elevation)*dist+1.4f+st.Up)+car.right*st.Side;
-            target=CameraClear(aim,target);cam.transform.position=CameraClear(aim,Vector3.Lerp(cam.transform.position,target,1-Mathf.Exp(-dt*9)));
-            Vector3 look=aim+forward*1.7f;if((look-cam.transform.position).sqrMagnitude>.01f)cam.transform.rotation=Quaternion.Slerp(cam.transform.rotation,Quaternion.LookRotation(look-cam.transform.position),1-Mathf.Exp(-dt*11));cam.fieldOfView=camMode==2?55:64;
+            target=CameraClear(aim,target);cam.transform.position=CameraClear(aim,Vector3.Lerp(cam.transform.position,target,1-Mathf.Exp(-dt*5)));
+            Vector3 look=aim+forward*1.7f;if((look-cam.transform.position).sqrMagnitude>.01f)cam.transform.rotation=Quaternion.Slerp(cam.transform.rotation,Quaternion.LookRotation(look-cam.transform.position),1-Mathf.Exp(-dt*7));cam.fieldOfView=camMode==2?55:64;
         }
         void Styles(float h){
             if(title==null){title=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=HudSkin.Text},alignment=TextAnchor.MiddleCenter};text=new GUIStyle(GUI.skin.label){normal={textColor=HudSkin.Muted},alignment=TextAnchor.MiddleCenter};centerText=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=HudSkin.Text},alignment=TextAnchor.MiddleCenter};}

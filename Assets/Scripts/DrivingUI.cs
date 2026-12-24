@@ -2,35 +2,6 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 namespace AmiriOffroad.Native {
-    // Mobile thumb steering: small rim arcs reach lock; a centre grab is a horizontal drag.
-    // Re-anchor after crossing the centre dead zone to prevent a 180-degree direction jump.
-    internal struct MobileSteeringGesture {
-        public const float Lock=390f;
-        bool linear,angleValid;
-        float lastAngle,lastX;
-        static float Angle(Rect rect,Vector2 p)=>Mathf.Atan2(p.y-rect.center.y,p.x-rect.center.x)*Mathf.Rad2Deg;
-        public void Begin(Rect rect,Vector2 p){
-            float distance=(p-rect.center).sqrMagnitude;
-            linear=distance<rect.width*rect.width*.0529f;
-            angleValid=!linear;lastAngle=Angle(rect,p);lastX=p.x;
-        }
-        public float Drag(Rect rect,Vector2 p,float value){
-            if(linear){
-                float delta=(p.x-lastX)/Mathf.Max(1f,rect.width)*1170f;lastX=p.x;
-                return Mathf.Clamp(value+delta,-Lock,Lock);
-            }
-            if((p-rect.center).sqrMagnitude<rect.width*rect.width*.018f){angleValid=false;return value;}
-            float a=Angle(rect,p);
-            if(!angleValid){lastAngle=a;angleValid=true;return value;}
-            float arc=Mathf.Clamp(Mathf.DeltaAngle(lastAngle,a),-90f,90f);lastAngle=a;
-            return Mathf.Clamp(value+arc*2.6f,-Lock,Lock);
-        }
-        public static float Released(float value,float speed,float dt){
-            float rate=Mathf.Lerp(3.5f,7.5f,Mathf.InverseLerp(0,18,Mathf.Abs(speed)));
-            value*=Mathf.Exp(-Mathf.Max(0,dt)*rate);
-            return Mathf.Abs(value)<.6f?0:value;
-        }
-    }
     // Original icon artwork and properly shaped Dari text; no system-font RTL assumption.
     public sealed class DrivingUI {
         readonly Texture2D icons=Resources.Load<Texture2D>("HUD/DrivingIcons");
@@ -48,7 +19,7 @@ namespace AmiriOffroad.Native {
         readonly Dictionary<string,Rect> rectangles=new();
         string moving;int finger=-1;Vector2 delta;
         public bool IsBlocking=>Page!=Panel.Drive;
-        public bool IsControlPoint(Vector2 p){if(IslandNavigation.MinimapHitRect().Contains(p))return true;foreach(var a in rectangles.Values)if(a.Contains(p))return true;return false;}
+        public bool IsControlPoint(Vector2 p){foreach(var a in rectangles.Values)if(a.Contains(p))return true;return false;}
         public void OpenSettings(Panel from){settingsBack=from;Page=Panel.Settings;}
         public void Save(){
             PlayerPrefs.SetFloat(Prefix+"volume",Volume);PlayerPrefs.SetFloat(Prefix+"steering",Sensitivity);

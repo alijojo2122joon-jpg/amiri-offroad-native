@@ -26,7 +26,7 @@ namespace AmiriOffroad.Native {
         sealed class LampSurface{public Renderer Renderer;public int Slot,Kind;}
         static readonly int BeamLeft=Shader.PropertyToID("_AmiriHeadlampLeft"),BeamRight=Shader.PropertyToID("_AmiriHeadlampRight"),BeamDir=Shader.PropertyToID("_AmiriHeadlampDirection");
         static readonly int Emission=Shader.PropertyToID("_EmissionColor");
-        Rigidbody body;LODGroup detailGroup;DriveAudioMixer audioMixer;public bool CabinAudio;float steer,steeringDemand;float shiftAt;int forcedLOD=-2;
+        Rigidbody body;LODGroup detailGroup;DriveAudioMixer audioMixer;public bool CabinAudio;float steer,steeringDemand;float wheelbase=2.82f;float shiftAt;int forcedLOD=-2;
         static readonly string[] Keys={"wheel_fr","wheel_fl","wheel_rr","wheel_rl"};
         static readonly Vector3[] Hull={new(-.92f,.25f,-2.2f),new(.92f,.25f,-2.2f),new(-.92f,.25f,2.2f),new(.92f,.25f,2.2f),new(-.94f,1.35f,-1.2f),new(.94f,1.35f,-1.2f),new(-.94f,1.5f,1.2f),new(.94f,1.5f,1.2f)};
         float Level(float x,float z)=>WaterLevel!=null?WaterLevel(x,z):0;
@@ -40,6 +40,9 @@ namespace AmiriOffroad.Native {
             body.inertiaTensor=new Vector3(4780,4525,1760);body.isKinematic=true;body.useGravity=false;body.interpolation=RigidbodyInterpolation.Interpolate;body.linearDamping=IslandTerrainPhysics.LinearDamping;body.angularDamping=.22f;body.maxAngularVelocity=3.5f;
             var visual=Instantiate(model,transform);visual.name="Cruiser original model";OrientAndWheels(visual,true);MeasureCamera(visual);var renderers=visual.GetComponentsInChildren<Renderer>();BuildCabinSteering(visual);
             foreach(string k in Keys)if(!wheels.Exists(w=>w.key==k))wheels.Add(new Wheel{key=k,at=new Vector3(k.EndsWith("r")?-.88f:.88f,.43f,k.Contains("_f")?1.45f:-1.35f),radius=.43f});
+            float frontZ=0,rearZ=0;int frontCount=0,rearCount=0;
+            foreach(var w in wheels){if(w.key.Contains("_f")){frontZ+=w.at.z;frontCount++;}else{rearZ+=w.at.z;rearCount++;}}
+            if(frontCount>0&&rearCount>0)wheelbase=Mathf.Clamp(Mathf.Abs(frontZ/frontCount-rearZ/rearCount),1.7f,4.4f);
             if(low){var detail=Instantiate(low,transform);detail.name="Cruiser low detail";OrientAndWheels(detail,false);detailGroup=gameObject.AddComponent<LODGroup>();detailGroup.SetLODs(new[]{new LOD(.035f,renderers),new LOD(.001f,detail.GetComponentsInChildren<Renderer>())});detailGroup.RecalculateBounds();}
             audioMixer=gameObject.AddComponent<DriveAudioMixer>();audioMixer.Init();
             effects=gameObject.AddComponent<AudioSource>();effects.spatialBlend=0;effects.playOnAwake=false;CreateTireSpray();var trackObject=new GameObject("Cruiser tire tracks");tracks=trackObject.AddComponent<TireTrail>();tracks.Init();
@@ -216,7 +219,7 @@ namespace AmiriOffroad.Native {
         }
         void LateUpdate(){UpdateLamps();UpdatePaintWetness();}
         void OnDestroy(){Shader.SetGlobalVector(BeamLeft,Vector4.zero);if(tracks)Destroy(tracks.gameObject);}
-        float WheelSteer(Wheel w){float angle=steeringDemand;if(Mathf.Abs(angle)<.001f)return angle;const float wb=2.82f;float radius=wb/Mathf.Tan(Mathf.Abs(angle));float actual=Mathf.Atan(wb/Mathf.Max(1.2f,radius-Mathf.Sign(angle)*w.at.x))*Mathf.Sign(angle);return Mathf.Lerp(angle,actual,.65f);}
+        float WheelSteer(Wheel w){float angle=steeringDemand;if(Mathf.Abs(angle)<.001f)return angle;float wb=wheelbase;float radius=wb/Mathf.Tan(Mathf.Abs(angle));float actual=Mathf.Atan(wb/Mathf.Max(1.2f,radius-Mathf.Sign(angle)*w.at.x))*Mathf.Sign(angle);return Mathf.Lerp(angle,actual,.65f);}
         void Update(){bool blocked=NativeUpdateGate.IsBlocked;if(effects)effects.mute=blocked;if(audioMixer&&(!Ready||blocked))audioMixer.Tick(780,0,0,EngineOn,CabinAudio,IslandTerrainPhysics.Surface.Grass,false,blocked,Time.unscaledDeltaTime);}
         public void RescueSky(bool resetStage=true){if(!Sky)return;if(resetStage)Sky.ResetStage(Sky.CurrentStage);Vector3 d=Sky.Forward;ResetAt(Sky.Spawn,d.sqrMagnitude>.01f?Quaternion.LookRotation(d).eulerAngles.y:0);}
         void FixedUpdate(){
@@ -236,16 +239,15 @@ namespace AmiriOffroad.Native {
             if(!InputSuspended&&gas>.3f&&(Gear==0||Gear==2)){Gear=1;autoReverse=false;}
             if(EngineOn&&!InputSuspended&&Gear==1&&brake>.3f&&gas<.1f&&Mathf.Abs(Speed)<.35f){reverseHold+=dt;if(reverseHold>.45f){Gear=-1;autoReverse=true;reverseHold=0;}}else reverseHold=0;
             if(EngineOn&&!InputSuspended&&Gear==-1&&autoReverse){if(gas>.3f&&Speed>-.6f){Gear=1;autoReverse=false;}else{float g=gas;gas=brake;brake=g;}}
-            steer=Mathf.Lerp(steer,Mathf.Clamp(Steering,-1,1),1-Mathf.Exp(-dt*(WheelInput?28f:14f)));
+            steer=Mathf.Lerp(steer,Mathf.Clamp(Steering,-1,1),Mathf.Min(1,dt*(WheelInput?14:5)));
             // Low-speed off-road articulation is unchanged; gradually reduce full-lock
             // at road speed so a touch-wheel swipe cannot instantly overturn the Cruiser.
             float speed=Mathf.Abs(Speed);
-            const float maxSteer=.66f;
             float roadLimit=Mathf.Lerp(1f,.42f,Mathf.SmoothStep(0,1,Mathf.InverseLerp(8,32,speed)));
             // At high road speeds progressively limit steering to about 0.75 g.
-            if(speed>12f)roadLimit=Mathf.Min(roadLimit,Mathf.Atan(2.82f*7.4f/(speed*speed))/maxSteer);
+            if(speed>12f)roadLimit=Mathf.Min(roadLimit,Mathf.Atan(wheelbase*7.4f/(speed*speed))/.6f);
             float keyboardLimit=1/(1+Speed*Speed/300f);
-            steeringDemand=steer*maxSteer*(WheelInput?roadLimit:Mathf.Min(keyboardLimit,roadLimit));
+            steeringDemand=steer*.6f*(WheelInput?roadLimit:Mathf.Min(keyboardLimit,roadLimit));
             float count=Mathf.Max(1,wheels.Count),staticLoad=body.mass*9.81f/count;
             float travel=Tuning!=null?Tuning.Travel:.27f;
             float spring=22f*.93f*body.mass*(Tuning!=null?Tuning.SpringFactor:1),preload=staticLoad/spring,damper=2*Mathf.Sqrt(spring*body.mass/count)*.72f;
@@ -253,7 +255,7 @@ namespace AmiriOffroad.Native {
             if(gas<.05f&&brake<.05f){if(Gear==1&&Speed>1.5f)drive-=1.4f*Mathf.Clamp(Speed/12,.3f,1);else if(Gear==-1&&Speed< -1.5f)drive+=1.4f*Mathf.Clamp(-Speed/12,.3f,1);}
             if(Gear==1&&Speed>MaxSpeed-2f&&gas>.05f)drive=Mathf.Lerp(drive,0,Mathf.InverseLerp(MaxSpeed-2f,MaxSpeed+1f,Speed));
             if(Speed>MaxSpeed)drive-=Mathf.Min(8,Speed-MaxSpeed);
-            GroundedWheels=0;var centerSurface=SurfaceAt(p.x,p.z);if(Snow&&Snow.UncompressedDepth(p.x,p.z)>.055f)centerSurface=IslandTerrainPhysics.Surface.Snow;SurfaceName=centerSurface.ToString();
+            GroundedWheels=0;int frontContact=0,rearContact=0;float supportedLoad=0;var centerSurface=SurfaceAt(p.x,p.z);if(Snow&&Snow.UncompressedDepth(p.x,p.z)>.055f)centerSurface=IslandTerrainPhysics.Surface.Snow;SurfaceName=centerSurface.ToString();
             for(int wi=0;wi<wheels.Count;wi++){var w=wheels[wi];
                 Vector3 wc=p+rot*w.at;float ground=Ground(wc.x,wc.z);
                 if(Sky&&wc.y<ground-1.5f){if(tracks)tracks.ResetWheel(wi);continue;}
@@ -264,6 +266,7 @@ namespace AmiriOffroad.Native {
                 float maxCompression=preload+travel;
                 float load=Mathf.Clamp(spring*Mathf.Min(compression,maxCompression)-damper*vn+spring*6*Mathf.Max(0,compression-maxCompression),0,staticLoad*3.3f);
                 body.AddForceAtPosition(normal*load,contact,ForceMode.Force);
+                if(load>staticLoad*.18f){supportedLoad+=load;if(w.key.Contains("_f"))frontContact++;else rearContact++;}
                 float angle=w.key.Contains("_f")?WheelSteer(w)*Mathf.Rad2Deg:0;Vector3 fw=Quaternion.AngleAxis(angle,up)*forward;fw=Vector3.ProjectOnPlane(fw,normal).normalized;Vector3 rt=Vector3.Cross(normal,fw).normalized;
                 float fwd=Vector3.Dot(velocity,fw),side=Vector3.Dot(velocity,rt);var surface=SurfaceAt(wc.x,wc.z);float snowDepth=Snow?Snow.UncompressedDepth(wc.x,wc.z):0;if(snowDepth>.055f){surface=IslandTerrainPhysics.Surface.Snow;Snow.Press(wi,wc.x,wc.z);SurfaceName="Snow";}else if(Snow)Snow.ReleaseWheel(wi);float loose=IslandTerrainPhysics.Loose(surface);
                 float pressure=Tuning!=null?Tuning.Pressure:1;
@@ -274,7 +277,16 @@ namespace AmiriOffroad.Native {
                     fx+=Vector3.Dot(Vector3.up,fw)*body.mass*9.81f/count;
                 }
                 float fy=-side*body.mass*(loose>0?4.2f:5.5f)/count-Mathf.Clamp(side*body.mass*12/count,-staticLoad*.5f,staticLoad*.5f);
-                var f=IslandTerrainPhysics.FrictionCircle(fx,fy,load*IslandTerrainPhysics.Grip(surface)*WeatherGrip*(Tuning!=null?Tuning.Grip:1.15f)*(loose>0?1+(1-pressure)*.7f:1-(1-pressure)*.1f));body.AddForceAtPosition(f.x*fw+f.y*rt,contact,ForceMode.Force);
+                float gripBudget=load*IslandTerrainPhysics.Grip(surface)*WeatherGrip*(Tuning!=null?Tuning.Grip:1.15f)*(loose>0?1+(1-pressure)*.7f:1-(1-pressure)*.1f);
+                // Give the front tires enough of their existing friction budget to
+                // steer instead of allowing throttle to consume it all on gravel.
+                // No extra grip; braking, rear drive and tire limits stay intact.
+                if(Sky&&w.key.Contains("_f")&&brake<.10f&&gas>.12f&&Mathf.Abs(steeringDemand)>.035f){
+                    float reserved=Mathf.Min(Mathf.Abs(fy),gripBudget*.86f);
+                    float longitudinalCapacity=Mathf.Sqrt(Mathf.Max(0,gripBudget*gripBudget-reserved*reserved));
+                    fx=Mathf.Clamp(fx,-longitudinalCapacity,longitudinalCapacity);
+                }
+                var f=IslandTerrainPhysics.FrictionCircle(fx,fy,gripBudget);body.AddForceAtPosition(f.x*fw+f.y*rt,contact,ForceMode.Force);
                 w.spin=(w.spin+fwd*dt/Mathf.Max(.3f,w.radius)*Mathf.Rad2Deg)%360;EmitSurface(w,contact,fw,rt,fwd,side,surface,gas,dt);MarkTrail(wi,contact,rt,surface,fwd,side);
             }
             // Sample body corners to prevent nose/roof tunnelling without building a vast collider world.
@@ -285,6 +297,25 @@ namespace AmiriOffroad.Native {
             }
             body.AddForce(-forward*body.mass*IslandTerrainPhysics.AirDrag*Speed*Mathf.Abs(Speed),ForceMode.Force);
             if(!Sky)body.AddForce(Stream.ObstacleForce(p,forward,body.linearVelocity,body.mass),ForceMode.Force);
+            // Steering from actual wheel angle to chassis yaw; no change to touch
+            // sensitivity, wheel lock, RPM, collision or suspension. A bounded
+            // tire-authority assist closes the gap only while both axles roll
+            // on supported terrain. Never spins a stationary or airborne car.
+            if(Sky&&!InputSuspended&&frontContact>0&&rearContact>0&&GroundedWheels>=3&&speed>.35f&&Mathf.Abs(steeringDemand)>.008f&&up.y>.60f&&brake<.80f){
+                float desired=Speed*Mathf.Tan(steeringDemand)/wheelbase;
+                float grip=Mathf.Clamp01(IslandTerrainPhysics.Grip(centerSurface)*WeatherGrip);
+                float safeYaw=Mathf.Min(1.18f,6.4f*grip/Mathf.Max(1,speed));
+                desired=Mathf.Clamp(desired,-safeYaw,safeYaw);
+                float current=Vector3.Dot(body.angularVelocity,up);
+                float error=desired-current;
+                // Don't amplify slipping or existing rotation in desired direction.
+                if(Mathf.Sign(error)==Mathf.Sign(desired)){
+                    float support=Mathf.Clamp01(supportedLoad/(body.mass*9.81f));
+                    float speedGain=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.35f,1.10f,speed))*(1-.62f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(9,17,speed)));
+                    float accel=Mathf.Clamp(error*8f,-2.1f,2.1f)*speedGain*support*grip*(1-brake);
+                    body.AddTorque(up*(accel*body.inertiaTensor.y),ForceMode.Force);
+                }
+            }
             if(GroundedWheels>0){Vector3 spin=body.angularVelocity;body.AddTorque(-right*Vector3.Dot(spin,right)*4780*.85f-forward*Vector3.Dot(spin,forward)*1760*.85f-up*Vector3.Dot(spin,up)*4525*.35f,ForceMode.Force);}
             if(cabinSteering)cabinSteering.localRotation=Quaternion.AngleAxis(-steer*390f,new Vector3(0,-.408f,.913f).normalized);
             foreach(var w in visuals){w.steer.localPosition=w.neutralAt+Vector3.up*w.wheel.compression;if(w.front)w.steer.localRotation=w.neutral*Quaternion.Euler(0,WheelSteer(w.wheel)*Mathf.Rad2Deg,0);w.roll.localRotation=Quaternion.Euler(w.wheel.spin,0,0);}

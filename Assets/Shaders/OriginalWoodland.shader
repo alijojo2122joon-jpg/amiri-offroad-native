@@ -26,9 +26,14 @@ Shader "Amiri/OriginalWoodland" {
    half dapple=smoothstep(.64,1.08,i.color.r);
    half3 leafTint=lerp(half3(.76,.91,.80),half3(1.05,1.08,.86),sunSide*dapple);
    albedo*=lerp(half3(1,1,1),leafTint,foliage);
+   if(_AmiriSkyMist.w>.5){
+     // Dark bark and rich emerald leaves, with luminous sun-facing tips.
+     half3 mossTint=lerp(half3(.63,.78,.66),half3(1.06,1.13,.85),sunSide*dapple);
+     albedo*=lerp(half3(.80,.86,.83),mossTint,foliage);
+   }
    half3 col=albedo*AmiriWorldLight(n);
    half transmission=saturate(-dot(n,_AmiriLightDirection.xyz))*(.08+.13*dapple);
-   col+=albedo*_AmiriDirectLight.rgb*transmission*foliage;
+   col+=albedo*_AmiriDirectLight.rgb*transmission*foliage*(1+_AmiriSkyMist.w*.85);
    col+=leaf.rgb*i.color.rgb*AmiriHeadlamps(i.world,normalize(i.norm));
    return half4(AmiriWorldFog(col,i.fog,i.world),1);
  }

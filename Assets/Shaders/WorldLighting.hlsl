@@ -45,6 +45,12 @@ half3 AmiriWorldFog(half3 col,half fogFactor,float3 world){
         half density=.0028+low*(.012+.007*bands);
         half veil=1-exp(-max(0,distanceToCamera-8)*density);
         base=lerp(base,_AmiriSkyMist.rgb,veil);
+        // Small directional in-scattering over the same fog that hides the abyss.
+        // This is the distant atmospheric glow; localized canopy beams are native geometry.
+        float3 direction=(world-_WorldSpaceCameraPos.xyz)/max(distanceToCamera,.001);
+        half facing=smoothstep(.70,.98,dot(direction,_AmiriSunDirection.xyz));
+        half scatter=AmiriRadiantBands(direction)*facing*veil*_AmiriSunDirection.w*.11;
+        base=lerp(base,_AmiriShaftColor.rgb,scatter);
         return AmiriColorGrade(base);
     }
     if(_AmiriAtmosphere.x<=.001)return AmiriColorGrade(base);

@@ -68,7 +68,7 @@ Shader "Amiri/MobileVertexColor" {
      sampleRock/=max(dot(axis,step(.015,axis)),.001);
      // Proper triplanar rock normal projection: tangent vectors follow each
      // rock face rather than stretching the top-down normal up a cliff.
-     if(_PhotoQuality>1.5&&nearWeight>.05){
+     if((_PhotoQuality>1.5||(_AmiriSkyMist.w>.5&&_PhotoQuality>.5))&&nearWeight>.12){
        half3 px=0,py=0,pz=0;
        if(axis.x>.015){half3 t=SAMPLE_TEXTURE2D(_NRock,sampler_NRock,q.zy).rgb*2-1;px=half3(0,t.y,t.x)*axis.x;}
        if(axis.y>.015){half3 t=SAMPLE_TEXTURE2D(_NRock,sampler_NRock,q.xz).rgb*2-1;py=half3(t.x,0,t.y)*axis.y;}
@@ -78,13 +78,13 @@ Shader "Amiri/MobileVertexColor" {
      rel+=wr*calibrated(sampleRock,half3(.475,.316,.189),half3(.204,.088,.033));
      dc=lerp(dc,lerp(half3(.36,.32,.27),half3(.55,.50,.43),macro.r),wr*.75);
     }
-    if(_PhotoQuality>1.5&&nearWeight>.05){
+    if((_PhotoQuality>1.5||(_AmiriSkyMist.w>.5&&_PhotoQuality>.5))&&nearWeight>.12){
      half3 bump=0;
      if(wg>.025)bump+=wg*(SAMPLE_TEXTURE2D(_NGrass,sampler_NGrass,a).rgb*2-1);
      if(wo>.025)bump+=wo*(SAMPLE_TEXTURE2D(_NSoil,sampler_NSoil,a).rgb*2-1);
      if(wv>.025)bump+=wv*(SAMPLE_TEXTURE2D(_NGravel,sampler_NGravel,a*1.3).rgb*2-1);
      // The rock normal must not use top projection on steep slopes; keep geometric lighting there.
-     n=normalize(n+half3(bump.x,0,bump.y)*.26*nearWeight*(1-wr)+rockBump*.24*nearWeight*wr);
+     n=normalize(n+half3(bump.x,0,bump.y)*.26*nearWeight*(1-wr)+rockBump*lerp(.24,.43,_AmiriSkyMist.w)*nearWeight*wr);
     }
     rel=lerp(half3(1,1,1),rel,lerp(.48,1,nearWeight));dc=lerp(dc,half3(.78,.83,.86),_SnowAmount*smoothstep(.55,.88,n.y));
     // Pale coastal beach / limestone, derived from actual geography and
@@ -117,14 +117,25 @@ Shader "Amiri/MobileVertexColor" {
       dc=lerp(dc,roadColor,roadMix);rel=lerp(rel,roadTex*(1-.15*rut),roadMix);
     }
     if(_AmiriSkyMist.w>.5){
-      half layer=.83+.17*sin(i.world.y*2.1+macro.g*5.4);
-      half3 slate=lerp(half3(.15,.17,.18),half3(.34,.365,.38),macro.r)*layer;
-      dc=lerp(dc,slate,wr*.92);
-      half rockLuma=dot(rel,half3(.22,.68,.10));rel=lerp(rel,rockLuma.xxx,wr*.72);
-      // Damp dark gravel and broken rock, only in the sky campaign.
-      half glint=pow(saturate(dot(reflect(-normalize(_AmiriLightDirection.xyz),n),normalize(_WorldSpaceCameraPos.xyz-i.world))),12);
-      half3 wetTrail=half3(.205,.227,.235)*(.83+.17*macro.g)+glint*.06;
+      
+      // Vertical fractured slate: original photographic rock is already projected
+      // triplanarly. Vary large strata and micro-grain without another atlas.
+      half layer=.79+.21*sin(i.world.y*2.1+macro.g*5.4);
+      half rockLuma=dot(rel,half3(.22,.68,.10));
+      half grainRock=clamp(rockLuma,.46,1.65);
+      half3 slate=lerp(half3(.115,.135,.145),half3(.38,.405,.425),macro.r)*layer;
+      // Moist moss occupies upward-facing crevices. Stone is never flat green.
+      half crevice=smoothstep(.39,.73,macro.g)*smoothstep(.20,.70,n.y)*(1-_SnowAmount);
+      slate=lerp(slate,half3(.19,.295,.13)*(.69+.31*macro.r),crevice*.64);
+      dc=lerp(dc,slate,wr*.95);rel=lerp(rel,grainRock.xxx,wr*.82);
+      // Dark damp trail. The existing gravel photo stays legible inside the wet
+      // stones; tiny oriented highlights follow actual view and sun direction.
+      half glint=pow(saturate(dot(reflect(-normalize(_AmiriLightDirection.xyz),n),normalize(_WorldSpaceCameraPos.xyz-i.world))),20);
+      half puddle=smoothstep(.55,.80,macro.b)*smoothstep(.82,.97,n.y);
+      half3 wetTrail=half3(.225,.249,.255)*(.74+.30*macro.g)+glint*(.035+.10*puddle);
       dc=lerp(dc,wetTrail,roadMix*(1-_SnowAmount));
+      half litter=smoothstep(.45,.76,macro.r)*(1-roadMix)*(1-wr)*(1-_SnowAmount);
+      dc=lerp(dc,dc*half3(.81,.96,.76),litter*.44);
     }
    }
    if(_SkyMasonry>.5){

@@ -21,6 +21,7 @@ namespace AmiriOffroad.Native {
         bool initialized;
         int bridgePhase,checkpointPhase;
         public int StageCount=>Count;
+        public int VisualQuality {get;set;}=1;
         // Zero-based index. UI may show CurrentStage+1.
         public int CurrentStage{get;private set;}
         public bool Completed{get;private set;}
@@ -413,6 +414,7 @@ namespace AmiriOffroad.Native {
             Material woodland=Resources.Load<Material>("Materials/OriginalWoodland");
             if(!woodland)return;
             var cards=new WoodlandCards();uint seed=unchecked((uint)(44291+a.Index*731));
+            var canopy=new List<SkyCanopyShafts.Tree>(96);
             int trees=0,under=0;
             float cz=CenterZ(a.Index);
             // Deterministic grouped native branches and fern cards, no extra textures
@@ -432,6 +434,7 @@ namespace AmiriOffroad.Native {
                     yaw=Mathf.Atan2(0,RoadX(a.Index,z)-x);
                 }
                 cards.Add(new Vector3(x,h-.16f,z),species,s,yaw,tint);trees++;
+                canopy.Add(new SkyCanopyShafts.Tree(new Vector3(x,h-.16f,z),s,species));
                 if(under<45&&Rand(ref seed)<.68f){
                     float fx=x+Mathf.Cos(yaw)*2.8f,fz=z+Mathf.Sin(yaw)*2.8f;
                     if(Mathf.Abs(fx-RoadX(a.Index,fz))>RoadWidth[a.Index]+2.8f&&a.Sample(fx,fz,out float fh,out _)){
@@ -441,6 +444,10 @@ namespace AmiriOffroad.Native {
             }
             if(cards.Vertices.Count>0)MakeMesh(a.Root.transform,"Lush floating canopy and ferns",woodland,
                 cards.Vertices,cards.Indices,cards.Colors,cards.UV,a.Meshes,cards.Normals);
+            if(canopy.Count>0){
+                var rays=new GameObject("Canopy sunlight and drifting mist");rays.transform.SetParent(a.Root.transform,false);
+                rays.AddComponent<SkyCanopyShafts>().Init(canopy,(x,z)=>a.Sample(x,z,out float h,out _)?h:float.NaN,()=>VisualQuality);
+            }
         }
         void CreateCheckpoints(Island a){
             var p=new List<Vector3>();var t=new List<int>();var c=new List<Color>();

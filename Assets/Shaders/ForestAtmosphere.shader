@@ -4,6 +4,7 @@ Shader "Amiri/ForestAtmosphere" {
   _MistGain("Forest mist density",Range(0,1))=.5
   _ShaftGain("Sun shaft visibility",Range(0,1))=0
   _MistRange("Forest mist fade distance",Float)=112
+  _SkyCanopyMode("Sky canopy shafts",Float)=0
  }
  SubShader {
  Tags {"Queue"="Transparent+25" "RenderType"="Transparent" "RenderPipeline"="UniversalPipeline"}
@@ -19,7 +20,7 @@ Shader "Amiri/ForestAtmosphere" {
  #include "WorldLighting.hlsl"
  TEXTURE2D(_Detail);SAMPLER(sampler_Detail);
  CBUFFER_START(UnityPerMaterial)
- half _MistGain,_ShaftGain;float _MistRange;
+ half _MistGain,_ShaftGain,_SkyCanopyMode;float _MistRange;
  CBUFFER_END
  struct A{float4 pos:POSITION;float2 uv:TEXCOORD0;float2 meta:TEXCOORD1;half4 color:COLOR;};
  struct V{float4 pos:SV_POSITION;float3 world:TEXCOORD0;float2 uv:TEXCOORD1;half2 meta:TEXCOORD2;half4 color:COLOR;half fog:TEXCOORD3;};
@@ -43,11 +44,18 @@ Shader "Amiri/ForestAtmosphere" {
       half3 mist=lerp(_AmiriHazeColor.rgb,half3(.34,.55,.57),.22*_AmiriGrade.y);
       half lit=smoothstep(.28,.92,i.uv.y)*_AmiriSunDirection.w;
       col=lerp(mist,_AmiriShaftColor.rgb,lit*.13);
+   } else if(i.meta.x>1.5){
+      half disc=1-smoothstep(.12,.95,length(i.uv*2-1));
+      alpha=i.color.a*disc*disc*fade*_ShaftGain*_AmiriSunDirection.w;
+      col=_AmiriShaftColor.rgb*1.12;
    } else {
       half lateral=1-smoothstep(.10,.96,abs(i.uv.x*2-1));
       half along=smoothstep(0,.19,i.uv.y)*(1-smoothstep(.67,1,i.uv.y));
       alpha=i.color.a*lateral*lateral*along*fade*_ShaftGain*_AmiriSunDirection.w*lerp(.60,1,noise);
       col=lerp(_AmiriHazeColor.rgb,_AmiriShaftColor.rgb,.77)*1.07;
+      if(_SkyCanopyMode>.5){
+        alpha*=1.16;col=lerp(_AmiriSkyMist.rgb,_AmiriShaftColor.rgb,.91)*1.20;
+      }
    }
    clip(alpha-.004);
    return half4(AmiriColorGrade(MixFog(col,i.fog)),saturate(alpha));

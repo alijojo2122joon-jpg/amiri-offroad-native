@@ -115,7 +115,7 @@ namespace AmiriOffroad.Native {
                 float day=S(-.16f,.16f,el),warm=(1-S(.16f,.62f,el))*S(-.05f,.075f,el);
                 float wa=Mathf.Clamp01(ra+sn),vis=Mathf.Max(sa,fg);
                 float overcast=Mathf.Clamp01(ra*.9f+sn*.65f+vis*.72f);
-                if(SkyCampaign){overcast=Mathf.Max(.86f,overcast);warm*=.14f;}
+                if(SkyCampaign){overcast=Mathf.Max(.66f+vis*.16f,overcast);warm*=.52f;}
                 Vector3 solar=new Vector3(Mathf.Cos(a),el,.35f).normalized;
                 Vector3 moon=-solar;float sunWeight=S(-.035f,.12f,el),moonWeight=S(.035f,.22f,-el);
                 Vector3 dir=el>=-.035f?solar:moon;
@@ -136,13 +136,15 @@ namespace AmiriOffroad.Native {
                 Vector3 azimuth=Vector3.Cross(Vector3.up,solar).normalized;
                 Vector3 vertical=Vector3.Cross(solar,azimuth).normalized;
                 float rayStrength=sunWeight*(1-overcast*.78f)*(Quality==0?0:Quality==1?.48f:.80f);
+                // A luminous opening in the overcast canopy; no solar beams at night or in heavy rain/sand.
+                if(SkyCampaign)rayStrength=sunWeight*S(.12f,.38f,solar.y)*(Quality==0?.32f:Quality==1?.64f:.91f)*(1-Mathf.Max(ra*.83f,sa*.92f))*(.88f-.23f*fg);
                 Shader.SetGlobalVector("_AmiriSunDirection",new Vector4(solar.x,solar.y,solar.z,rayStrength));
                 Shader.SetGlobalVector("_AmiriSunAzimuth",new Vector4(azimuth.x,azimuth.y,azimuth.z,0));
                 Shader.SetGlobalVector("_AmiriSunVertical",new Vector4(vertical.x,vertical.y,vertical.z,0));
                 float valleyHaze=(.065f+warm*.14f+fg*.105f)*(Quality==0?.45f:1);
                 Shader.SetGlobalVector("_AmiriAtmosphere",new Vector4(valleyHaze,rayStrength*(.055f+warm*.115f),day,overcast));
                 Color haze=Color.Lerp(Hex("#2a4255"),Hex("#8eafb4"),day);haze=Color.Lerp(haze,Hex("#819da8"),warm*.52f);
-                GlobalRgb("_AmiriShaftColor",Color.Lerp(Hex("#d7e6df"),Hex("#ffd29b"),warm));
+                GlobalRgb("_AmiriShaftColor",SkyCampaign?Color.Lerp(Hex("#e1f0e9"),Hex("#ffe1ab"),warm):Color.Lerp(Hex("#d7e6df"),Hex("#ffd29b"),warm));
                 Shader.SetGlobalVector("_AmiriGrade",new Vector4(warm,day,overcast,1));
                 GlobalRgb("_AmiriHazeColor",haze);
                 Color top=Color.Lerp(nightTop,dayTop,day),mid=Color.Lerp(nightMid,dayMid,day),hor=Color.Lerp(Color.Lerp(nightHor,dayHor,day),dusk,warm*.82f);
@@ -154,7 +156,7 @@ namespace AmiriOffroad.Native {
                 if(sky){sky.SetColor("_Top",top);sky.SetColor("_Mid",mid);sky.SetColor("_Horizon",hor);sky.SetVector("_SunDirection",solar);sky.SetFloat("_SunVisible",S(-.02f,.04f,el)*(1-overcast*.94f));sky.SetFloat("_MoonVisible",moonWeight*(1-overcast*.94f));sky.SetColor("_SunTint",Color.Lerp(Hex("#fff7d9"),Hex("#ffb36b"),warm));sky.SetColor("_CloudLight",Color.Lerp(Color.Lerp(Hex("#3b4a68"),Hex("#f5f2e7"),day),Hex("#ffe0b5"),warm*.80f));sky.SetColor("_CloudShade",SkyCampaign?Color.Lerp(Hex("#263541"),Hex("#667982"),day):Color.Lerp(Hex("#162641"),Hex("#698eaa"),day));sky.SetFloat("_CloudCoverage",Mathf.Lerp(.37f,.91f,overcast));sky.SetFloat("_SkyQuality",Quality);}
                 if(water){water.SetColor("_SkyHorizon",hor);water.SetColor("_SkyMid",mid);water.SetFloat("_PhotoQuality",Quality);water.SetFloat("_WaterRoughness",Mathf.Clamp01(ra*.8f+sa*.5f+sn*.25f));}RenderSettings.fogColor=Color.Lerp(haze,hor,Mathf.Lerp(.68f,.92f,overcast));float far=Quality==0?430:Quality==1?630:1180;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(Quality==0?190:Quality==1?260:420,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
                 if(SkyCampaign){
-                    Color mist=Color.Lerp(Hex("#485d68"),Hex("#aebbc0"),day);
+                    Color mist=Color.Lerp(Hex("#405560"),Hex("#9baeb1"),day);
                     RenderSettings.fogColor=mist;RenderSettings.fogMode=FogMode.Linear;RenderSettings.fog=true;
                     RenderSettings.fogStartDistance=12;RenderSettings.fogEndDistance=Mathf.Lerp(185,104,Mathf.Max(ra,fg)*.85f);
                     Shader.SetGlobalVector("_AmiriSkyMist",new Vector4(mist.r,mist.g,mist.b,1));
