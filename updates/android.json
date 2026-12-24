@@ -1,10 +1,10 @@
 {
   "enabled": true,
   "packageId": "com.amiri.offroadnative",
-  "versionCode": 15,
-  "versionName": "1.0 · Build 15",
-  "sizeBytes": 40335768,
-  "sha256": "5d0dad4a6dff82819bb288c550bdd8b77deb021744bc7fa81b08e7b92bb33839",
-  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-15/amiri-offroad-v15.apk",
-  "notes": "Build 15: cinematic island, forest, waterfall, new lighting and clouds, compactable snow, windshield rain, improved engine and narrow mountain trails."
+  "versionCode": 17,
+  "versionName": "1.0 · Build 17",
+  "sizeBytes": 40640954,
+  "sha256": "0573d8199540f32be4b33f75a82f3b62dd52d31f05fd7504a648cd3839ad6f3c",
+  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-17/amiri-offroad-v17.apk",
+  "notes": "Build 17: Sky Journey prototype with three floating islands, narrow bridges, waterfalls, cloud sea, stage checkpoints, ceramic controls and tropical Free Drive coast."
 }
