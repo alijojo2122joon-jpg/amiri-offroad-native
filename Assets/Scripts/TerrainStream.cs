@@ -9,7 +9,7 @@ namespace AmiriOffroad.Native {
         public const float Grid=6f;
         public MapData Map {get;private set;}
         public Transform Viewer;
-        Material terrain, road;
+        Material terrain, road, woodland;
         readonly Dictionary<Vector2Int,GameObject> live=new();
         readonly Dictionary<Vector2Int,List<Obstacle>> obstacles=new();
         public struct Obstacle {public Vector2 Position;public float Radius;public Obstacle(float x,float z,float radius){Position=new Vector2(x,z);Radius=radius;}}
@@ -19,8 +19,8 @@ namespace AmiriOffroad.Native {
         Task<MeshData> job; Vector2Int jobKey;
         Vector2Int center=new(int.MaxValue,int.MaxValue);
         public int Radius=3;
-        sealed class MeshData { public Vector3[] V;public int[] T;public Color[] C;public Vector3[] RV,FV;public Vector2[] RUV;public int[] RT,FT;public Color[] FC;public List<Obstacle> O; }
-        public void Init(MapData map,Material t,Material r) { Map=map;terrain=t;road=r; }
+        sealed class MeshData { public Vector3[] V;public int[] T;public Color[] C;public Vector3[] RV,FV;public Vector2[] RUV;public int[] RT,FT;public Color[] FC;public List<Obstacle> O;public WoodlandCards W;public Vector3[] PV;public int[] PT;public Color[] PC; }
+        public void Init(MapData map,Material t,Material r) { Map=map;terrain=t;road=r;woodland=Resources.Load<Material>("Materials/OriginalWoodland"); }
         void Update(){
             if(Map==null||Viewer==null)return;
             var p=Viewer.position;var key=new Vector2Int(Mathf.FloorToInt(p.x/Tile),Mathf.FloorToInt(p.z/Tile));
@@ -34,7 +34,7 @@ namespace AmiriOffroad.Native {
             for(int z=-Radius;z<=Radius;z++)for(int x=-Radius;x<=Radius;x++){var a=k+new Vector2Int(x,z);if(!Map.Contains(a.x*Tile+Tile*.5f,a.y*Tile+Tile*.5f)&&!Map.Contains(a.x*Tile,a.y*Tile))continue;wanted.Add(a);order.Add(a);}
             order.Sort((a,b)=>((a-k).sqrMagnitude).CompareTo((b-k).sqrMagnitude));
             foreach(var a in order)if(!live.ContainsKey(a)&&!pending.Contains(a))queue.Enqueue(a);
-            var remove=new List<Vector2Int>();foreach(var p in live)if(!wanted.Contains(p.Key)){Release(p.Value);remove.Add(p.Key);}foreach(var a in remove){live.Remove(a);obstacles.Remove(a);}
+            var remove=new List<Vector2Int>();foreach(var p in live)if(!wanted.Contains(p.Key)){Release(p.Value);remove.Add(p.Key);}foreach(var a in remove){live.Remove(a);obstacles.Remove(a);}foreach(var pair in live)UpdateWoodlandLod(pair.Key,pair.Value);
         }
         static MeshData Bake(MapData map,Vector2Int k){
             // Constant shared edge samples, no gaps when chunks load; road is separately detailed.
@@ -65,8 +65,8 @@ namespace AmiriOffroad.Native {
             // Port the original island's seeded 256 m vegetation placement and
             // species/density tables. Render as combined mobile-friendly geometry.
             var fv=new List<Vector3>();var ft=new List<int>();var fc=new List<Color>();var obs=new List<Obstacle>();
-            IslandVegetation.Bake(map,x0,z0,Tile,fv,ft,fc,obs);
-            return new MeshData{V=v,C=c,T=indices,RV=rv.ToArray(),RT=rt.ToArray(),RUV=uv.ToArray(),FV=fv.ToArray(),FT=ft.ToArray(),FC=fc.ToArray(),O=obs};
+            var wood=new WoodlandCards();var pv=new List<Vector3>();var pt=new List<int>();var pc=new List<Color>();IslandVegetation.Bake(map,x0,z0,Tile,fv,ft,fc,obs,wood,pv,pt,pc);
+            return new MeshData{V=v,C=c,T=indices,RV=rv.ToArray(),RT=rt.ToArray(),RUV=uv.ToArray(),FV=fv.ToArray(),FT=ft.ToArray(),FC=fc.ToArray(),O=obs,W=wood,PV=pv.ToArray(),PT=pt.ToArray(),PC=pc.ToArray()};
         }
         // Share mitered endpoints between consecutive road segments; no triangular cracks on turns.
         static Vector3 RoadSide(MapData map,int i){
@@ -94,7 +94,17 @@ namespace AmiriOffroad.Native {
             var tile=new GameObject("Terrain "+k);tile.transform.SetParent(transform,false);tile.transform.position=new Vector3(k.x*Tile,0,k.y*Tile);
             Make(tile,d.V,d.T,d.C,terrain);if(d.RV.Length>0){var r=new GameObject("Road");r.transform.SetParent(tile.transform,false);Make(r,d.RV,d.RT,null,road,d.RUV);}
             if(d.FV.Length>0){var f=new GameObject("Combined woodland");f.transform.SetParent(tile.transform,false);Make(f,d.FV,d.FT,d.FC,terrain);}
-            live[k]=tile;obstacles[k]=d.O;
+            if(woodland&&d.W.Vertices.Count>0){var f=new GameObject("Original textured crowns");f.transform.SetParent(tile.transform,false);var mesh=new Mesh{name=f.name};
+                if(d.W.Vertices.Count>65535)mesh.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;
+                mesh.SetVertices(d.W.Vertices);mesh.SetTriangles(d.W.Indices,0);mesh.SetNormals(d.W.Normals);mesh.SetUVs(0,d.W.UV);mesh.SetColors(d.W.Colors);mesh.RecalculateBounds();
+                f.AddComponent<MeshFilter>().sharedMesh=mesh;f.AddComponent<MeshRenderer>().sharedMaterial=woodland;}
+            if(d.PV.Length>0){var f=new GameObject("Woodland distant silhouettes");f.transform.SetParent(tile.transform,false);Make(f,d.PV,d.PT,d.PC,terrain);}
+            live[k]=tile;obstacles[k]=d.O;UpdateWoodlandLod(k,tile);
+        }
+        void UpdateWoodlandLod(Vector2Int k,GameObject tile){
+            var near=tile.transform.Find("Original textured crowns");var far=tile.transform.Find("Woodland distant silhouettes");
+            bool detail=woodland&&near&&Radius>2&&Mathf.Abs(k.x-center.x)<=1&&Mathf.Abs(k.y-center.y)<=1;
+            if(near)near.gameObject.SetActive(detail);if(far)far.gameObject.SetActive(!detail);
         }
         // Swept planar contact for large rocks/trees: stop the inward component
         // before a high-speed frame tunnels into the obstacle. No vertical kick.

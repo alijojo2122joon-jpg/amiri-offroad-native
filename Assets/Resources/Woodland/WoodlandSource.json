@@ -1,0 +1,24 @@
+{
+  "leaf": {
+    "atlasOrigin": [
+      0,
+      0
+    ],
+    "pngSha256": "b1a76ac48504ca97c29e7a21a7c93e271c6f62ee035d2640027d9da325bed7e8"
+  },
+  "birch": {
+    "atlasOrigin": [
+      512,
+      0
+    ],
+    "pngSha256": "21a0ea32345c13100d85ca9040209592cbc644f0d268154b730e24f13f12a1af"
+  },
+  "needle": {
+    "atlasOrigin": [
+      0,
+      512
+    ],
+    "pngSha256": "4af812cea029fc2b6d230d715cd7c042c202d7328c874457bd8c7b293ec5ce86"
+  },
+  "atlasSha256": "6e58fa5e631cfb7d315b07118ee345139acf8f493f069168f18b6fbe5a959a37"
+}

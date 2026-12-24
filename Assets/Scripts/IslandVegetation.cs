@@ -31,7 +31,7 @@ namespace AmiriOffroad.Native {
         static bool InLake(float x,float z,float cx,float cz,float a,float b,float angle){
             float dx=x-cx,dz=z-cz,cs=Mathf.Cos(angle),sn=Mathf.Sin(angle),u=(dx*cs-dz*sn)/a,v=(dx*sn+dz*cs)/b;return u*u+v*v<1.12f*1.12f;
         }
-        public static void Bake(MapData map,float x0,float z0,float tile,List<Vector3> v,List<int> t,List<Color> c,List<TerrainStream.Obstacle> obs){
+        public static void Bake(MapData map,float x0,float z0,float tile,List<Vector3> v,List<int> t,List<Color> c,List<TerrainStream.Obstacle> obs,WoodlandCards woodland,List<Vector3> pv,List<int> pt,List<Color> pc){
             for(int j=Mathf.FloorToInt((z0+FZ)/Tile);j<=Mathf.FloorToInt((z0+tile+FZ)/Tile);j++)
             for(int i=Mathf.FloorToInt((x0+FX)/Tile);i<=Mathf.FloorToInt((x0+tile+FX)/Tile);i++){
                 float sx=i*Tile-FX,sz=j*Tile-FZ;int zone=Zone(sz+Tile/2);uint rand=unchecked((uint)((i*73856093)^(j*19349663)^1337));int target=Mathf.RoundToInt(170*Table(Density,sz+Tile/2)),count=0;
@@ -42,7 +42,7 @@ namespace AmiriOffroad.Native {
                     if(h>Table(Snow,z)+35||map.GroundNormal(x,z).y<.74f)continue;
                     bool first=Rand(ref rand)<Prob[zone];int kind=first?KindA[zone]:KindB[zone];if(kind==5&&h>25)kind=1;
                     float scale=Mathf.Lerp(first?MinA[zone]:MinB[zone],first?MaxA[zone]:MaxB[zone],Rand(ref rand)),yaw=Rand(ref rand)*6.28f,tint=Rand(ref rand);count++;
-                    if(x<x0||x>=x0+tile||z<z0||z>=z0+tile)continue;Tree(v,t,c,new Vector3(x-x0,h-.2f,z-z0),kind,scale,yaw,tint);
+                    if(x<x0||x>=x0+tile||z<z0||z>=z0+tile)continue;var pos=new Vector3(x-x0,h-.2f,z-z0);if(kind==3||kind==5)Tree(v,t,c,pos,kind,scale,yaw,tint);else {woodland.Add(pos,kind,scale,yaw,tint);Tree(pv,pt,pc,pos,kind,scale,yaw,tint);}
                     obs.Add(new TerrainStream.Obstacle(x,z,(kind==5?.25f:kind==4?.2f:.32f)*scale));
                 }
                 rand=unchecked((uint)((i*91183)^(j*71993)^4242));float rough=Table(Rough,sz+Tile/2);
