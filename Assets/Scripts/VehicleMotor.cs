@@ -24,7 +24,7 @@ namespace AmiriOffroad.Native {
         float submergedTime;
         public string SurfaceName { get; private set; }="Gravel";
         readonly List<Wheel> wheels=new();readonly List<VisualWheel> visuals=new();
-        sealed class Wheel {public string key;public Vector3 at;public float radius,compression,spin,sprayBudget;}
+        sealed class Wheel {public string key;public Vector3 at,contact,contactNormal=Vector3.up;public float radius,compression,spin,sprayBudget,load;public bool supported;}
         sealed class VisualWheel {public Wheel wheel; public Transform steer,roll;public Vector3 neutralAt;public Quaternion neutral;public bool front;}
         public Vector3 DriverCamera{get;private set;}=new Vector3(-.40f,1.52f,.05f);public Vector3 HoodCamera{get;private set;}=new Vector3(0,1.38f,1.10f);
         public float WeatherGrip=1;public float BodyWetness;int effectsQuality=1;public int EffectsQuality{get=>effectsQuality;set{effectsQuality=value;if(tracks)tracks.SetVisible(value>=2);if(tireSpray&&value==0)tireSpray.Clear();}}public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
@@ -45,7 +45,7 @@ namespace AmiriOffroad.Native {
             Map=map;Stream=stream;Sky=sky;transform.position=spawn;Tuning=new CarTuning();IsBMW=BMWVehiclePack.IsBMW(model);
             body=gameObject.AddComponent<Rigidbody>();body.mass=IsBMW?BMWVehiclePack.Mass:2200;body.centerOfMass=IsBMW?BMWVehiclePack.CenterOfMass:new Vector3(0,.55f,0);body.automaticInertiaTensor=false;body.inertiaTensorRotation=Quaternion.identity;
             // A colliderless Rigidbody otherwise uses (1,1,1) kg*m². Match original vehicle's normalized inertia, scaled by mass.
-            body.inertiaTensor=IsBMW?BMWVehiclePack.Inertia:new Vector3(4780,4525,1760);body.isKinematic=true;body.useGravity=false;body.interpolation=RigidbodyInterpolation.Interpolate;body.linearDamping=IslandTerrainPhysics.LinearDamping;body.angularDamping=.22f;body.maxAngularVelocity=3.5f;
+            body.inertiaTensor=IsBMW?BMWVehiclePack.Inertia:new Vector3(4780,4525,1760);body.isKinematic=true;body.useGravity=false;body.interpolation=RigidbodyInterpolation.Interpolate;body.linearDamping=IslandTerrainPhysics.LinearDamping;body.angularDamping=.12f;body.maxAngularVelocity=3.5f;
             var visual=Instantiate(model,transform);if(IsBMW)visual.SetActive(true);visual.name=IsBMW?"BMW imported model":"Cruiser original model";OrientAndWheels(visual,true);MeasureCamera(visual);var renderers=visual.GetComponentsInChildren<Renderer>();BuildCabinSteering(visual);
             if(IsBMW){DriverCamera=(cabinSteering?cabinSteering.localPosition:new Vector3(.434f,.802f,.366f))+new Vector3(0,.265f,-.33f);HoodCamera=new Vector3(0,.84f,1.33f);}
             foreach(string k in Keys)if(!wheels.Exists(w=>w.key==k))wheels.Add(new Wheel{key=k,at=IsBMW?new Vector3(k.EndsWith("r")?.81855f:-.81855f,.31749f,k.Contains("_f")?1.48634f:-1.30759f):new Vector3(k.EndsWith("r")?-.88f:.88f,.43f,k.Contains("_f")?1.45f:-1.35f),radius=IsBMW?BMWVehiclePack.WheelRadius:.43f});
@@ -103,7 +103,7 @@ namespace AmiriOffroad.Native {
             }
         }
         public void SetLowDetail(bool low){int lod=low?1:-1;if(detailGroup&&forcedLOD!=lod){detailGroup.ForceLOD(lod);forcedLOD=lod;}}
-        public void ResetAt(Vector3 p,float yaw=0){Settle(p,yaw);Speed=0;steer=0;steeringDemand=0;reverseHold=0;autoReverse=false;Gear=1;foreach(var w in wheels){w.compression=0;w.spin=0;}if(tracks)tracks.ResetAll();if(Snow)Snow.ResetTracks();}
+        public void ResetAt(Vector3 p,float yaw=0){Settle(p,yaw);Speed=0;steer=0;steeringDemand=0;reverseHold=0;autoReverse=false;Gear=1;foreach(var w in wheels){w.compression=0;w.spin=0;w.supported=false;w.contactNormal=Vector3.up;w.load=0;}if(tracks)tracks.ResetAll();if(Snow)Snow.ResetTracks();}
         void Settle(Vector3 p,float yaw){
             submergedTime=0;
             body.isKinematic=true;body.useGravity=false;Vector3 n=Normal(p.x,p.z);Vector3 f=Quaternion.Euler(0,yaw,0)*Vector3.forward;
@@ -229,7 +229,7 @@ namespace AmiriOffroad.Native {
         }
         void LateUpdate(){UpdateLamps();UpdatePaintWetness();}
         void OnDestroy(){Shader.SetGlobalVector(BeamLeft,Vector4.zero);if(tracks)Destroy(tracks.gameObject);}
-        float WheelSteer(Wheel w){float angle=steeringDemand;if(Mathf.Abs(angle)<.001f)return angle;float wb=wheelbase;float radius=wb/Mathf.Tan(Mathf.Abs(angle));float actual=Mathf.Atan(wb/Mathf.Max(1.2f,radius-Mathf.Sign(angle)*w.at.x))*Mathf.Sign(angle);return Mathf.Lerp(angle,actual,.65f);}
+        float WheelSteer(Wheel w){float angle=steeringDemand;if(Mathf.Abs(angle)<.001f)return angle;float wb=wheelbase;float radius=wb/Mathf.Tan(Mathf.Abs(angle));float actual=Mathf.Atan(wb/Mathf.Max(1.2f,radius-Mathf.Sign(angle)*w.at.x))*Mathf.Sign(angle);return Mathf.Clamp(actual,-.71f,.71f);}
         void Update(){bool blocked=NativeUpdateGate.IsBlocked;if(effects)effects.mute=blocked;if(audioMixer&&(!Ready||blocked))audioMixer.Tick(780,0,0,EngineOn,CabinAudio,IslandTerrainPhysics.Surface.Grass,false,blocked,Time.unscaledDeltaTime);}
         public void RescueSky(bool resetStage=true){if(!Sky)return;if(resetStage)Sky.ResetStage(Sky.CurrentStage);Vector3 d=Sky.Forward;ResetAt(Sky.Spawn,d.sqrMagnitude>.01f?Quaternion.LookRotation(d).eulerAngles.y:0);}
         void FixedUpdate(){
@@ -250,59 +250,77 @@ namespace AmiriOffroad.Native {
             if(!InputSuspended&&gas>.3f&&(Gear==0||Gear==2)){Gear=1;autoReverse=false;}
             if(EngineOn&&!InputSuspended&&Gear==1&&brake>.3f&&gas<.1f&&Mathf.Abs(Speed)<.35f){reverseHold+=dt;if(reverseHold>.45f){Gear=-1;autoReverse=true;reverseHold=0;}}else reverseHold=0;
             if(EngineOn&&!InputSuspended&&Gear==-1&&autoReverse){if(gas>.3f&&Speed>-.6f){Gear=1;autoReverse=false;}else{float g=gas;gas=brake;brake=g;}}
-            steer=Mathf.Lerp(steer,Mathf.Clamp(Steering,-1,1),Mathf.Min(1,dt*(WheelInput?14:5)));
-            // Low-speed off-road articulation is unchanged; gradually reduce full-lock
-            // at road speed so a touch-wheel swipe cannot instantly overturn the Cruiser.
-            float speed=Mathf.Abs(Speed);
-            float roadLimit=Mathf.Lerp(1f,.42f,Mathf.SmoothStep(0,1,Mathf.InverseLerp(8,32,speed)));
-            // At high road speeds progressively limit steering to about 0.75 g.
-            if(speed>12f)roadLimit=Mathf.Min(roadLimit,Mathf.Atan(wheelbase*7.4f/(speed*speed))/.6f);
-            float keyboardLimit=1/(1+Speed*Speed/300f);
-            steeringDemand=steer*.6f*(WheelInput?roadLimit:Mathf.Min(keyboardLimit,roadLimit));
+            // Input gesture and 390° steering wheel are unchanged. Only map
+            // the driver's request to the physically possible wheel angle.
+            steer=Mathf.Lerp(steer,Mathf.Clamp(Steering,-1,1),1-Mathf.Exp(-dt*(WheelInput?17f:10f)));
+            float speed=Vector3.ProjectOnPlane(body.linearVelocity,Vector3.up).magnitude;
+            var steeringSurface=SurfaceAt(p.x,p.z);
+            float steeringGrip=IslandTerrainPhysics.Grip(steeringSurface)*WeatherGrip*(Tuning!=null?Tuning.Grip:1);
+            if(Sky&&Sky.TryWater(p.x,p.z,out _,out float steeringDepth))steeringGrip*=Mathf.Lerp(1,.72f,Mathf.Clamp01(steeringDepth/.3f));
+            steeringDemand=steer*IslandTerrainPhysics.SteeringLimit(wheelbase,speed,steeringGrip);
             float count=Mathf.Max(1,wheels.Count),staticLoad=body.mass*9.81f/count;
             float travel=Tuning!=null?Tuning.Travel:.27f;if(IsBMW)travel=Mathf.Min(.20f,travel*.58f);
             float spring=22f*.93f*body.mass*(Tuning!=null?Tuning.SpringFactor:1)*(IsBMW?1.25f:1),preload=staticLoad/spring,damper=2*Mathf.Sqrt(spring*body.mass/count)*(IsBMW?.78f:.72f);
-            float drive=IslandTerrainPhysics.DriveAcceleration(Speed,gas,forward.y,Gear)*(Tuning!=null?Tuning.Engine:1);
+            float drive=IslandTerrainPhysics.DriveAcceleration(Speed,gas,forward.y,Gear)*(Tuning!=null?Tuning.Engine:1)*(IsBMW?1.13f:1);
             if(gas<.05f&&brake<.05f){if(Gear==1&&Speed>1.5f)drive-=1.4f*Mathf.Clamp(Speed/12,.3f,1);else if(Gear==-1&&Speed< -1.5f)drive+=1.4f*Mathf.Clamp(-Speed/12,.3f,1);}
             if(Gear==1&&Speed>MaxSpeed-2f&&gas>.05f)drive=Mathf.Lerp(drive,0,Mathf.InverseLerp(MaxSpeed-2f,MaxSpeed+1f,Speed));
-            if(Speed>MaxSpeed)drive-=Mathf.Min(8,Speed-MaxSpeed);
-            GroundedWheels=0;int frontContact=0,rearContact=0;float supportedLoad=0;var centerSurface=SurfaceAt(p.x,p.z);if(Snow&&Snow.UncompressedDepth(p.x,p.z)>.055f)centerSurface=IslandTerrainPhysics.Surface.Snow;SurfaceName=centerSurface.ToString();
-            for(int wi=0;wi<wheels.Count;wi++){var w=wheels[wi];
+            if(Speed>MaxSpeed&&Gear==1)drive-=Mathf.Min(2.2f,(Speed-MaxSpeed)*.48f);
+            GroundedWheels=0;var centerSurface=SurfaceAt(p.x,p.z);if(Snow&&Snow.UncompressedDepth(p.x,p.z)>.055f)centerSurface=IslandTerrainPhysics.Surface.Snow;SurfaceName=centerSurface.ToString();
+            for(int wi=0;wi<wheels.Count;wi++){var w=wheels[wi];w.supported=false;w.load=0;
                 Vector3 wc=p+rot*w.at;float ground=Ground(wc.x,wc.z);
                 if(Sky&&wc.y<ground-1.5f){if(tracks)tracks.ResetWheel(wi);continue;}
                 float compression=ground+w.radius-wc.y+preload;w.compression=Mathf.Lerp(w.compression,Mathf.Clamp(compression-preload,-travel,travel),Mathf.Min(1,dt*15));
-                if(compression<=0||up.y<.3f){if(tracks)tracks.ResetWheel(wi);if(Snow)Snow.ReleaseWheel(wi);continue;}GroundedWheels++;
-                Vector3 normal=Normal(wc.x,wc.z);Vector3 contact=new(wc.x,ground,wc.z);
+                if(compression<=0||up.y<.3f){if(tracks)tracks.ResetWheel(wi);if(Snow)Snow.ReleaseWheel(wi);continue;}
+                // Exact central ground contact prevents bridging a cliff edge.
+                // Blend only its local tangent plane, not its physical height.
+                Vector3 measured=Normal(wc.x,wc.z);
+                if(measured.y<.18f)continue;
+                w.contactNormal=Vector3.Slerp(w.contactNormal,measured,1-Mathf.Exp(-dt*26f)).normalized;
+                Vector3 normal=w.contactNormal;Vector3 contact=new(wc.x,ground,wc.z);
                 Vector3 velocity=body.GetPointVelocity(contact);float vn=Vector3.Dot(velocity,normal);
                 float maxCompression=preload+travel;
-                float load=Mathf.Clamp(spring*Mathf.Min(compression,maxCompression)-damper*vn+spring*6*Mathf.Max(0,compression-maxCompression),0,staticLoad*3.3f);
+                float over=Mathf.Max(0,compression-maxCompression);
+                // Progressive bump stop and critically damped travel, capped
+                // to avoid a hard launch off tiny terrain discontinuities.
+                float load=Mathf.Clamp(spring*Mathf.Min(compression,maxCompression)-damper*vn+spring*(2.2f*over+7f*over*over),0,staticLoad*3.1f);
+                if(load<staticLoad*.025f){if(tracks)tracks.ResetWheel(wi);continue;}
+                w.supported=true;w.load=load;w.contact=contact;GroundedWheels++;
                 body.AddForceAtPosition(normal*load,contact,ForceMode.Force);
-                if(load>staticLoad*.18f){supportedLoad+=load;if(w.key.Contains("_f"))frontContact++;else rearContact++;}
                 float angle=w.key.Contains("_f")?WheelSteer(w)*Mathf.Rad2Deg:0;Vector3 fw=Quaternion.AngleAxis(angle,up)*forward;fw=Vector3.ProjectOnPlane(fw,normal).normalized;Vector3 rt=Vector3.Cross(normal,fw).normalized;
                 float fwd=Vector3.Dot(velocity,fw),side=Vector3.Dot(velocity,rt);var surface=SurfaceAt(wc.x,wc.z);float snowDepth=Snow?Snow.UncompressedDepth(wc.x,wc.z):0;if(snowDepth>.055f){surface=IslandTerrainPhysics.Surface.Snow;Snow.Press(wi,wc.x,wc.z);SurfaceName="Snow";}else if(Snow)Snow.ReleaseWheel(wi);float loose=IslandTerrainPhysics.Loose(surface);
                 float pressure=Tuning!=null?Tuning.Pressure:1;
                 float fordDepth=0;
                 if(Sky&&Sky.TryWater(wc.x,wc.z,out float waterY,out float waterDepth)&&waterY>wc.y+w.compression-w.radius-.055f){fordDepth=Mathf.Min(.65f,waterDepth);if(fordDepth>.035f)SurfaceName="Water";}
                 float wheelDrive=IsBMW?(w.key.Contains("_r")?drive/2f:0):drive/count;
-                // BMW rear-wheel drive; the regular model remains four-wheel drive.
-                float fx=body.mass*(wheelDrive-fwd*(.008f+.15f*loose+(1-pressure)*.05f));if(snowDepth>.055f)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*snowDepth*1.8f/count,Mathf.Abs(fwd)*body.mass*8/count);
-                if(fordDepth>.015f)fx-=Mathf.Sign(fwd)*body.mass/count*Mathf.Min(2.2f,Mathf.Abs(fwd)*fordDepth*.62f);
-                if(brake>.01f||Gear==2)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*(Tuning!=null?Tuning.Brake:13f)/count*Mathf.Max(brake,Gear==2?1:0),Mathf.Abs(fwd)*body.mass*10/count);
-                if((Gear!=0&&gas<.05f&&Mathf.Abs(Speed)<.8f)||(brake>.05f&&Mathf.Abs(Speed)<.5f)){
-                    fx-=Mathf.Clamp(fwd*body.mass*18/count,-staticLoad,staticLoad);
-                    fx+=Vector3.Dot(Vector3.up,fw)*body.mass*9.81f/count;
+                // Forces in newtons. Rolling resistance is proportional to
+                // the actual normal load, not vehicle speed times full mass.
+                float crr=IslandTerrainPhysics.RollingResistance(surface)*(1+(1-pressure)*.5f);
+                float rolling=crr*load*fwd/Mathf.Sqrt(.28f+fwd*fwd);
+                float fx=body.mass*wheelDrive-rolling;
+                if(snowDepth>.055f)fx-=Mathf.Sign(fwd)*Mathf.Min(load*.23f,Mathf.Abs(fwd)*snowDepth*body.mass*.22f/count);
+                if(fordDepth>.015f){
+                    // Shallow water resistance depends on actual immersion and
+                    // relative velocity; hold realistic traction when crossing.
+                    fx-=Mathf.Sign(fwd)*Mathf.Min(load*.40f,body.mass/count*fordDepth*(.24f*Mathf.Abs(fwd)+.040f*fwd*fwd));
                 }
-                float fy=-side*body.mass*(loose>0?4.2f:5.5f)/count-Mathf.Clamp(side*body.mass*12/count,-staticLoad*.5f,staticLoad*.5f);
-                float gripBudget=load*IslandTerrainPhysics.Grip(surface)*Mathf.Lerp(1,.82f,Mathf.Clamp01(fordDepth/.40f))*WeatherGrip*(Tuning!=null?Tuning.Grip:1.15f)*(loose>0?1+(1-pressure)*.7f:1-(1-pressure)*.1f);
-                // Give the front tires enough of their existing friction budget to
-                // steer instead of allowing throttle to consume it all on gravel.
-                // No extra grip; braking, rear drive and tire limits stay intact.
-                if(Sky&&w.key.Contains("_f")&&brake<.10f&&gas>.12f&&Mathf.Abs(steeringDemand)>.035f){
-                    float reserved=Mathf.Min(Mathf.Abs(fy),gripBudget*.86f);
-                    float longitudinalCapacity=Mathf.Sqrt(Mathf.Max(0,gripBudget*gripBudget-reserved*reserved));
-                    fx=Mathf.Clamp(fx,-longitudinalCapacity,longitudinalCapacity);
+                float brakeInput=Mathf.Max(brake,Gear==2?1:0);
+                if(brakeInput>.01f){
+                    float braking=body.mass*(Tuning!=null?Tuning.Brake:9.6f)/count*brakeInput;
+                    fx-=Mathf.Sign(fwd)*Mathf.Min(braking,Mathf.Abs(fwd)*body.mass/(count*Mathf.Max(.02f,dt)));
+                    if(Mathf.Abs(fwd)<.45f)fx+=Vector3.Dot(Vector3.up,fw)*body.mass*9.81f/count*brakeInput;
                 }
-                var f=IslandTerrainPhysics.FrictionCircle(fx,fy,gripBudget);body.AddForceAtPosition(f.x*fw+f.y*rt,contact,ForceMode.Force);
+                float gripBudget=load*IslandTerrainPhysics.Grip(surface)*Mathf.Lerp(1,.72f,Mathf.Clamp01(fordDepth/.35f))*Mathf.Clamp(WeatherGrip,.28f,1.15f)*(Tuning!=null?Tuning.Grip:1f)*(loose>0?1+(1-pressure)*.13f:1-(1-pressure)*.08f);
+                float stiffness=surface==IslandTerrainPhysics.Surface.Ice?3.2f:surface==IslandTerrainPhysics.Surface.Snow?4.2f:loose>.3f?5.0f:6.8f;
+                float fy=IslandTerrainPhysics.TireLateral(fwd,side,gripBudget,stiffness*(w.key.Contains("_f")?.92f:1.23f));
+                // Wheel torque shares the combined-slip traction budget with
+                // lateral direction changes. No fake body rotation or yaw boost.
+                if(brakeInput<.08f&&Mathf.Abs(steeringDemand)>.015f&&w.key.Contains("_f")){
+                    float lateralReserve=Mathf.Min(Mathf.Abs(fy),gripBudget*.93f);
+                    float remaining=Mathf.Sqrt(Mathf.Max(0,gripBudget*gripBudget-lateralReserve*lateralReserve));
+                    fx=Mathf.Clamp(fx,-remaining,remaining);
+                }
+                var f=IslandTerrainPhysics.FrictionCircle(fx,fy,gripBudget);
+                body.AddForceAtPosition(f.x*fw+f.y*rt,contact,ForceMode.Force);
                 w.spin=(w.spin+fwd*dt/Mathf.Max(.3f,w.radius)*Mathf.Rad2Deg)%360;EmitSurface(w,contact,fw,rt,fwd,side,surface,gas,dt);MarkTrail(wi,contact,rt,surface,fwd,side);
             }
             // Sample body corners to prevent nose/roof tunnelling without building a vast collider world.
@@ -311,28 +329,26 @@ namespace AmiriOffroad.Native {
                 Vector3 normal=Normal(h.x,h.z),vel=body.GetPointVelocity(h);float v=Vector3.Dot(vel,normal);float f=Mathf.Clamp(body.mass*(70*Mathf.Min(.2f,dep)-9*v),0,body.mass*5);
                 body.AddForceAtPosition(normal*f-Vector3.ProjectOnPlane(vel,normal)*body.mass*.6f,h,ForceMode.Force);
             }
-            body.AddForce(-forward*body.mass*IslandTerrainPhysics.AirDrag*Speed*Mathf.Abs(Speed),ForceMode.Force);
+            Vector3 planar=Vector3.ProjectOnPlane(body.linearVelocity,Vector3.up);body.AddForce(-planar*body.mass*IslandTerrainPhysics.AirDrag*planar.magnitude,ForceMode.Force);
             if(!Sky)body.AddForce(Stream.ObstacleForce(p,forward,body.linearVelocity,body.mass),ForceMode.Force);
-            // Steering from actual wheel angle to chassis yaw; no change to touch
-            // sensitivity, wheel lock, RPM, collision or suspension. A bounded
-            // tire-authority assist closes the gap only while both axles roll
-            // on supported terrain. Never spins a stationary or airborne car.
-            if(Sky&&!InputSuspended&&frontContact>0&&rearContact>0&&GroundedWheels>=3&&speed>.35f&&Mathf.Abs(steeringDemand)>.008f&&up.y>.60f&&brake<.80f){
-                float desired=Speed*Mathf.Tan(steeringDemand)/wheelbase;
-                float grip=Mathf.Clamp01(IslandTerrainPhysics.Grip(centerSurface)*WeatherGrip);
-                float safeYaw=Mathf.Min(1.18f,6.4f*grip/Mathf.Max(1,speed));
-                desired=Mathf.Clamp(desired,-safeYaw,safeYaw);
-                float current=Vector3.Dot(body.angularVelocity,up);
-                float error=desired-current;
-                // Don't amplify slipping or existing rotation in desired direction.
-                if(Mathf.Sign(error)==Mathf.Sign(desired)){
-                    float support=Mathf.Clamp01(supportedLoad/(body.mass*9.81f));
-                    float speedGain=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.35f,1.10f,speed))*(1-.62f*Mathf.SmoothStep(0,1,Mathf.InverseLerp(9,17,speed)));
-                    float accel=Mathf.Clamp(error*8f,-2.1f,2.1f)*speedGain*support*grip*(1-brake);
-                    body.AddTorque(up*(accel*body.inertiaTensor.y),ForceMode.Force);
+            // Paired axle anti-roll bars: equal and opposite suspension
+            // forces, only if both actual tires have ground contact. No anti-
+            // roll assistance in the air, no direct steering/yaw torque.
+            for(int axle=0;axle<2;axle++){
+                Wheel left=null,rightWheel=null;
+                foreach(var w in wheels)if(w.key.Contains(axle==0?"_f":"_r")){
+                    if(w.at.x<0)left=w;else rightWheel=w;
                 }
+                if(left==null||rightWheel==null||!left.supported||!rightWheel.supported)continue;
+                float bar=Mathf.Clamp((left.compression-rightWheel.compression)*spring*.18f,-staticLoad*.24f,staticLoad*.24f);
+                body.AddForceAtPosition(left.contactNormal*bar,left.contact,ForceMode.Force);
+                body.AddForceAtPosition(-rightWheel.contactNormal*bar,rightWheel.contact,ForceMode.Force);
             }
-            if(GroundedWheels>0){Vector3 spin=body.angularVelocity;body.AddTorque(-right*Vector3.Dot(spin,right)*body.inertiaTensor.x*.85f-forward*Vector3.Dot(spin,forward)*body.inertiaTensor.z*.85f-up*Vector3.Dot(spin,up)*body.inertiaTensor.y*.35f,ForceMode.Force);}
+            if(GroundedWheels>0){
+                // Mild roll/pitch damping assists suspension without fighting
+                // the vehicle's natural yaw response.
+                Vector3 spin=body.angularVelocity;body.AddTorque(-right*Vector3.Dot(spin,right)*body.inertiaTensor.x*.34f-forward*Vector3.Dot(spin,forward)*body.inertiaTensor.z*.42f,ForceMode.Force);
+            }
             if(cabinSteering)cabinSteering.localRotation=Quaternion.AngleAxis(-steer*390f,(IsBMW?new Vector3(0,-.12735f,.99186f):new Vector3(0,-.408f,.913f)).normalized);
             foreach(var w in visuals){w.steer.localPosition=w.neutralAt+Vector3.up*w.wheel.compression;if(w.front)w.steer.localRotation=w.neutral*Quaternion.Euler(0,WheelSteer(w.wheel)*Mathf.Rad2Deg,0);w.roll.localRotation=Quaternion.Euler(w.wheel.spin,0,0);}
             UpdateEngineAudio(gas,dt,centerSurface);

@@ -18,7 +18,7 @@ namespace AmiriOffroad.Native {
         public void SetPaint(int i){Paint=Mathf.Clamp(i,0,Paints.Length-1);Save();}
         public void SetRim(int i){Rim=Mathf.Clamp(i,0,Rims.Length-1);Save();}
         public float Engine=>1+.1f*levels[0];public float MaxSpeed=>IslandTerrainPhysics.TopSpeed*(1+.06f*levels[0])*(1-(1-Pressure)*.25f);
-        public float Travel=>.27f+.05f*levels[1];public float SpringFactor=>1-.06f*levels[1];public float Grip=>1.15f*(1+.06f*levels[2]);public float Brake=>13f*(1+.15f*levels[3]);
+        public float Travel=>.27f+.05f*levels[1];public float SpringFactor=>1-.06f*levels[1];public float Grip=>1f*(1+.05f*levels[2]);public float Brake=>9.6f*(1+.10f*levels[3]);
         public void Save(){for(int i=0;i<4;i++)PlayerPrefs.SetInt(Prefix+Keys[i],levels[i]);PlayerPrefs.SetFloat(Prefix+"pressure",Pressure);PlayerPrefs.SetInt(Prefix+"paint",Paint);PlayerPrefs.SetInt(Prefix+"rim",Rim);PlayerPrefs.Save();}
     }
 }
