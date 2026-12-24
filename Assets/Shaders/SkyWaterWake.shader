@@ -25,14 +25,14 @@ Shader "Amiri/SkyWaterWake" {
   if(dot(view,n)<0)n=-n;
   half fresnel=.035+.965*pow(1-saturate(dot(n,view)),4.0);
   half day=saturate(_AmiriAtmosphere.z);
-  half3 liquid=lerp(half3(.035,.12,.15),half3(.29,.69,.70),day);
-  half3 reflected=lerp(half3(.19,.29,.35),_AmiriSkyMist.rgb,day);
+  half3 liquid=lerp(half3(.025,.055,.072),half3(.08,.19,.25),day);
+  half3 reflected=lerp(half3(.18,.29,.37),_AmiriSkyMist.rgb,day*.65);
   half3 color=lerp(liquid,reflected,fresnel*.86);
   half spec=pow(saturate(dot(normalize(view+_AmiriLightDirection.xyz),n)),30);
   color+=spec*_AmiriShaftColor.rgb*.32+cell.r*.08;
-  half foam=saturate(air*lace*.92+fresnel*air*.26);
+  half foam=saturate(air*lace*.78+fresnel*air*.20);
   color=lerp(color,lerp(half3(.32,.45,.51),half3(.91,.97,.96),day),foam);
-  half alpha=i.color.a*(.53+.30*fresnel+.17*foam);
+  half alpha=i.color.a*(.71+.19*fresnel+.10*foam);
   // Only the top, aerated rim breaks into irregular spray strands.
   alpha*=lerp(1,smoothstep(.06,.48,cell.g),air*air*.65);
   clip(alpha-.006);return half4(AmiriWorldFog(color,i.fog,i.world),alpha);

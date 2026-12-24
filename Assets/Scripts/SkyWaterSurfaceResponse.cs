@@ -3,15 +3,16 @@ using UnityEngine;
 namespace AmiriOffroad.Native {
     // World-anchored damped shallow-water field. Disturbances outlive the car
     // and propagate through the actual clipped water, never across dry terrain.
-    // 96² cells, one RGBA texture, 40 Hz solver, max 25 Hz texture upload.
+    // 128² cells, wet-cell-only 40 Hz solver, max 30 Hz texture upload.
     public sealed class SkyWaterSurfaceResponse : IDisposable {
-        public const int N=96;
-        public const float Cell=.40f,Span=N*Cell,StepTime=.025f;
-        const float HRange=.60f,SlopeRange=1.8f;
+        public const int N=128;
+        public const float Cell=.30f,Span=N*Cell,StepTime=.025f;
+        const float HRange=.36f,SlopeRange=1.25f;
         static readonly int FieldId=Shader.PropertyToID("_AmiriCarWaterField");
         static readonly int RegionId=Shader.PropertyToID("_AmiriCarWaterRegion");
         readonly float[] height=new float[N*N],velocity=new float[N*N],nextH=new float[N*N],nextV=new float[N*N],depth=new float[N*N],foam=new float[N*N],nextFoam=new float[N*N];
         readonly Color32[] pixels=new Color32[N*N];
+        readonly int[] wetCells=new int[N*N];int wetCount;
         readonly SkyAdventureWorld world;
         Texture2D texture;
         Vector2 origin;
@@ -31,9 +32,11 @@ namespace AmiriOffroad.Native {
             origin=new Vector2(Mathf.Floor((center.x-Span*.5f)/Cell)*Cell,Mathf.Floor((center.y-Span*.5f)/Cell)*Cell);
             level=waterLevel;accum=0;nextUpload=0;live=true;dirty=true;
             Array.Clear(height,0,height.Length);Array.Clear(velocity,0,velocity.Length);Array.Clear(foam,0,foam.Length);
+            Array.Clear(nextH,0,nextH.Length);Array.Clear(nextV,0,nextV.Length);Array.Clear(nextFoam,0,nextFoam.Length);wetCount=0;
             for(int z=0;z<N;z++)for(int x=0;x<N;x++){
                 float px=origin.x+(x+.5f)*Cell,pz=origin.y+(z+.5f)*Cell;
                 depth[z*N+x]=world.TryWater(px,pz,out float wl,out float d)&&Mathf.Abs(wl-level)<.35f?Mathf.Clamp(d,0,3.5f):0;
+                if(x>0&&z>0&&x<N-1&&z<N-1&&depth[z*N+x]>.016f)wetCells[wetCount++]=z*N+x;
             }
             if(!texture)texture=new Texture2D(N,N,TextureFormat.RGBA32,false,true){name="Shallow water displacement, gradient and aerated foam",wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
             Shader.SetGlobalTexture(FieldId,texture);Shader.SetGlobalVector(RegionId,new Vector4(origin.x,origin.y,1/Span,level));
@@ -53,10 +56,10 @@ namespace AmiriOffroad.Native {
                 float dx=(x-fx)*Cell,dz=(z-fz)*Cell,r2=(dx*dx+dz*dz)/(radius*radius);
                 if(r2>=1)continue;
                 float w=(1-r2)*(1-r2)*Mathf.SmoothStep(0,1,Mathf.Clamp01(d/.065f));
-                float crestRoom=displacement>0?1-.65f*Mathf.Clamp01(height[k]/.52f):1;
-                height[k]=Mathf.Clamp(height[k]+displacement*w*crestRoom,-Mathf.Min(.22f,d*.82f),.52f);
-                velocity[k]=Mathf.Clamp(velocity[k]+impulse*w*crestRoom,-2.6f,2.6f);
-                foam[k]=Mathf.Clamp01(foam[k]+bubbles*w);
+                float crestRoom=displacement>0?1-.65f*Mathf.Clamp01(height[k]/.28f):1;
+                height[k]=Mathf.Clamp(height[k]+displacement*w*crestRoom*.42f,-Mathf.Min(.14f,d*.76f),.28f);
+                velocity[k]=Mathf.Clamp(velocity[k]+impulse*w*crestRoom*.47f,-2.6f,2.6f);
+                foam[k]=Mathf.Clamp01(foam[k]+bubbles*w*.48f);
             }
             dirty=true;
         }
@@ -66,22 +69,27 @@ namespace AmiriOffroad.Native {
         float Bubble(int n,int center)=>depth[n]>.016f?foam[n]:foam[center];
         void Step(){
             float dt=StepTime,invCell2=1/(Cell*Cell);
-            for(int z=1;z<N-1;z++)for(int x=1;x<N-1;x++){
-                int k=z*N+x;float d=depth[k];
-                if(d<.016f){nextH[k]=nextV[k]=nextFoam[k]=0;continue;}
+            for(int cell=0;cell<wetCount;cell++){
+                int k=wetCells[cell],x=k%N,z=k/N;float d=depth[k];
                 float h=height[k],v=velocity[k],c2=Mathf.Clamp(9.81f*d,1.5f,8.0f);
                 float lap=(Neighbor(k-1,k)+Neighbor(k+1,k)+Neighbor(k-N,k)+Neighbor(k+N,k)-4*h)*invCell2;
                 float edge=Mathf.Min(Mathf.Min(x,N-1-x),Mathf.Min(z,N-1-z));
-                float damp=1.12f+4.8f*(1-Mathf.Clamp01(edge/7f));
-                v=Mathf.Clamp(v+(c2*lap-damp*v-.65f*h)*dt,-2.6f,2.6f);
-                float limit=Mathf.Min(.22f,d*.82f);
-                float hn=Mathf.Clamp(h+v*dt,-limit,.52f);
-                if(hn<=-limit+.0001f&&v<0||hn>=.5199f&&v>0)v*=.15f;
+                float damp=1.10f+4.8f*(1-Mathf.Clamp01(edge/7f));
+                v=Mathf.Clamp(v+(c2*lap-damp*v-.38f*h)*dt,-2.6f,2.6f);
+                float limit=Mathf.Min(.14f,d*.76f);
+                float hn=Mathf.Clamp(h+v*dt,-limit,.28f);
+                if(hn<=-limit+.0001f&&v<0||hn>=.2799f&&v>0)v*=.15f;
                 nextH[k]=hn;nextV[k]=v;
                 float f=foam[k];
-                float diffuse=(Bubble(k-1,k)+Bubble(k+1,k)+Bubble(k-N,k)+Bubble(k+N,k)-4*f)*.045f;
-                float breakage=Mathf.Clamp01((Mathf.Abs(v)-.75f)*.25f);
-                nextFoam[k]=Mathf.Clamp01((f+diffuse)*.988f+breakage*dt);
+                float diffuse=(Bubble(k-1,k)+Bubble(k+1,k)+Bubble(k-N,k)+Bubble(k+N,k)-4*f)*.028f;
+                // Foam follows pressure away from the crest instead of becoming
+                // a static white stamp. Upwind transport stays in wet cells.
+                float gradX=(Neighbor(k+1,k)-Neighbor(k-1,k))/(2*Cell);
+                float gradZ=(Neighbor(k+N,k)-Neighbor(k-N,k))/(2*Cell);
+                float fx=Mathf.Clamp(-gradX*.065f,-.19f,.19f),fz=Mathf.Clamp(-gradZ*.065f,-.19f,.19f);
+                float adv=Mathf.Abs(fx)*(Bubble(fx>=0?k-1:k+1,k)-f)+Mathf.Abs(fz)*(Bubble(fz>=0?k-N:k+N,k)-f);
+                float breakage=Mathf.Clamp01((Mathf.Abs(v)-.55f)*.28f+Mathf.Max(0,h-.15f)*.45f);
+                nextFoam[k]=Mathf.Clamp01((f+diffuse+adv)*.992f+breakage*dt);
             }
             Array.Copy(nextH,height,height.Length);Array.Copy(nextV,velocity,velocity.Length);Array.Copy(nextFoam,foam,foam.Length);
         }
@@ -89,7 +97,7 @@ namespace AmiriOffroad.Native {
             if(!live)return;
             accum+=Mathf.Min(dt,.10f);int count=0;
             while(accum>=StepTime&&count++<4){Step();accum-=StepTime;dirty=true;}
-            if(dirty&&now>=nextUpload){Upload();nextUpload=now+.04f;}
+            if(dirty&&now>=nextUpload){Upload();nextUpload=now+.0333f;}
             // Damping leaves the trough and wake for several seconds after
             // contact ends. Turn off after the energy has dissipated.
             if(now-lastContact>8.5f)Clear();

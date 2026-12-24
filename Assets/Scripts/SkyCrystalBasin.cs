@@ -42,7 +42,7 @@ namespace AmiriOffroad.Native {
                 // Subdivide the exact clipped triangles, not the terrain itself.
                 // A 2.5 m ground cell was far too coarse for a tire-width wave.
                 // Preserve barycentric bathymetry and the identical outline.
-                int divisions=ford?10:7;
+                int divisions=ford?14:9;
                 for(int k=1;k+1<poly.Count;k++){
                     Vector3 pa=poly[0],pb=poly[k],pc=poly[k+1];
                     int first=vertices.Count;
@@ -64,7 +64,7 @@ namespace AmiriOffroad.Native {
             var mesh=new Mesh{name=(ford?"Clipped shallow ford ":"Clipped crystal lagoon ")+(stage+1)};
             if(vertices.Count>65535)mesh.indexFormat=IndexFormat.UInt32;
             mesh.SetVertices(vertices);mesh.SetColors(colors);mesh.SetUVs(0,uv);mesh.SetNormals(n);mesh.SetTriangles(tris,0);
-            mesh.RecalculateBounds();var bounds=mesh.bounds;bounds.Expand(new Vector3(.20f,1.65f,.20f));mesh.bounds=bounds;
+            mesh.RecalculateBounds();var bounds=mesh.bounds;bounds.Expand(new Vector3(.20f,2.20f,.20f));mesh.bounds=bounds;
             mesh.UploadMeshData(true);owned.Add(mesh);
             var go=new GameObject(ford?"Driveable shallow woodland ford":"Turquoise basin with shallow pebble shore");go.transform.SetParent(parent,false);
             go.AddComponent<MeshFilter>().sharedMesh=mesh;

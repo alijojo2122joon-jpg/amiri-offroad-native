@@ -17,6 +17,9 @@ namespace AmiriOffroad.Native {
         public Func<float,float,float> WaterLevel;
         public int GroundedWheels { get; private set; }
         public int WaterWheelCount=>wheels.Count;
+        // Actual horizontal movement, including vehicle sideways slip; no input or steering changes.
+        public Vector3 WaterMotion=>body?Vector3.ProjectOnPlane(body.linearVelocity,Vector3.up):Vector3.zero;
+        public Vector3 WaterMotionAt(Vector3 worldPoint)=>body?Vector3.ProjectOnPlane(body.GetPointVelocity(worldPoint),Vector3.up):Vector3.zero;
         public bool GetWaterWheel(int index,out Vector3 center,out float radius,out bool front){center=default;radius=0;front=false;if(index<0||index>=wheels.Count)return false;var wheel=wheels[index];center=transform.TransformPoint(wheel.at+Vector3.up*wheel.compression);radius=wheel.radius;front=wheel.key.Contains("_f");return true;}
         float submergedTime;
         public string SurfaceName { get; private set; }="Gravel";
