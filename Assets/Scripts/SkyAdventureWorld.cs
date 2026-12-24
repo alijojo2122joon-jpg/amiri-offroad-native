@@ -58,9 +58,9 @@ namespace AmiriOffroad.Native {
             // Destination cap overlaps the incoming deck. Blend its south gate
             // to the same ramp rather than introduce a step at the cap's first triangle.
             if(i>0&&z<CenterZ(i)-Gate){
-                float u=Mathf.Clamp01((z-(CenterZ(i-1)+Gate))/(300f-2f*Gate));
-                float si=Mathf.Sin(Mathf.PI*u);
-                return Mathf.Lerp(Y[i-1],Y[i],u)+1.4f*si*si;
+                float rampT=Mathf.Clamp01((z-(CenterZ(i-1)+Gate))/(300f-2f*Gate));
+                float si=Mathf.Sin(Mathf.PI*rampT);
+                return Mathf.Lerp(Y[i-1],Y[i],rampT)+1.4f*si*si;
             }
             if(i==2)return Y[i]+18f*S(-25f,40f,z-CenterZ(i));
             float u=Mathf.Clamp01((z-CenterZ(i)+70f)/140f);
