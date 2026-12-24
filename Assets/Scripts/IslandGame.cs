@@ -9,7 +9,7 @@ namespace AmiriOffroad.Native {
         [Serializable] public class Lake {public float x,z,a,b,angle,level;}
         [Serializable] public class Places {public Place[] places;public Lake[] lakes;}
         MapData map; Places data; TerrainStream stream; VehicleMotor motor; Camera cam; Material water;
-        Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; IslandNavigation navigation;GaragePanel garage; float saveAt,odometer;Vector3 lastSavePoint; float fps,frameAverage; bool[] discovered;
+        Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; IslandNavigation navigation;GaragePanel garage; float saveAt,odometer;Vector3 lastSavePoint; float fps,frameAverage=1f/60f; bool[] discovered;
         IslandEnvironment environment;NativeWipers wipers;float orbit;DrivingUI ui;CameraGestures gestures;bool mainGarage;Rect keyButton,lightButton,hornButton,wiperButton,pauseButton;
         Rect wheelRect,gas,brake,gear,view,reset,quality,garageButton;Texture2D wheelImage;float wheelAngle,lastAngle,pedalGas,pedalBrake;int wheelFinger=-1,gasFinger=-1,brakeFinger=-1;const float WheelLock=390f; int qualityLevel=1; bool autoQuality=true; float autoAt=8;int fastWindows;
         string status=""; float statusUntil; GUIStyle button, label;
@@ -48,7 +48,7 @@ namespace AmiriOffroad.Native {
             for(int i=0;i<n;i++){float phi=i*2*Mathf.PI/n,u=Mathf.Cos(phi)*a,w=Mathf.Sin(phi)*b;v[i+1]=new Vector3(u*c+w*s,0,-u*s+w*c);t[3*i]=0;t[3*i+1]=(i+1)%n+1;t[3*i+2]=i+1;}
             mesh.vertices=v;mesh.triangles=t;mesh.RecalculateNormals();o.AddComponent<MeshFilter>().sharedMesh=mesh;o.AddComponent<MeshRenderer>().sharedMaterial=water;
         }
-        void ApplyQuality(int q){qualityLevel=q;if(environment)environment.Quality=q;motor.SetLowDetail(q==0);stream.Radius=q==0?2:3;stream.ForceRefresh();cam.farClipPlane=q==0?490:700;
+        void ApplyQuality(int q){qualityLevel=q;if(environment)environment.Quality=q;motor.SetLowDetail(q==0&&camMode==1);int radius=q==0?2:3;if(stream.Radius!=radius){stream.Radius=radius;stream.ForceRefresh();}cam.farClipPlane=q==0?490:700;
             RenderSettings.fogStartDistance=q==0?190:260;RenderSettings.fogEndDistance=q==0?430:630;
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp){urp.renderScale=q==0?.72f:q==1?.84f:1f;}}
         void ApplySettings(){AudioListener.volume=ui.Sound?ui.Volume:0;if(environment){environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;}}
@@ -94,7 +94,7 @@ namespace AmiriOffroad.Native {
             status="Back on the trail";statusUntil=Time.unscaledTime+4;
         }
         void Update(){
-            if(!motor)return;if(environment)motor.WeatherGrip=Mathf.Clamp(1-.15f*environment.Wet-.28f*environment.SnowCover,.6f,1);if(NativeUpdateGate.IsBlocked){motor.Throttle=0;motor.Steering=0;motor.Brake=1;ClearPointers();return;}Layout();Vector3 current=motor.transform.position;float distance=Vector3.Distance(lastSavePoint,current);if(motor.Ready&&distance<5)odometer+=distance;lastSavePoint=current;if(Time.unscaledTime>=saveAt){saveAt=Time.unscaledTime+10;SaveProgress();}
+            if(!motor)return;frameAverage=Mathf.Lerp(frameAverage,Mathf.Min(.25f,Time.unscaledDeltaTime),.04f);fps=1/Mathf.Max(.001f,frameAverage);if(environment)motor.WeatherGrip=Mathf.Clamp(1-.15f*environment.Wet-.28f*environment.SnowCover,.6f,1);if(NativeUpdateGate.IsBlocked){motor.Throttle=0;motor.Steering=0;motor.Brake=1;ClearPointers();return;}Layout();Vector3 current=motor.transform.position;float distance=Vector3.Distance(lastSavePoint,current);if(motor.Ready&&distance<5)odometer+=distance;lastSavePoint=current;if(Time.unscaledTime>=saveAt){saveAt=Time.unscaledTime+10;SaveProgress();}
             if(ui.Page==DrivingUI.Panel.Layout)ui.LayoutInput();
             if(mainGarage&&garage&&!garage.IsOpen){mainGarage=false;ui.Page=DrivingUI.Panel.MainMenu;}
             if(ui.IsBlocking||(navigation&&navigation.IsOpen)||(garage&&garage.IsOpen)){gestures.Cancel();motor.InputSuspended=true;motor.Throttle=0;motor.Steering=0;motor.Brake=1;ClearPointers();return;}motor.InputSuspended=false;gestures.Update(camMode,ui);
@@ -108,10 +108,10 @@ namespace AmiriOffroad.Native {
             for(int i=0;i<Input.touchCount;i++){Touch t=Input.GetTouch(i);Pointer(t.fingerId,new Vector2(t.position.x,Screen.height-t.position.y),t.phase==TouchPhase.Began,t.phase==TouchPhase.Canceled||t.phase==TouchPhase.Ended);}
             if(Input.touchCount==0){if(Input.GetMouseButtonDown(0)||Input.GetMouseButton(0)||Input.GetMouseButtonUp(0))Pointer(-2,new Vector2(Input.mousePosition.x,Screen.height-Input.mousePosition.y),Input.GetMouseButtonDown(0),Input.GetMouseButtonUp(0));}
             #endif
-            if(wheelFinger==-1){float ret=Mathf.Min(6,Mathf.Abs(motor.Speed)*.32f);wheelAngle*=Mathf.Exp(-Time.unscaledDeltaTime*ret);if(Mathf.Abs(wheelAngle)<.6f)wheelAngle=0;}
+            if(wheelFinger==-1){float ret=Mathf.Lerp(.75f,5.5f,Mathf.InverseLerp(0,18,Mathf.Abs(motor.Speed)));wheelAngle*=Mathf.Exp(-Time.unscaledDeltaTime*ret);if(Mathf.Abs(wheelAngle)<.6f)wheelAngle=0;}
             motor.WheelInput=Mathf.Abs(steer)<.01f;
             motor.Throttle=Mathf.Max(throttle,pedalGas);motor.Steering=Mathf.Clamp(steer+wheelAngle/WheelLock*ui.Sensitivity,-1,1);motor.Brake=Mathf.Max(stop,pedalBrake);
-            frameAverage=Mathf.Lerp(frameAverage,Time.unscaledDeltaTime,.04f);fps=1/Mathf.Max(.001f,frameAverage);
+            
             if(autoQuality&&motor.Ready&&Time.unscaledTime>autoAt){
                 autoAt=Time.unscaledTime+8;if(fps<44&&qualityLevel>0){fastWindows=0;ApplyQuality(qualityLevel-1);}else if(fps>58&&qualityLevel<1){if(++fastWindows>=3){fastWindows=0;ApplyQuality(qualityLevel+1);}}else fastWindows=0;
             }
@@ -149,8 +149,8 @@ namespace AmiriOffroad.Native {
         void LateUpdate(){
             if(!motor||!cam)return;var car=motor.transform;var p=car.position;float dt=Time.unscaledDeltaTime;
             if(ui.Page==DrivingUI.Panel.MainMenu||ui.Page==DrivingUI.Panel.Help||(garage&&garage.IsOpen)){
-                orbit+=dt*.12f;float r=garage&&garage.IsOpen?8.5f:10.8f;Vector3 focus=p+Vector3.up*1.0f;
-                Vector3 at=p+new Vector3(Mathf.Sin(orbit)*r,3.2f,Mathf.Cos(orbit)*r);cam.transform.position=Vector3.Lerp(cam.transform.position,SafeCamera(focus,at),1-Mathf.Exp(-dt*4));cam.transform.LookAt(focus);cam.fieldOfView=52;return;
+                orbit+=dt*.12f;float r=garage&&garage.IsOpen?8.5f:8.7f;Vector3 focus=p+Vector3.up*1.0f;motor.SetLowDetail(false);
+                Vector3 at=p+new Vector3(Mathf.Sin(orbit)*r,3.2f,Mathf.Cos(orbit)*r);cam.transform.position=Vector3.Lerp(cam.transform.position,SafeCamera(focus,at),1-Mathf.Exp(-dt*4));Vector3 viewRight=Vector3.Cross(Vector3.up,focus-cam.transform.position).normalized;Vector3 framed=ui.Page==DrivingUI.Panel.MainMenu?focus+viewRight*2.4f:focus;cam.transform.LookAt(framed);cam.fieldOfView=52;return;
             }
             var st=gestures.Get(camMode);Vector3 levelForward=Vector3.ProjectOnPlane(car.forward,Vector3.up).normalized;if(levelForward.sqrMagnitude<.01f)levelForward=Vector3.forward;
             Vector3 target,look;float fov;float yaw=st.Yaw*Mathf.Deg2Rad,pitch=st.Pitch*Mathf.Deg2Rad;
@@ -159,7 +159,7 @@ namespace AmiriOffroad.Native {
                 target=car.TransformPoint(at);Vector3 direction=Quaternion.Euler(-st.Pitch,st.Yaw,0)*Vector3.forward;look=car.TransformPoint(at+direction*10+Vector3.down*.3f);
                 cam.transform.position=target;cam.transform.LookAt(look,car.up);cam.fieldOfView=camMode==4?74:72;cam.nearClipPlane=camMode==4?.12f:.18f;motor.SetLowDetail(false);camYaw=car.eulerAngles.y;return;
             }
-            cam.nearClipPlane=.15f;if(qualityLevel==0)motor.SetLowDetail(true);
+            cam.nearClipPlane=.15f;motor.SetLowDetail(qualityLevel==0&&camMode==1);
             if(camMode==2){orbit+=dt*.08f;float a=car.eulerAngles.y*Mathf.Deg2Rad+Mathf.PI*.62f+Mathf.Sin(orbit)*.9f+yaw,r=10.5f*1.15f*st.Zoom;target=p+new Vector3(Mathf.Sin(a)*r,(2.4f+st.Up+Mathf.Sin(pitch)*r*.6f)*1.15f,Mathf.Cos(a)*r);look=p+Vector3.up*(1.265f+st.Up*.4f);fov=50;}
             else{camYaw=Mathf.LerpAngle(camYaw,car.eulerAngles.y,Mathf.Clamp01(dt*3.2f));bool far=camMode==1;float distance=(far?15:8.8f)*1.15f*st.Zoom;float originalPitch=Mathf.Atan2(far?7:3.6f,far?15:8.8f);float ang=Mathf.Clamp(originalPitch+pitch,-.2f,1.45f);float r=distance*Mathf.Cos(ang)/Mathf.Cos(originalPitch),h=Mathf.Sqrt(Mathf.Pow(far?15:8.8f,2)+Mathf.Pow(far?7:3.6f,2))*1.15f*st.Zoom*Mathf.Sin(ang)+st.Up;
                 float direction=(camYaw+st.Yaw)*Mathf.Deg2Rad;Vector3 shift=new Vector3(Mathf.Cos(direction)*st.Side,0,-Mathf.Sin(direction)*st.Side);target=p+new Vector3(-Mathf.Sin(direction)*r,h,-Mathf.Cos(direction)*r)+shift;look=p+levelForward*3+Vector3.up*(1.725f+st.Up*.5f)+shift;fov=58+Mathf.Min(Mathf.Abs(motor.Speed),36)*.33f;}

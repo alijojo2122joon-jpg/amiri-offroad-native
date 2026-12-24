@@ -21,7 +21,7 @@ namespace AmiriOffroad.Native {
         public Vector3 DriverCamera{get;private set;}=new Vector3(-.40f,1.52f,.05f);public Vector3 HoodCamera{get;private set;}=new Vector3(0,1.38f,1.10f);
         public float WeatherGrip=1;public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
         Light[] headlights;AudioSource effects;
-        Rigidbody body;LODGroup detailGroup;AudioSource idle,engine,gravel;float steer,steeringDemand;
+        Rigidbody body;LODGroup detailGroup;AudioSource idle,engine,gravel;float steer,steeringDemand;int forcedLOD=-2;
         static readonly string[] Keys={"wheel_fr","wheel_fl","wheel_rr","wheel_rl"};
         static readonly Vector3[] Hull={new(-.92f,.25f,-2.2f),new(.92f,.25f,-2.2f),new(-.92f,.25f,2.2f),new(.92f,.25f,2.2f),new(-.94f,1.35f,-1.2f),new(.94f,1.35f,-1.2f),new(-.94f,1.5f,1.2f),new(.94f,1.5f,1.2f)};
         float Level(float x,float z)=>WaterLevel!=null?WaterLevel(x,z):0;
@@ -72,7 +72,7 @@ namespace AmiriOffroad.Native {
             }
         }
         AudioSource Loop(string clip,float volume){var a=gameObject.AddComponent<AudioSource>();a.clip=Resources.Load<AudioClip>("Audio/"+clip);a.loop=true;a.spatialBlend=0;a.volume=volume;if(a.clip)a.Play();return a;}
-        public void SetLowDetail(bool low){if(detailGroup)detailGroup.ForceLOD(low?1:-1);}
+        public void SetLowDetail(bool low){int lod=low?1:-1;if(detailGroup&&forcedLOD!=lod){detailGroup.ForceLOD(lod);forcedLOD=lod;}}
         public void ResetAt(Vector3 p,float yaw=0){Settle(p,yaw);Speed=0;steer=0;steeringDemand=0;reverseHold=0;autoReverse=false;Gear=1;foreach(var w in wheels){w.compression=0;w.spin=0;}}
         void Settle(Vector3 p,float yaw){
             body.isKinematic=true;body.useGravity=false;Vector3 n=Normal(p.x,p.z);Vector3 f=Quaternion.Euler(0,yaw,0)*Vector3.forward;
@@ -108,7 +108,12 @@ namespace AmiriOffroad.Native {
             if(EngineOn&&!InputSuspended&&Gear==1&&brake>.3f&&gas<.1f&&Mathf.Abs(Speed)<.35f){reverseHold+=dt;if(reverseHold>.45f){Gear=-1;autoReverse=true;reverseHold=0;}}else reverseHold=0;
             if(EngineOn&&!InputSuspended&&Gear==-1&&autoReverse){if(gas>.3f&&Speed>-.6f){Gear=1;autoReverse=false;}else{float g=gas;gas=brake;brake=g;}}
             steer=Mathf.Lerp(steer,Mathf.Clamp(Steering,-1,1),Mathf.Min(1,dt*(WheelInput?14:5)));
-            steeringDemand=steer*.6f/(WheelInput?1:1+Speed*Speed/300f);
+            // Low-speed off-road articulation is unchanged; gradually reduce full-lock
+            // at road speed so a touch-wheel swipe cannot instantly overturn the Cruiser.
+            float speed=Mathf.Abs(Speed);
+            float roadLimit=Mathf.Lerp(1f,.42f,Mathf.SmoothStep(0,1,Mathf.InverseLerp(8,32,speed)));
+            float keyboardLimit=1/(1+Speed*Speed/300f);
+            steeringDemand=steer*.6f*(WheelInput?roadLimit:keyboardLimit);
             float count=Mathf.Max(1,wheels.Count),staticLoad=body.mass*9.81f/count;
             float travel=Tuning!=null?Tuning.Travel:.27f;
             float spring=22f*.93f*body.mass*(Tuning!=null?Tuning.SpringFactor:1),preload=staticLoad/spring,damper=2*Mathf.Sqrt(spring*body.mass/count)*.72f;
