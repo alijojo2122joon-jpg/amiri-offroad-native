@@ -55,6 +55,7 @@ namespace AmiriOffroad.Native.Editor {
             MaterialAsset("Waterfall","Amiri/IslandWaterfall",new Color(.66f,.86f,.91f,1));
             MaterialAsset("ForestStream","Amiri/ForestStream",new Color(.19f,.47f,.44f,1));
             MaterialAsset("ForestAtmosphere","Amiri/ForestAtmosphere",Color.white);
+            MaterialAsset("CloudOcean","Amiri/CloudOcean",Color.white);
             MaterialAsset("CoastalLimestone","Amiri/CoastalLimestone",new Color(.92f,.93f,.91f,1));
             MaterialAsset("IslandBeacon","Amiri/OriginalIslandBeacon",new Color(1,.79f,.29f,.30f));
             // Ensure imported FBX materials use a supported URP shader, keeping imported textures.

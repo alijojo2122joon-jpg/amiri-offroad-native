@@ -16,7 +16,7 @@ namespace AmiriOffroad.Native {
         Material terrainMat,roadMat;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot(){NativeUpdateGate.CheckThenLaunch(Launch);}
-        static void Launch(){if(FindAnyObjectByType<IslandGame>()==null)new GameObject("Amiri Offroad | Island prototype").AddComponent<IslandGame>();}
+        static void Launch(){WorldModeMenu.Open();}
         void Start(){
             ui=new DrivingUI();ui.Page=DrivingUI.Panel.MainMenu;gestures=new CameraGestures();wheelImage=Resources.Load<Texture2D>("HUD/SteeringWheel");Application.targetFrameRate=60; QualitySettings.vSyncCount=0;Time.fixedDeltaTime=1f/50;
             Screen.sleepTimeout=SleepTimeout.NeverSleep;

@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+namespace AmiriOffroad.Native {
+    // All geometry attaches to the floating island root; there is deliberately
+    // no collider, terrain plane or sea level below these scenic hanging falls.
+    public sealed class SkyIslandDecor : MonoBehaviour {
+        readonly List<Mesh> owned=new List<Mesh>();
+        readonly List<Vector3> water=new List<Vector3>(650),rocks=new List<Vector3>(500),leaf=new List<Vector3>(480),pools=new List<Vector3>(100);
+        readonly List<Vector2> wu=new List<Vector2>(650),ru=new List<Vector2>(500),lu=new List<Vector2>(480),pu=new List<Vector2>(100);
+        readonly List<Color> wc=new List<Color>(650),rc=new List<Color>(500),lc=new List<Color>(480),pc=new List<Color>(100);
+        readonly List<Vector3> ln=new List<Vector3>(480);
+        readonly List<int> wt=new List<int>(3300),rt=new List<int>(2500),lt=new List<int>(800),pt=new List<int>(400);
+        const int Cols=5,FeederRows=8,FallRows=34;
+        Vector3 center; float radius;int stage;Func<float,float,bool> onIsland;Func<float,float,float> topHeight;
+        public static void Populate(Transform parent,int stage,Vector3 center,float radius,Material terrain,Func<float,float,bool> onIsland,Func<float,float,float> topHeight){
+            if(!parent||onIsland==null||topHeight==null)return;
+            var o=new GameObject("Hanging falls and rim vines");o.transform.SetParent(parent,false);
+            var d=o.AddComponent<SkyIslandDecor>();d.stage=stage;d.center=center;d.radius=radius;d.onIsland=onIsland;d.topHeight=topHeight;
+            d.Build(terrain);
+            // Do not retain world callbacks after build; island/decor lifecycle is
+            // managed by the parent stage's streaming root.
+            d.onIsland=null;d.topHeight=null;
+        }
+        static Vector2 Dir(float a)=>new Vector2(Mathf.Cos(a),Mathf.Sin(a));
+        static bool Finite(float h)=>!float.IsNaN(h)&&!float.IsInfinity(h);
+        Vector2 C=>new Vector2(center.x,center.z);
+        bool Clear(Vector2 p)=>Mathf.Abs(p.x-center.x)>31&&Mathf.Abs(p.y-center.z)<69;
+        bool Top(Vector2 p,out float h){h=0;if(!onIsland(p.x,p.y))return false;h=topHeight(p.x,p.y);return Finite(h);}
+        bool Rim(float a,out Vector2 p,out float h){
+            p=C;h=0;Vector2 dir=Dir(a);float last=0;
+            // Locate actual edge of the loaded triangular top, not an assumed
+            // circle. Short binary refinement follows the polygonal rim.
+            for(float r=1;r<radius*1.7f;r+=1.75f){
+                if(Top(C+dir*r,out float ignored)){last=r;continue;}
+                if(last<radius*.42f)continue;
+                float lo=last,hi=r;
+                for(int k=0;k<8;k++){float m=(lo+hi)*.5f;if(Top(C+dir*m,out float dummy))lo=m;else hi=m;}
+                p=C+dir*(lo-.35f);
+                return Clear(p)&&Top(p,out h);
+            }
+            return false;
+        }
+        Vector3 Local(Vector2 p,float h)=>transform.InverseTransformPoint(new Vector3(p.x,h,p.y));
+        void WaterVertex(Vector2 p,float h,float u,float v,float foam,float alpha){water.Add(Local(p,h));wu.Add(new Vector2(u,v));wc.Add(new Color(foam,.6f,0,alpha));}
+        void Grid(List<int> t,int start,int rows,int cols){
+            for(int j=0;j<rows-1;j++)for(int i=0;i<cols-1;i++){
+                int a=start+j*cols+i,b=a+cols;
+                t.Add(a);t.Add(b);t.Add(a+1);t.Add(a+1);t.Add(b);t.Add(b+1);
+            }
+        }
+        // Every upper lip column is traced all the way to its own polygon edge.
+        // On a jagged edge, move a failed sample inward up to 3m.
+        bool SafeTop(ref Vector2 p,Vector2 inward,out float h){
+            for(int i=0;i<=6;i++){if(Top(p,out h))return true;p+=inward*.50f;}
+            h=0;return false;
+        }
+        void AddFall(float angle,int index){
+            Vector2 rim;float rimY;if(!Rim(angle,out rim,out rimY))return;
+            Vector2 dir=Dir(angle),side=new Vector2(-dir.y,dir.x);
+            float width=4.5f+((stage+index)%3)*.65f;
+            // Try source lengths from 11m to 4m. Only create a feeder where
+            // interior surface is not below the edge, otherwise start at rim.
+            float length=0;
+            foreach(float l in new[]{11f,8f,5f}){
+                bool ok=true;float prev=0;
+                for(int j=0;j<5;j++){
+                    Vector2 q=rim-dir*(l*(1-j/4f));
+                    if(!Clear(q)||!Top(q,out float y)||(j>0&&y>prev+.45f)){ok=false;break;}prev=y;
+                }
+                if(ok){length=l;break;}
+            }
+            int start=water.Count,rows=0;var lip=new Vector2[Cols];var lipHeight=new float[Cols];var ready=true;
+            // Locate mouth at each angular column to avoid detached/blocked lip.
+            for(int i=0;i<Cols;i++){
+                float u=i/(Cols-1f),off=(u-.5f)*width;
+                float ca=angle+off/Mathf.Max(25,Vector2.Distance(C,rim));
+                if(!Rim(ca,out lip[i],out lipHeight[i])){ready=false;break;}
+            }
+            if(!ready)return;
+            if(length>0){
+                for(int j=0;j<FeederRows;j++){
+                    float t=j/(FeederRows-1f),w=Mathf.Lerp(.55f,1,t);
+                    for(int i=0;i<Cols;i++){
+                        float u=i/(Cols-1f);Vector2 p=Vector2.Lerp(rim,lip[i],w)-dir*(length*(1-t));
+                        if(!SafeTop(ref p,-dir,out float h)){p=lip[i];h=lipHeight[i];}
+                        float alpha=Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.25f,t));
+                        WaterVertex(p,h+.35f,u,t*length/7,.34f,alpha);
+                    }
+                    rows++;
+                }
+                // Native mossy rocks frame the short source gullies, below
+                // the car's clear central path and clear of bridge gates.
+                for(int j=0;j<3;j++){
+                    float t=.18f+j*.30f;Vector2 p=rim-dir*(length*(1-t));
+                    for(int k=-1;k<=1;k+=2){
+                        Vector2 q=p+side*k*(width*.5f+.92f);
+                        if(Clear(q)&&Top(q,out float y))Rock(q,y,.65f+.17f*((j+index)%3),.52f+.12f*((stage+j)%3),stage*37+j*3+k);
+                    }
+                }
+                TryPool(rim-dir*length,stage+index);
+            }else{
+                // Short connected lip, not an artificial uphill river.
+                for(int i=0;i<Cols;i++){
+                    float u=i/(Cols-1f);WaterVertex(lip[i],lipHeight[i]+.36f,u,0,.62f,.72f);
+                }
+                rows++;
+            }
+            // Drop curtain outside shell. Its first row joins the true mouth;
+            // it bows outward and narrows, then breaks into soft cloud at 80m.
+            float bottom=78f;
+            for(int j=0;j<FallRows;j++){
+                float t=j/(FallRows-1f),ww=Mathf.Lerp(1,.70f,Mathf.Sin(t*Mathf.PI*.70f))+.25f*t*t*t;
+                float meanLip=0;for(int k=0;k<Cols;k++)meanLip+=lipHeight[k]/Cols;
+                float y=Mathf.Lerp(meanLip-.45f,bottom,t);
+                float forward=1.20f+Mathf.Lerp(0,5.3f,Mathf.SmoothStep(0,1,t));
+                float wiggle=Mathf.Sin(t*5.7f+stage*.75f+index)*1.6f*t;
+                for(int i=0;i<Cols;i++){
+                    float u=i/(Cols-1f);
+                    Vector2 p=Vector2.Lerp(rim,lip[i],ww)+dir*(forward+Mathf.Sin(u*Mathf.PI)*(.16f+.55f*t))+side*wiggle;
+                    float h=y+(lipHeight[i]-meanLip)*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.18f,t)));
+                    float alpha=Mathf.SmoothStep(0,1,Mathf.InverseLerp(80,107,h));
+                    // Broken lower edge across the width, never a hard endpoint.
+                    alpha*=Mathf.Lerp(1,.72f+.28f*Mathf.Sin(u*11+stage),t*t*t);
+                    WaterVertex(p,h,u,(length+Mathf.Max(0,meanLip-h))/7,.68f+.28f*t,alpha);
+                }
+                rows++;
+            }
+            Grid(wt,start,rows,Cols);
+        }
+        void TryPool(Vector2 p,int seed){
+            // Only add a tiny horizontal pool if there genuinely is a natural
+            // bowl on the island top; otherwise feeder is enough.
+            if(!Top(p,out float y))return;
+            float rimMin=float.MaxValue;const int n=16;float r=2.2f+.25f*(seed%3);
+            for(int i=0;i<n;i++){
+                Vector2 q=p+Dir(i*2*Mathf.PI/n)*r;
+                if(!Clear(q)||!Top(q,out float h))return;rimMin=Mathf.Min(rimMin,h);
+            }
+            if(rimMin<y+.28f)return;
+            float level=Mathf.Min(y+.5f,rimMin-.04f);
+            int start=pools.Count;PoolV(p,level,1);
+            for(int row=1;row<=2;row++)for(int i=0;i<n;i++){
+                Vector2 q=p+Dir(i*2*Mathf.PI/n)*(r*row/2f);
+                float h=topHeight(q.x,q.y);
+                float opacity=Finite(h)?Mathf.SmoothStep(0,1,Mathf.InverseLerp(.02f,.26f,level-h)):0;PoolV(q,level,opacity);
+            }
+            for(int i=0;i<n;i++){int a=start+1+i,b=start+1+(i+1)%n;pt.Add(start);pt.Add(b);pt.Add(a);int c=a+n,d=b+n;pt.Add(a);pt.Add(b);pt.Add(c);pt.Add(c);pt.Add(b);pt.Add(d);}
+        }
+        void PoolV(Vector2 p,float level,float alpha){pools.Add(Local(p,level));pu.Add(p*.25f);pc.Add(new Color(1,.3f,.6f,alpha));}
+        void Rock(Vector2 p,float baseY,float r,float h,int seed){
+            const int n=7;int start=rocks.Count;
+            for(int tier=0;tier<3;tier++)for(int j=0;j<n;j++){
+                float a=j*2*Mathf.PI/n,rad=r*(tier==0?.8f:tier==1?1:.40f)*(1+.12f*Mathf.Sin(seed*2.7f+j*4.2f+tier));
+                Vector2 q=p+Dir(a)*rad;float y=baseY+(tier==0?-.22f*h:tier==1?.40f*h:h);
+                rocks.Add(Local(q,y));ru.Add(Vector2.zero);
+                rc.Add(Color.Lerp(new Color(.35f,.38f,.34f,1),new Color(.22f,.33f,.18f,1),tier*.40f));
+            }
+            for(int k=0;k<2;k++)for(int j=0;j<n;j++){int a=start+k*n+j,b=a+n,c=start+k*n+(j+1)%n,d=c+n;rt.Add(a);rt.Add(b);rt.Add(c);rt.Add(c);rt.Add(b);rt.Add(d);}
+            int top=rocks.Count;rocks.Add(Local(p,baseY+h*1.09f));ru.Add(Vector2.zero);rc.Add(new Color(.23f,.34f,.18f,1));
+            for(int j=0;j<n;j++){rt.Add(top);rt.Add(start+2*n+(j+1)%n);rt.Add(start+2*n+j);}
+        }
+        void AddVine(float angle,int seed){
+            if(!Rim(angle,out Vector2 rim,out float h))return;
+            Vector2 dir=Dir(angle),side=new Vector2(-dir.y,dir.x);float length=19+Mathf.Abs(Mathf.Sin(seed*2.1f))*18;
+            const int rows=9,around=5;int start=rocks.Count;Vector2 p=rim;
+            for(int j=0;j<rows;j++){
+                float t=j/(rows-1f),y=h+.17f-length*t;
+                p=rim+dir*(.60f+3.0f*Mathf.SmoothStep(0,1,t))+side*(Mathf.Sin(t*7.4f+seed)*1.35f*t);
+                float thickness=Mathf.Lerp(.16f,.045f,t);
+                for(int k=0;k<around;k++){
+                    Vector2 q=p+Dir(k*2*Mathf.PI/around)*thickness;
+                    rocks.Add(Local(q,y));ru.Add(Vector2.zero);rc.Add(new Color(.185f,.255f,.135f,1));
+                }
+                if(j>0&&j<rows-1){
+                    // Two crossed cutout foliage cards using the existing
+                    // leaf-atlas quadrant, mobile silhouette without sprites.
+                    float size=Mathf.Lerp(2.4f,1.3f,t)*(1+.17f*Mathf.Sin(j*2.71f+seed));
+                    LeafCard(p,y,side,size,seed+j);LeafCard(p,y,dir,size*.82f,seed+j+2);
+                }
+            }
+            for(int j=0;j<rows-1;j++)for(int i=0;i<around;i++){
+                int a=start+j*around+i,b=a+around,c=start+j*around+(i+1)%around,d=c+around;
+                rt.Add(a);rt.Add(c);rt.Add(b);rt.Add(c);rt.Add(d);rt.Add(b);
+            }
+        }
+        void LeafCard(Vector2 p,float y,Vector2 axis,float s,int seed){
+            Vector2 a=p-axis*s*.52f,b=p+axis*s*.52f;float v=s*.58f;int j=leaf.Count;
+            leaf.Add(Local(a,y-v));leaf.Add(Local(b,y-v*.82f));leaf.Add(Local(b,y+v));leaf.Add(Local(a,y+v));
+            lu.Add(new Vector2(.07f,.51f));lu.Add(new Vector2(.49f,.51f));lu.Add(new Vector2(.49f,.99f));lu.Add(new Vector2(.07f,.99f));
+            Vector3 n=transform.InverseTransformDirection(new Vector3(-axis.y,.25f,axis.x).normalized);
+            float tint=.77f+.15f*Mathf.Sin(seed*3.1f);
+            for(int k=0;k<4;k++){ln.Add(n);lc.Add(new Color(tint,tint*1.09f,tint*.87f,1));}
+            lt.Add(j);lt.Add(j+1);lt.Add(j+2);lt.Add(j);lt.Add(j+2);lt.Add(j+3);
+        }
+        void MeshPart(string name,List<Vector3> v,List<Vector2> u,List<Color> c,List<int> t,Material mat,List<Vector3> normals=null){
+            if(!mat||v.Count==0||t.Count==0)return;
+            var m=new Mesh{name=name};m.SetVertices(v);m.SetUVs(0,u);m.SetColors(c);m.SetTriangles(t,0);
+            if(normals!=null)m.SetNormals(normals);else m.RecalculateNormals();
+            m.RecalculateBounds();m.UploadMeshData(true);owned.Add(m);
+            var o=new GameObject(name);o.transform.SetParent(transform,false);
+            o.AddComponent<MeshFilter>().sharedMesh=m;var mr=o.AddComponent<MeshRenderer>();mr.sharedMaterial=mat;
+            mr.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;mr.receiveShadows=false;
+        }
+        void Build(Material terrain){
+            float offset=(stage%3-1)*.067f;
+            float a=.43f+offset,b=Mathf.PI+.49f-offset;
+            AddFall(a,0);AddFall(b,1);
+            for(int k=0;k<2;k++){
+                float ang=k==0?a:b;
+                foreach(float d in new[]{-.16f,-.095f,.095f,.16f})AddVine(ang+d,stage*15+k*7+Mathf.RoundToInt(d*100+16));
+            }
+            MeshPart("Cliff water flowing into clouds",water,wu,wc,wt,Resources.Load<Material>("Materials/Waterfall"));
+            MeshPart("Rim stone and hanging vines",rocks,ru,rc,rt,terrain);
+            MeshPart("Trailing forest leaves",leaf,lu,lc,lt,Resources.Load<Material>("Materials/OriginalWoodland"));
+            MeshPart("Natural source pools",pools,pu,pc,pt,Resources.Load<Material>("Materials/ForestStream"));
+            water.Clear();wu.Clear();wc.Clear();wt.Clear();rocks.Clear();ru.Clear();rc.Clear();rt.Clear();leaf.Clear();lu.Clear();lc.Clear();lt.Clear();ln.Clear();pools.Clear();pu.Clear();pc.Clear();pt.Clear();
+        }
+        void OnDestroy(){foreach(var m in owned)if(m)Destroy(m);owned.Clear();}
+    }
+}

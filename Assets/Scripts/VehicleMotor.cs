@@ -4,7 +4,7 @@ using UnityEngine;
 namespace AmiriOffroad.Native {
     // Four-wheel native forces using the original Cruiser's normalized spring and inertial constants.
     public sealed class VehicleMotor : MonoBehaviour {
-        public MapData Map; public TerrainStream Stream;public VolumeSnow Snow;
+        public MapData Map; public TerrainStream Stream;public VolumeSnow Snow;public SkyAdventureWorld Sky;
         public float Throttle,Steering,Brake,Speed;public bool WheelInput,InputSuspended;
         public int Gear=1;public bool Ready;
         bool autoReverse;float reverseHold;
@@ -30,10 +30,11 @@ namespace AmiriOffroad.Native {
         static readonly string[] Keys={"wheel_fr","wheel_fl","wheel_rr","wheel_rl"};
         static readonly Vector3[] Hull={new(-.92f,.25f,-2.2f),new(.92f,.25f,-2.2f),new(-.92f,.25f,2.2f),new(.92f,.25f,2.2f),new(-.94f,1.35f,-1.2f),new(.94f,1.35f,-1.2f),new(-.94f,1.5f,1.2f),new(.94f,1.5f,1.2f)};
         float Level(float x,float z)=>WaterLevel!=null?WaterLevel(x,z):0;
-        float Ground(float x,float z){float h=Stream!=null?Stream.PhysicalHeight(x,z):Map.Ground(x,z),wl=Level(x,z);return wl>100&&z>850&&h<wl?wl:h+(Snow?Snow.CompressedDepth(x,z):0);}
-        Vector3 Normal(float x,float z){const float d=1.2f;return new Vector3(Ground(x-d,z)-Ground(x+d,z),2*d,Ground(x,z-d)-Ground(x,z+d)).normalized;}
-        public void Init(MapData map,TerrainStream stream,Vector3 spawn,GameObject model,GameObject low){
-            Map=map;Stream=stream;transform.position=spawn;Tuning=new CarTuning();
+        float Ground(float x,float z){if(Sky)return Sky.Sample(x,z,out float skyHeight,out _)?skyHeight:-1000f;float h=Stream!=null?Stream.PhysicalHeight(x,z):Map.Ground(x,z),wl=Level(x,z);return wl>100&&z>850&&h<wl?wl:h+(Snow?Snow.CompressedDepth(x,z):0);}
+        Vector3 Normal(float x,float z){if(Sky)return Sky.Sample(x,z,out _,out Vector3 n)?n:Vector3.up;const float d=1.2f;return new Vector3(Ground(x-d,z)-Ground(x+d,z),2*d,Ground(x,z-d)-Ground(x,z+d)).normalized;}
+        IslandTerrainPhysics.Surface SurfaceAt(float x,float z)=>Sky?(Sky.IsRoad(x,z)?IslandTerrainPhysics.Surface.Gravel:IslandTerrainPhysics.Surface.Grass):IslandTerrainPhysics.Classify(Map,x,z,Level(x,z));
+        public void Init(MapData map,TerrainStream stream,Vector3 spawn,GameObject model,GameObject low,SkyAdventureWorld sky=null){
+            Map=map;Stream=stream;Sky=sky;transform.position=spawn;Tuning=new CarTuning();
             body=gameObject.AddComponent<Rigidbody>();body.mass=2200;body.centerOfMass=new Vector3(0,.55f,0);body.automaticInertiaTensor=false;body.inertiaTensorRotation=Quaternion.identity;
             // A colliderless Rigidbody otherwise uses (1,1,1) kg*m². Match original vehicle's normalized inertia, scaled by mass.
             body.inertiaTensor=new Vector3(4780,4525,1760);body.isKinematic=true;body.useGravity=false;body.interpolation=RigidbodyInterpolation.Interpolate;body.linearDamping=IslandTerrainPhysics.LinearDamping;body.angularDamping=.22f;body.maxAngularVelocity=3.5f;
@@ -45,7 +46,7 @@ namespace AmiriOffroad.Native {
             headlights=new Light[2];for(int i=0;i<2;i++){var go=new GameObject("Cruiser headlight");go.transform.SetParent(transform,false);go.transform.localPosition=new Vector3(i==0?-.78f:.78f,.88f,2.35f);go.transform.localRotation=Quaternion.Euler(4,0,0);var light=go.AddComponent<Light>();light.type=LightType.Spot;light.range=38;light.spotAngle=52;light.intensity=2.5f;light.color=new Color(1,.92f,.77f);light.shadows=LightShadows.None;light.enabled=false;headlights[i]=light;}
             CacheLamps(visual);CachePaint();UpdateLamps();
 
-            Settle(spawn,0);ApplyTuning();
+            Settle(spawn,Sky&&Sky.Forward.sqrMagnitude>.01f?Quaternion.LookRotation(Sky.Forward).eulerAngles.y:0);ApplyTuning();
         }
         public void ApplyTuning(){
             if(Tuning==null)return;MaxSpeed=Tuning.MaxSpeed;if(tintBlock==null)tintBlock=new MaterialPropertyBlock();
@@ -217,16 +218,18 @@ namespace AmiriOffroad.Native {
         void OnDestroy(){Shader.SetGlobalVector(BeamLeft,Vector4.zero);if(tracks)Destroy(tracks.gameObject);}
         float WheelSteer(Wheel w){float angle=steeringDemand;if(Mathf.Abs(angle)<.001f)return angle;const float wb=2.82f;float radius=wb/Mathf.Tan(Mathf.Abs(angle));float actual=Mathf.Atan(wb/Mathf.Max(1.2f,radius-Mathf.Sign(angle)*w.at.x))*Mathf.Sign(angle);return Mathf.Lerp(angle,actual,.65f);}
         void Update(){bool blocked=NativeUpdateGate.IsBlocked;if(effects)effects.mute=blocked;if(audioMixer&&(!Ready||blocked))audioMixer.Tick(780,0,0,EngineOn,CabinAudio,IslandTerrainPhysics.Surface.Grass,false,blocked,Time.unscaledDeltaTime);}
+        public void RescueSky(bool resetStage=true){if(!Sky)return;if(resetStage)Sky.ResetStage(Sky.CurrentStage);Vector3 d=Sky.Forward;ResetAt(Sky.Spawn,d.sqrMagnitude>.01f?Quaternion.LookRotation(d).eulerAngles.y:0);}
         void FixedUpdate(){
-            if(Map==null||body==null)return;float dt=Time.fixedDeltaTime;Vector3 p=body.position;
-            if(!Map.Contains(p.x,p.z)){ResetAt(new Vector3(0,Ground(0,-1900)+.18f,-1900));return;}
-            Ready=Stream.ReadyAt(p);
+            if((Map==null&&!Sky)||body==null)return;float dt=Time.fixedDeltaTime;Vector3 p=body.position;
+            if(!Sky&&!Map.Contains(p.x,p.z)){ResetAt(new Vector3(0,Ground(0,-1900)+.18f,-1900));return;}
+            Ready=Sky||Stream.ReadyAt(p);
             if(!Ready){if(!body.isKinematic){body.isKinematic=true;body.useGravity=false;}Speed=0;return;}
             if(body.isKinematic){body.isKinematic=false;body.useGravity=true;body.linearVelocity=Vector3.zero;body.angularVelocity=Vector3.zero;}
-            float safeH=Ground(p.x,p.z);if(!Map.Contains(p.x,p.z)||p.y<safeH-3||!float.IsFinite(p.y)){ResetAt(new Vector3(0,Ground(0,-1900)+.18f,-1900));return;}
-            if(safeH<-.7f){ResetAt(new Vector3(0,Ground(0,-1900)+.18f,-1900));return;}
+            float safeH=Ground(p.x,p.z);
+            if(Sky){if(!float.IsFinite(p.x)||!float.IsFinite(p.y)||!float.IsFinite(p.z)||(safeH>-999f&&p.y<safeH-3f)||p.y<Mathf.Max(78f,Sky.Spawn.y-75f)){RescueSky();return;}}
+            else if(!Map.Contains(p.x,p.z)||p.y<safeH-3||!float.IsFinite(p.y)||safeH<-.7f){ResetAt(new Vector3(0,Ground(0,-1900)+.18f,-1900));return;}
             Quaternion rot=body.rotation;Vector3 up=rot*Vector3.up,forward=rot*Vector3.forward,right=rot*Vector3.right;
-            body.linearVelocity=Stream.ClipObstacleMotion(p,forward,body.linearVelocity,dt);
+            if(!Sky)body.linearVelocity=Stream.ClipObstacleMotion(p,forward,body.linearVelocity,dt);
             Speed=Vector3.Dot(body.linearVelocity,forward);
             float gas=EngineOn?Mathf.Clamp01(Throttle):0,brake=Mathf.Clamp01(Brake);
             // Same easy automatic reverse convention as the old game. The gear button still selects explicitly.
@@ -249,9 +252,10 @@ namespace AmiriOffroad.Native {
             if(gas<.05f&&brake<.05f){if(Gear==1&&Speed>1.5f)drive-=1.4f*Mathf.Clamp(Speed/12,.3f,1);else if(Gear==-1&&Speed< -1.5f)drive+=1.4f*Mathf.Clamp(-Speed/12,.3f,1);}
             if(Gear==1&&Speed>MaxSpeed-2f&&gas>.05f)drive=Mathf.Lerp(drive,0,Mathf.InverseLerp(MaxSpeed-2f,MaxSpeed+1f,Speed));
             if(Speed>MaxSpeed)drive-=Mathf.Min(8,Speed-MaxSpeed);
-            GroundedWheels=0;var centerSurface=IslandTerrainPhysics.Classify(Map,p.x,p.z,Level(p.x,p.z));if(Snow&&Snow.UncompressedDepth(p.x,p.z)>.055f)centerSurface=IslandTerrainPhysics.Surface.Snow;SurfaceName=centerSurface.ToString();
+            GroundedWheels=0;var centerSurface=SurfaceAt(p.x,p.z);if(Snow&&Snow.UncompressedDepth(p.x,p.z)>.055f)centerSurface=IslandTerrainPhysics.Surface.Snow;SurfaceName=centerSurface.ToString();
             for(int wi=0;wi<wheels.Count;wi++){var w=wheels[wi];
                 Vector3 wc=p+rot*w.at;float ground=Ground(wc.x,wc.z);
+                if(Sky&&wc.y<ground-1.5f){if(tracks)tracks.ResetWheel(wi);continue;}
                 float compression=ground+w.radius-wc.y+preload;w.compression=Mathf.Lerp(w.compression,Mathf.Clamp(compression-preload,-travel,travel),Mathf.Min(1,dt*15));
                 if(compression<=0||up.y<.3f){if(tracks)tracks.ResetWheel(wi);if(Snow)Snow.ReleaseWheel(wi);continue;}GroundedWheels++;
                 Vector3 normal=Normal(wc.x,wc.z);Vector3 contact=new(wc.x,ground,wc.z);
@@ -260,7 +264,7 @@ namespace AmiriOffroad.Native {
                 float load=Mathf.Clamp(spring*Mathf.Min(compression,maxCompression)-damper*vn+spring*6*Mathf.Max(0,compression-maxCompression),0,staticLoad*3.3f);
                 body.AddForceAtPosition(normal*load,contact,ForceMode.Force);
                 float angle=w.key.Contains("_f")?WheelSteer(w)*Mathf.Rad2Deg:0;Vector3 fw=Quaternion.AngleAxis(angle,up)*forward;fw=Vector3.ProjectOnPlane(fw,normal).normalized;Vector3 rt=Vector3.Cross(normal,fw).normalized;
-                float fwd=Vector3.Dot(velocity,fw),side=Vector3.Dot(velocity,rt);var surface=IslandTerrainPhysics.Classify(Map,wc.x,wc.z,Level(wc.x,wc.z));float snowDepth=Snow?Snow.UncompressedDepth(wc.x,wc.z):0;if(snowDepth>.055f){surface=IslandTerrainPhysics.Surface.Snow;Snow.Press(wi,wc.x,wc.z);SurfaceName="Snow";}else if(Snow)Snow.ReleaseWheel(wi);float loose=IslandTerrainPhysics.Loose(surface);
+                float fwd=Vector3.Dot(velocity,fw),side=Vector3.Dot(velocity,rt);var surface=SurfaceAt(wc.x,wc.z);float snowDepth=Snow?Snow.UncompressedDepth(wc.x,wc.z):0;if(snowDepth>.055f){surface=IslandTerrainPhysics.Surface.Snow;Snow.Press(wi,wc.x,wc.z);SurfaceName="Snow";}else if(Snow)Snow.ReleaseWheel(wi);float loose=IslandTerrainPhysics.Loose(surface);
                 float pressure=Tuning!=null?Tuning.Pressure:1;
                 float fx=body.mass*(drive/count-fwd*(.008f+.15f*loose+(1-pressure)*.05f));if(snowDepth>.055f)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*snowDepth*1.8f/count,Mathf.Abs(fwd)*body.mass*8/count);
                 if(brake>.01f||Gear==2)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*(Tuning!=null?Tuning.Brake:13f)/count*Mathf.Max(brake,Gear==2?1:0),Mathf.Abs(fwd)*body.mass*10/count);
@@ -274,12 +278,12 @@ namespace AmiriOffroad.Native {
             }
             // Sample body corners to prevent nose/roof tunnelling without building a vast collider world.
             foreach(Vector3 q in Hull){
-                Vector3 h=p+rot*q;float dep=Ground(h.x,h.z)-h.y;if(dep<=0)continue;
+                Vector3 h=p+rot*q;float dep=Ground(h.x,h.z)-h.y;if(dep<=0||(Sky&&dep>2f))continue;
                 Vector3 normal=Normal(h.x,h.z),vel=body.GetPointVelocity(h);float v=Vector3.Dot(vel,normal);float f=Mathf.Clamp(body.mass*(70*Mathf.Min(.2f,dep)-9*v),0,body.mass*5);
                 body.AddForceAtPosition(normal*f-Vector3.ProjectOnPlane(vel,normal)*body.mass*.6f,h,ForceMode.Force);
             }
             body.AddForce(-forward*body.mass*IslandTerrainPhysics.AirDrag*Speed*Mathf.Abs(Speed),ForceMode.Force);
-            body.AddForce(Stream.ObstacleForce(p,forward,body.linearVelocity,body.mass),ForceMode.Force);
+            if(!Sky)body.AddForce(Stream.ObstacleForce(p,forward,body.linearVelocity,body.mass),ForceMode.Force);
             if(GroundedWheels>0){Vector3 spin=body.angularVelocity;body.AddTorque(-right*Vector3.Dot(spin,right)*4780*.85f-forward*Vector3.Dot(spin,forward)*1760*.85f-up*Vector3.Dot(spin,up)*4525*.35f,ForceMode.Force);}
             if(cabinSteering)cabinSteering.localRotation=Quaternion.AngleAxis(-steer*390f,new Vector3(0,-.408f,.913f).normalized);
             foreach(var w in visuals){w.steer.localPosition=w.neutralAt+Vector3.up*w.wheel.compression;if(w.front)w.steer.localRotation=w.neutral*Quaternion.Euler(0,WheelSteer(w.wheel)*Mathf.Rad2Deg,0);w.roll.localRotation=Quaternion.Euler(w.wheel.spin,0,0);}

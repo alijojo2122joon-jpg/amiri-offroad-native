@@ -15,6 +15,7 @@ Shader "Amiri/MobileSky" {
  #include "WorldLighting.hlsl"
  struct A{float4 pos:POSITION;};struct V{float4 pos:SV_POSITION;float3 ray:TEXCOORD0;};
  TEXTURE2D(_Detail);SAMPLER(sampler_Detail);
+ float4 _AmiriCloudSeaSky;
  CBUFFER_START(UnityPerMaterial)
  half4 _Top,_Mid,_Horizon,_SunTint,_CloudLight,_CloudShade;
  float4 _SunDirection;half _SunVisible,_MoonVisible,_CloudCoverage,_SkyQuality;
@@ -22,7 +23,7 @@ Shader "Amiri/MobileSky" {
  V vert(A i){V o;o.pos=TransformObjectToHClip(i.pos.xyz);o.ray=i.pos.xyz;return o;}
  half4 frag(V i):SV_Target{
   float3 p=normalize(i.ray);
-  if(p.y<0)return half4(AmiriColorGrade(lerp(_Horizon.rgb,_Horizon.rgb*.60,saturate(-p.y*3))),1);
+  if(p.y<0){half3 lower=lerp(_Horizon.rgb,_Horizon.rgb*.60,saturate(-p.y*3));half3 cloudLower=lerp(_Horizon.rgb,_AmiriCloudSeaSky.rgb,smoothstep(0,.085,-p.y));return half4(AmiriColorGrade(lerp(lower,cloudLower,saturate(_AmiriCloudSeaSky.w))),1);}
   half h=saturate(p.y);
   half3 c=lerp(_Horizon.rgb,_Mid.rgb,smoothstep(0,.23,h));c=lerp(c,_Top.rgb,smoothstep(.20,.86,h));
   float s=dot(p,normalize(_SunDirection.xyz));
