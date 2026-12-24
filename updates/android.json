@@ -1,10 +1,10 @@
 {
   "enabled": true,
   "packageId": "com.amiri.offroadnative",
-  "versionCode": 11,
-  "versionName": "1.0 · Build 11",
-  "sizeBytes": 39511898,
-  "sha256": "fb663208d0b116aa3248287a481327b78f53e062cd9afcc0ba3ca98adfad794d",
-  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-11/amiri-offroad-v11.apk",
-  "notes": "Build 11: original Cruiser and terrain textures, main menu, five cameras, weather, vegetation, animated water and island details."
+  "versionCode": 12,
+  "versionName": "1.0 · Build 12",
+  "sizeBytes": 39540145,
+  "sha256": "7ba3a2b57d4137d1705e31aa5e415f99557483f93681e58295cfbfa6b2e30992",
+  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-12/amiri-offroad-v12.apk",
+  "notes": "Build 12: mountain terrain, cabin steering, wider snowfall, headlights and brake lights, dashboard, audio, cameras, car reflections and terrain optimization."
 }
