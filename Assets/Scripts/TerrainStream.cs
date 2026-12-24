@@ -11,13 +11,15 @@ namespace AmiriOffroad.Native {
         public Transform Viewer;
         Material terrain, road;
         readonly Dictionary<Vector2Int,GameObject> live=new();
+        readonly Dictionary<Vector2Int,List<Obstacle>> obstacles=new();
+        public struct Obstacle {public Vector2 Position;public float Radius;public Obstacle(float x,float z,float radius){Position=new Vector2(x,z);Radius=radius;}}
         readonly HashSet<Vector2Int> wanted=new();
         readonly Queue<Vector2Int> queue=new();
         readonly HashSet<Vector2Int> pending=new();
         Task<MeshData> job; Vector2Int jobKey;
         Vector2Int center=new(int.MaxValue,int.MaxValue);
         public int Radius=3;
-        sealed class MeshData { public Vector3[] V;public int[] T;public Color[] C;public Vector3[] RV,FV;public Vector2[] RUV;public int[] RT,FT;public Color[] FC; }
+        sealed class MeshData { public Vector3[] V;public int[] T;public Color[] C;public Vector3[] RV,FV;public Vector2[] RUV;public int[] RT,FT;public Color[] FC;public List<Obstacle> O; }
         public void Init(MapData map,Material t,Material r) { Map=map;terrain=t;road=r; }
         void Update(){
             if(Map==null||Viewer==null)return;
@@ -32,7 +34,7 @@ namespace AmiriOffroad.Native {
             for(int z=-Radius;z<=Radius;z++)for(int x=-Radius;x<=Radius;x++){var a=k+new Vector2Int(x,z);if(!Map.Contains(a.x*Tile+Tile*.5f,a.y*Tile+Tile*.5f)&&!Map.Contains(a.x*Tile,a.y*Tile))continue;wanted.Add(a);order.Add(a);}
             order.Sort((a,b)=>((a-k).sqrMagnitude).CompareTo((b-k).sqrMagnitude));
             foreach(var a in order)if(!live.ContainsKey(a)&&!pending.Contains(a))queue.Enqueue(a);
-            var remove=new List<Vector2Int>();foreach(var p in live)if(!wanted.Contains(p.Key)){Release(p.Value);remove.Add(p.Key);}foreach(var a in remove)live.Remove(a);
+            var remove=new List<Vector2Int>();foreach(var p in live)if(!wanted.Contains(p.Key)){Release(p.Value);remove.Add(p.Key);}foreach(var a in remove){live.Remove(a);obstacles.Remove(a);}
         }
         static MeshData Bake(MapData map,Vector2Int k){
             // Constant shared edge samples, no gaps when chunks load; road is separately detailed.
@@ -60,25 +62,11 @@ namespace AmiriOffroad.Native {
                 rv.Add(OnRoadSurface(map,b-sb)-o);rv.Add(OnRoadSurface(map,b+sb)-o);
                 rt.AddRange(new[]{j,j+2,j+1,j+1,j+2,j+3});uv.AddRange(new[]{new Vector2(0,0),new Vector2(1,0),new Vector2(0,1),new Vector2(1,1)});
             }
-            // Deterministic, low-poly conifers with one combined mesh per tile rather than hundreds of GameObjects.
-            var fv=new List<Vector3>();var ft=new List<int>();var fc=new List<Color>();
-            int seed=unchecked(k.x*73856093^k.y*19349663^1987);var rand=new System.Random(seed);
-            for(int nTree=0;nTree<100;nTree++){
-                float xx=x0+(float)rand.NextDouble()*Tile,zz=z0+(float)rand.NextDouble()*Tile;
-                float h=map.Ground(xx,zz);
-                if(zz< -1150||zz>1250||h<22||h>195||map.GroundNormal(xx,zz).y<.8f)continue;
-                if(map.NearRoad(xx,zz,out _,out float d)&&d<13)continue;
-                if(Mathf.Abs(xx)<35&&Mathf.Abs(zz+1900)<40)continue;
-                float sz=4.2f+(float)rand.NextDouble()*5.6f;
-                float shade=1f+Mathf.Sin(xx*13.2f+zz*9.7f)*.17f;
-                Vector3 basePos=new Vector3(xx-x0,h-.15f,zz-z0);
-                if(h<40&&rand.NextDouble()<.5)continue;
-                Cone(fv,ft,fc,basePos,.18f,sz*.55f,new Color(.32f,.22f,.14f));
-                Cone(fv,ft,fc,basePos+Vector3.up*sz*.19f,sz*.23f,sz*.53f,new Color(.14f,.25f,.15f)*shade);
-                Cone(fv,ft,fc,basePos+Vector3.up*sz*.36f,sz*.18f,sz*.50f,new Color(.16f,.29f,.17f)*shade);
-                Cone(fv,ft,fc,basePos+Vector3.up*sz*.58f,sz*.125f,sz*.45f,new Color(.19f,.32f,.18f)*shade);
-            }
-            return new MeshData{V=v,C=c,T=indices,RV=rv.ToArray(),RT=rt.ToArray(),RUV=uv.ToArray(),FV=fv.ToArray(),FT=ft.ToArray(),FC=fc.ToArray()};
+            // Port the original island's seeded 256 m vegetation placement and
+            // species/density tables. Render as combined mobile-friendly geometry.
+            var fv=new List<Vector3>();var ft=new List<int>();var fc=new List<Color>();var obs=new List<Obstacle>();
+            IslandVegetation.Bake(map,x0,z0,Tile,fv,ft,fc,obs);
+            return new MeshData{V=v,C=c,T=indices,RV=rv.ToArray(),RT=rt.ToArray(),RUV=uv.ToArray(),FV=fv.ToArray(),FT=ft.ToArray(),FC=fc.ToArray(),O=obs};
         }
         // Share mitered endpoints between consecutive road segments; no triangular cracks on turns.
         static Vector3 RoadSide(MapData map,int i){
@@ -106,16 +94,53 @@ namespace AmiriOffroad.Native {
             var tile=new GameObject("Terrain "+k);tile.transform.SetParent(transform,false);tile.transform.position=new Vector3(k.x*Tile,0,k.y*Tile);
             Make(tile,d.V,d.T,d.C,terrain);if(d.RV.Length>0){var r=new GameObject("Road");r.transform.SetParent(tile.transform,false);Make(r,d.RV,d.RT,null,road,d.RUV);}
             if(d.FV.Length>0){var f=new GameObject("Combined woodland");f.transform.SetParent(tile.transform,false);Make(f,d.FV,d.FT,d.FC,terrain);}
-            live[k]=tile;
+            live[k]=tile;obstacles[k]=d.O;
+        }
+        // Swept planar contact for large rocks/trees: stop the inward component
+        // before a high-speed frame tunnels into the obstacle. No vertical kick.
+        public Vector3 ClipObstacleMotion(Vector3 p,Vector3 forward,Vector3 velocity,float dt){
+            forward.y=0;if(forward.sqrMagnitude<.01f)forward=Vector3.forward;forward.Normalize();Vector3 right=Vector3.Cross(Vector3.up,forward);
+            float vx=Vector3.Dot(velocity,right)*dt,vz=Vector3.Dot(velocity,forward)*dt;if(vx*vx+vz*vz<.0001f)return velocity;
+            var key=new Vector2Int(Mathf.FloorToInt(p.x/Tile),Mathf.FloorToInt(p.z/Tile));float first=1.01f;Vector3 normal=Vector3.zero;
+            for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++){
+                if(!obstacles.TryGetValue(key+new Vector2Int(x,z),out var list))continue;
+                foreach(var o in list){Vector3 d=new Vector3(o.Position.x-p.x,0,o.Position.y-p.z);if(d.sqrMagnitude>144)continue;
+                    float a=Vector3.Dot(d,right),b=Vector3.Dot(d,forward),hx=1+o.Radius,hz=2.2f+o.Radius;
+                    if(Mathf.Abs(a)<=hx&&Mathf.Abs(b)<=hz)continue;
+                    if(!Slab(a,vx,hx,out float tx0,out float tx1)||!Slab(b,vz,hz,out float tz0,out float tz1))continue;
+                    float enter=Mathf.Max(tx0,tz0),exit=Mathf.Min(tx1,tz1);if(enter<0||enter>1||exit<enter||enter>=first)continue;first=enter;
+                    normal=tx0>tz0?-Mathf.Sign(vx)*right:-Mathf.Sign(vz)*forward;
+                }
+            }
+            if(normal.sqrMagnitude>.5f){float inward=Vector3.Dot(velocity,normal);if(inward<0)velocity-=normal*inward;}
+            return velocity;
+        }
+        static bool Slab(float a,float v,float half,out float enter,out float exit){
+            if(Mathf.Abs(v)<.000001f){enter=float.NegativeInfinity;exit=float.PositiveInfinity;return Mathf.Abs(a)<=half;}
+            float u=(a-half)/v,w=(a+half)/v;enter=Mathf.Min(u,w);exit=Mathf.Max(u,w);return true;
+        }
+        public Vector3 ObstacleForce(Vector3 p,Vector3 forward,Vector3 velocity,float mass){
+            forward.y=0;if(forward.sqrMagnitude<.01f)forward=Vector3.forward;forward.Normalize();Vector3 right=Vector3.Cross(Vector3.up,forward);
+            var key=new Vector2Int(Mathf.FloorToInt(p.x/Tile),Mathf.FloorToInt(p.z/Tile));Vector3 force=Vector3.zero;
+            for(int z=-1;z<=1;z++)for(int x=-1;x<=1;x++){
+                if(!obstacles.TryGetValue(key+new Vector2Int(x,z),out var list))continue;
+                foreach(var o in list){Vector3 d=new Vector3(o.Position.x-p.x,0,o.Position.y-p.z);if(d.sqrMagnitude>100)continue;
+                    float a=Vector3.Dot(d,right),b=Vector3.Dot(d,forward),ca=Mathf.Clamp(a,-1.0f,1.0f),cb=Mathf.Clamp(b,-2.2f,2.2f);
+                    Vector3 outward=right*(ca-a)+forward*(cb-b);float dist=outward.magnitude,penetration=o.Radius-dist;if(penetration<=0)continue;
+                    if(dist>.001f)outward/=dist;else if(1-Mathf.Abs(a)<2.2f-Mathf.Abs(b))outward=-right*Mathf.Sign(a==0?1:a);else outward=-forward*Mathf.Sign(b==0?1:b);
+                    float approach=Mathf.Max(0,-Vector3.Dot(velocity,outward));
+                    force+=outward*mass*Mathf.Clamp(23*Mathf.Min(penetration,.8f)+6*approach,0,24f);
+                }
+            }return Vector3.ClampMagnitude(force,mass*24);
         }
         static void Make(GameObject go,Vector3[] v,int[] t,Color[] c,Material mat,Vector2[] uv=null){
-            var m=new Mesh();m.name=go.name;m.vertices=v;m.triangles=t;if(uv!=null)m.uv=uv;if(c!=null)m.colors=c; m.RecalculateNormals();m.RecalculateBounds();
+            var m=new Mesh();m.name=go.name;if(v.Length>65535)m.indexFormat=UnityEngine.Rendering.IndexFormat.UInt32;m.vertices=v;m.triangles=t;if(uv!=null)m.uv=uv;if(c!=null)m.colors=c; m.RecalculateNormals();m.RecalculateBounds();
             go.AddComponent<MeshFilter>().sharedMesh=m;go.AddComponent<MeshRenderer>().sharedMaterial=mat;
         }
         public bool ReadyAt(Vector3 p)=>live.ContainsKey(new Vector2Int(Mathf.FloorToInt(p.x/Tile),Mathf.FloorToInt(p.z/Tile)));
         public int Loaded=>live.Count;
         static void Release(GameObject go){foreach(var f in go.GetComponentsInChildren<MeshFilter>())if(f.sharedMesh)Destroy(f.sharedMesh);Destroy(go);}
-        void OnDestroy(){foreach(var go in live.Values)if(go)Release(go);live.Clear();}
+        void OnDestroy(){foreach(var go in live.Values)if(go)Release(go);live.Clear();obstacles.Clear();}
     }
 }
 

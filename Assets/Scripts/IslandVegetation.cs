@@ -1,0 +1,89 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+namespace AmiriOffroad.Native {
+    // Original world offset, 256 m seed cells, original land tree table and roughness.
+    // Compact meshes preserve the species silhouette and target size on mobile.
+    public static class IslandVegetation {
+        const float FX=40000,FZ=-20000,Tile=256;
+        static readonly float[] V={-3400,-1050,-850,700,900,3400},Z={136000,123700,122300,94200,92300,80000};
+        static readonly float[] Density={.5f,.42f,1,.14f,.32f,.24f,.85f,.3f},Rough={.5f,.45f,.7f,1,.8f,1,.85f,.45f},Snow={760,720,780,980,640,400,520,980};
+        // Original species: poplar/leaf, leaf/birch, giant pine/leaf, dead/pine,
+        // birch/pine, pine, pine, palm/leaf.
+        static readonly int[] KindA={0,1,2,3,4,2,2,5},KindB={1,4,1,2,2,2,2,1};
+        static readonly float[] Prob={.72f,.85f,.6f,.8f,.7f,1,1,.7f};
+        static readonly float[] MinA={1.6f,2.2f,3.2f,1.3f,2,2.2f,2.2f,1.4f},MaxA={2.4f,3.4f,4.6f,2.3f,3,3.6f,3.6f,2.1f};
+        static readonly float[] MinB={1.7f,2,2.8f,1.6f,2,2.2f,2.2f,2},MaxB={2.5f,2.8f,4,2.4f,3.2f,3.6f,3.6f,3};
+        static readonly Vector2[] Poi={new(0,-1900),new(-1900,-1250),new(1450,-1750),new(-773.993f,-679.666f),new(-190,-290),new(1150,-380),new(1560,590),new(-1363.102f,741.423f),new(-260,760),new(-650,1480),new(90,1570),new(978.884f,1199.893f),new(1150,2000),new(1950,-720),new(-2050,280)};
+        static float Rand(ref uint a){unchecked{a+=0x6D2B79F5;uint t=(a^(a>>15))*(1|a);t=(t+((t^(t>>7))*(61|t)))^t;return (t^(t>>14))/4294967296f;}}
+        static float Smooth(float a,float b,float x){float t=Mathf.Clamp01((x-a)/(b-a));return t*t*(3-2*t);}
+        static float Hash(int i,int j){unchecked{uint h=(uint)(i*374761393+j*668265263+1337);h=(h^(h>>13))*1274126177;h^=h>>16;return h/4294967296f;}}
+        static float Noise(float x,float z){int i=Mathf.FloorToInt(x),j=Mathf.FloorToInt(z);float u=Smooth(0,1,x-i),v=Smooth(0,1,z-j);return Mathf.Lerp(Mathf.Lerp(Hash(i,j),Hash(i+1,j),u),Mathf.Lerp(Hash(i,j+1),Hash(i+1,j+1),u),v);}
+        static float Design(float z){float v=Z[Z.Length-1];if(z<=V[0])v=Z[0];else for(int i=1;i<V.Length;i++)if(z<=V[i]){v=Mathf.Lerp(Z[i-1],Z[i],Mathf.InverseLerp(V[i-1],V[i],z));break;}
+            float u=90000+(v-3000)*4.1f,m=Mathf.Repeat(u,480000);return Mathf.Min(239999,m<=240000?m:480000-m);}
+        static int Zone(float z)=>Mathf.Clamp(Mathf.FloorToInt(Design(z)/30000),0,7);
+        static float Table(float[] a,float z){float u=Design(z)/30000-.5f;if(u<0)return a[0];int i=Mathf.Clamp(Mathf.FloorToInt(u),0,7);return Mathf.Lerp(a[i],a[Mathf.Min(i+1,7)],Smooth(.5f-350/30000f,.5f+350/30000f,u-Mathf.Floor(u)));}
+        static bool NearPoi(float x,float z,float r){foreach(var p in Poi){float dx=x-p.x,dz=z-p.y;if(dx*dx+dz*dz<r*r)return true;}return false;}
+        static bool Dry(MapData map,float x,float z,float h){if(h<1||!map.Contains(x,z))return false;
+            // Original island lakes: avoid shoreline and winter lake bed.
+            return !InLake(x,z,-900,-500,175,110,.4f)&&!InLake(x,z,-1560,720,135,90,-.3f)&&!InLake(x,z,1040,1270,85,62,.7f);
+        }
+        static bool InLake(float x,float z,float cx,float cz,float a,float b,float angle){
+            float dx=x-cx,dz=z-cz,cs=Mathf.Cos(angle),sn=Mathf.Sin(angle),u=(dx*cs-dz*sn)/a,v=(dx*sn+dz*cs)/b;return u*u+v*v<1.12f*1.12f;
+        }
+        public static void Bake(MapData map,float x0,float z0,float tile,List<Vector3> v,List<int> t,List<Color> c,List<TerrainStream.Obstacle> obs){
+            for(int j=Mathf.FloorToInt((z0+FZ)/Tile);j<=Mathf.FloorToInt((z0+tile+FZ)/Tile);j++)
+            for(int i=Mathf.FloorToInt((x0+FX)/Tile);i<=Mathf.FloorToInt((x0+tile+FX)/Tile);i++){
+                float sx=i*Tile-FX,sz=j*Tile-FZ;int zone=Zone(sz+Tile/2);uint rand=unchecked((uint)((i*73856093)^(j*19349663)^1337));int target=Mathf.RoundToInt(170*Table(Density,sz+Tile/2)),count=0;
+                for(int a=0;a<target*4&&count<target;a++){
+                    float x=sx+Rand(ref rand)*Tile,z=sz+Rand(ref rand)*Tile;float h=map.Ground(x,z);float dist=999;if(map.NearRoad(x,z,out _,out float q))dist=q;
+                    if(dist<5.2f&&Rand(ref rand)>.14f)continue;if(dist<3.6f||NearPoi(x,z,33)||!Dry(map,x,z,h))continue;
+                    if(Noise((x+FX)*.008f+40,(z+FZ)*.008f-20)<.38f&&Rand(ref rand)>.2f)continue;
+                    if(h>Table(Snow,z)+35||map.GroundNormal(x,z).y<.74f)continue;
+                    bool first=Rand(ref rand)<Prob[zone];int kind=first?KindA[zone]:KindB[zone];if(kind==5&&h>25)kind=1;
+                    float scale=Mathf.Lerp(first?MinA[zone]:MinB[zone],first?MaxA[zone]:MaxB[zone],Rand(ref rand)),yaw=Rand(ref rand)*6.28f,tint=Rand(ref rand);count++;
+                    if(x<x0||x>=x0+tile||z<z0||z>=z0+tile)continue;Tree(v,t,c,new Vector3(x-x0,h-.2f,z-z0),kind,scale,yaw,tint);
+                    obs.Add(new TerrainStream.Obstacle(x,z,(kind==5?.25f:kind==4?.2f:.32f)*scale));
+                }
+                rand=unchecked((uint)((i*91183)^(j*71993)^4242));float rough=Table(Rough,sz+Tile/2);
+                for(int a=0;a<90*(rough+.3f);a++){
+                    float x=sx+Rand(ref rand)*Tile,z=sz+Rand(ref rand)*Tile,h=map.Ground(x,z),ad=999;if(map.NearRoad(x,z,out _,out float d))ad=d;
+                    if(ad<4.2f&&Rand(ref rand)>.35f)continue;
+                    float r=(ad<40?.6f+Rand(ref rand)*1.6f:1.2f+Rand(ref rand)*Rand(ref rand)*6)*(zone==3||zone==5?1.4f:1);
+                    if(NearPoi(x,z,32.5f+r)||ad<3.8f+r*1.4f||!Dry(map,x,z,h))continue;
+                    float shade=Rand(ref rand),rx=r*(.8f+Rand(ref rand)*.5f),ry=r*(.55f+Rand(ref rand)*.4f),rz=r*(.8f+Rand(ref rand)*.5f);
+                    float yaw=Rand(ref rand)*6.28f;Rand(ref rand);Rand(ref rand);
+                    if(x<x0||x>=x0+tile||z<z0||z>=z0+tile)continue;
+                    Rock(v,t,c,new Vector3(x-x0,h-.3f*r,z-z0),new Vector3(rx,ry,rz),yaw,shade,zone==3);
+                    if(ry>.28f)obs.Add(new TerrainStream.Obstacle(x,z,Mathf.Max(rx,rz)*1.05f));
+                }
+            }
+        }
+        static Color Tint(Color a,float f){a.r*=f;a.g*=f;a.b*=f;a.a=0;return a;}
+        static void Tree(List<Vector3> v,List<int> t,List<Color> c,Vector3 p,int k,float s,float yaw,float tint){
+            Color bark=Tint(k==4?new Color(.78f,.75f,.66f):new Color(.36f,.26f,.17f),.85f+tint*.28f);
+            Color green=Tint(k==2?new Color(.17f,.32f,.16f):new Color(.26f,.46f,.19f),.8f+tint*.35f);
+            if(k==2){Tube(v,t,c,p,.34f*s,.07f*s,8.8f*s,yaw,bark);for(int j=0;j<5;j++){float f=j/4f;Tube(v,t,c,p+Vector3.up*(2.2f+f*4.6f)*s,(2.7f*(1-f*.82f)+.25f)*s,0,(3.4f-f*1.9f)*s,yaw,Tint(green,.85f+f*.2f));}}
+            else if(k==3){Tube(v,t,c,p,.30f*s,.14f*s,4.4f*s,yaw,bark);for(int j=0;j<4;j++){float a=yaw+j*Mathf.PI/2;Branch(v,t,c,p+Vector3.up*s*(2.6f+j*.3f),p+new Vector3(Mathf.Cos(a)*1.3f,4.4f,Mathf.Sin(a)*1.3f)*s,.10f*s,bark);}}
+            else if(k==5){Tube(v,t,c,p,.20f*s,.12f*s,6*s,yaw,bark);for(int i=0;i<9;i++){float a=yaw+i*6.283f/9;var o=p+Vector3.up*6*s;var d=new Vector3(Mathf.Sin(a),-.22f,Mathf.Cos(a))*2.8f*s;Branch(v,t,c,o,o+d,.23f*s,green);}}
+            else{float h=k==0?8.4f:k==4?5.8f:3.6f;Tube(v,t,c,p,(k==0?.26f:k==4?.18f:.34f)*s,.08f*s,h*s,yaw,bark);
+                int n=k==0?5:4;for(int i=0;i<n;i++){float a=yaw+i*2.39996f;float yy=k==0?3.3f+i*1.2f:k==4?4f+i*.6f:3.5f+i*.42f;
+                    float r=k==0?1.2f:k==4?.95f:1.6f;Rock(v,t,c,p+new Vector3(Mathf.Cos(a)*r*.40f,yy,Mathf.Sin(a)*r*.40f)*s,new Vector3(r,r*.85f,r)*s,a,tint,false,green);}
+            }
+        }
+        static void Tube(List<Vector3> v,List<int> t,List<Color> c,Vector3 p,float r0,float r1,float h,float yaw,Color col){
+            const int n=7;int j=v.Count;for(int y=0;y<2;y++)for(int i=0;i<n;i++){float a=yaw+i*6.283f/n,r=y==0?r0:r1;v.Add(p+new Vector3(Mathf.Cos(a)*r,y*h,Mathf.Sin(a)*r));c.Add(col);}
+            for(int i=0;i<n;i++){int k=(i+1)%n;t.AddRange(new[]{j+i,j+n+i,j+k,j+k,j+n+i,j+n+k});}
+        }
+        static void Branch(List<Vector3> v,List<int> t,List<Color> c,Vector3 a,Vector3 b,float w,Color col){
+            Vector3 d=(b-a).normalized,r=Vector3.Cross(Vector3.up,d).normalized*w,u=Vector3.Cross(d,r).normalized*w*.36f;int j=v.Count;
+            foreach(var p in new[]{a-r-u,a+r-u,a+r+u,a-r+u,b-r*.1f-u*.1f,b+r*.1f-u*.1f,b+r*.1f+u*.1f,b-r*.1f+u*.1f}){v.Add(p);c.Add(col);}
+            t.AddRange(new[]{j,j+4,j+1,j+1,j+4,j+5,j+1,j+5,j+2,j+2,j+5,j+6,j+2,j+6,j+3,j+3,j+6,j+7,j+3,j+7,j,j,j+7,j+4});
+        }
+        static void Rock(List<Vector3> v,List<int> t,List<Color> c,Vector3 p,Vector3 r,float yaw,float tint,bool red,Color? foliage=null){
+            int j=v.Count;Color baseColor=foliage??(red?new Color(.66f,.40f,.25f):new Color(.57f,.54f,.49f));float cs=Mathf.Cos(yaw),sn=Mathf.Sin(yaw);const int sides=7;
+            for(int ring=0;ring<2;ring++)for(int k=0;k<sides;k++){float a=k*6.283f/sides+ring*.3f;float q=(.75f+.35f*Hash(k,Mathf.RoundToInt(tint*251)+ring*13))*(ring==0?.85f:.68f);float xx=Mathf.Cos(a)*r.x*q,zz=Mathf.Sin(a)*r.z*q;v.Add(p+new Vector3(xx*cs-zz*sn,ring==0?-.22f*r.y:.48f*r.y,xx*sn+zz*cs));c.Add(Tint(baseColor,.78f+.27f*Hash(k+31,ring+15)));}
+            v.Add(p+Vector3.up*r.y*.90f);c.Add(Tint(baseColor,1.08f));for(int k=0;k<sides;k++){int l=(k+1)%sides;t.AddRange(new[]{j+k,j+sides+k,j+l,j+l,j+sides+k,j+sides+l,j+sides+k,j+2*sides,j+sides+l});}
+        }
+    }
+}

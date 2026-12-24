@@ -87,6 +87,7 @@ namespace AmiriOffroad.Native {
             float safeH=Ground(p.x,p.z);if(!Map.Contains(p.x,p.z)||p.y<safeH-3||!float.IsFinite(p.y)){ResetAt(new Vector3(0,Ground(0,-1900)+.18f,-1900));return;}
             if(safeH<-.7f){ResetAt(new Vector3(0,Ground(0,-1900)+.18f,-1900));return;}
             Quaternion rot=body.rotation;Vector3 up=rot*Vector3.up,forward=rot*Vector3.forward,right=rot*Vector3.right;
+            body.linearVelocity=Stream.ClipObstacleMotion(p,forward,body.linearVelocity,dt);
             Speed=Vector3.Dot(body.linearVelocity,forward);
             float gas=EngineOn?Mathf.Clamp01(Throttle):0,brake=Mathf.Clamp01(Brake);
             // Same easy automatic reverse convention as the old game. The gear button still selects explicitly.
@@ -131,6 +132,7 @@ namespace AmiriOffroad.Native {
                 body.AddForceAtPosition(normal*f-Vector3.ProjectOnPlane(vel,normal)*body.mass*.6f,h,ForceMode.Force);
             }
             body.AddForce(-forward*body.mass*.0032f*Speed*Mathf.Abs(Speed),ForceMode.Force);
+            body.AddForce(Stream.ObstacleForce(p,forward,body.linearVelocity,body.mass),ForceMode.Force);
             if(GroundedWheels>0){Vector3 spin=body.angularVelocity;body.AddTorque(-right*Vector3.Dot(spin,right)*4780*.85f-forward*Vector3.Dot(spin,forward)*1760*.85f-up*Vector3.Dot(spin,up)*4525*.35f,ForceMode.Force);}
             foreach(var w in visuals){w.steer.localPosition=w.neutralAt+Vector3.up*w.wheel.compression;if(w.front)w.steer.localRotation=w.neutral*Quaternion.Euler(0,WheelSteer(w.wheel)*Mathf.Rad2Deg,0);w.roll.localRotation=Quaternion.Euler(w.wheel.spin,0,0);}
             if(idle){idle.pitch=Mathf.Lerp(idle.pitch,1+Mathf.Abs(Speed)*.02f+gas*.13f,dt*6);idle.volume=Mathf.Lerp(idle.volume,.19f*(1-Mathf.Clamp01(Mathf.Abs(Speed)/17)),dt*6);}
