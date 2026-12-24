@@ -20,9 +20,9 @@ namespace AmiriOffroad.Native {
         sealed class Wheel {public string key;public Vector3 at;public float radius,compression,spin;}
         sealed class VisualWheel {public Wheel wheel; public Transform steer,roll;public Vector3 neutralAt;public Quaternion neutral;public bool front;}
         public Vector3 DriverCamera{get;private set;}=new Vector3(-.40f,1.52f,.05f);public Vector3 HoodCamera{get;private set;}=new Vector3(0,1.38f,1.10f);
-        public float WeatherGrip=1;public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
+        public float WeatherGrip=1;public float BodyWetness;public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
         Light[] headlights;AudioSource effects;Transform cabinSteering;
-        readonly List<LampSurface> lamps=new();MaterialPropertyBlock lampBlock;int lampState=-1;
+        readonly List<LampSurface> lamps=new();readonly List<LampSurface> paintedSurfaces=new();MaterialPropertyBlock lampBlock;int lampState=-1,wetnessStep=-1;
         sealed class LampSurface{public Renderer Renderer;public int Slot,Kind;}
         static readonly int BeamLeft=Shader.PropertyToID("_AmiriHeadlampLeft"),BeamRight=Shader.PropertyToID("_AmiriHeadlampRight"),BeamDir=Shader.PropertyToID("_AmiriHeadlampDirection");
         static readonly int Emission=Shader.PropertyToID("_EmissionColor");
@@ -43,7 +43,7 @@ namespace AmiriOffroad.Native {
             idle=Loop("r_idle",.15f);engine=Loop("r_fast",0);gravel=Loop("gravel",0);
             effects=gameObject.AddComponent<AudioSource>();effects.spatialBlend=0;effects.playOnAwake=false;
             headlights=new Light[2];for(int i=0;i<2;i++){var go=new GameObject("Cruiser headlight");go.transform.SetParent(transform,false);go.transform.localPosition=new Vector3(i==0?-.78f:.78f,.88f,2.35f);go.transform.localRotation=Quaternion.Euler(4,0,0);var light=go.AddComponent<Light>();light.type=LightType.Spot;light.range=38;light.spotAngle=52;light.intensity=2.5f;light.color=new Color(1,.92f,.77f);light.shadows=LightShadows.None;light.enabled=false;headlights[i]=light;}
-            CacheLamps();UpdateLamps();
+            CacheLamps();CachePaint();UpdateLamps();
 
             Settle(spawn,0);ApplyTuning();
         }
@@ -114,6 +114,21 @@ namespace AmiriOffroad.Native {
             }
             Debug.Log("Original Cruiser lamp slots: "+lamps.Count);
         }
+        void CachePaint(){
+            foreach(var r in GetComponentsInChildren<Renderer>(true)){
+                var materials=r.sharedMaterials;for(int i=0;i<materials.Length;i++){
+                    var mat=materials[i];if(!mat||!mat.HasProperty("_Smoothness"))continue;
+                    string n=mat.name.ToLowerInvariant();bool paint=n=="material_32"||n.Contains("smallspecmap__paint")||n.Contains("roof_paint");
+                    if(paint)paintedSurfaces.Add(new LampSurface{Renderer=r,Slot=i});
+                }
+            }
+        }
+        void UpdatePaintWetness(){
+            int step=Mathf.RoundToInt(Mathf.Clamp01(BodyWetness)*10);
+            if(step==wetnessStep||tintBlock==null)return;wetnessStep=step;
+            foreach(var p in paintedSurfaces){if(!p.Renderer)continue;p.Renderer.GetPropertyBlock(tintBlock,p.Slot);
+                tintBlock.SetFloat("_Smoothness",Mathf.Lerp(.62f,.83f,step/10f));p.Renderer.SetPropertyBlock(tintBlock,p.Slot);tintBlock.Clear();}
+        }
         public void ToggleLights(){LightsOn=!LightsOn;UpdateLamps();}
         void UpdateLamps(){
             bool braking=Brake>.12f&&Gear!=2&&!InputSuspended;bool reverse=Gear==-1;
@@ -138,7 +153,7 @@ namespace AmiriOffroad.Native {
                 Shader.SetGlobalVector(BeamDir,new Vector4(d.x,d.y,d.z,0));
             }
         }
-        void LateUpdate(){UpdateLamps();}
+        void LateUpdate(){UpdateLamps();UpdatePaintWetness();}
         void OnDestroy(){Shader.SetGlobalVector(BeamLeft,Vector4.zero);}
         float WheelSteer(Wheel w){float angle=steeringDemand;if(Mathf.Abs(angle)<.001f)return angle;const float wb=2.82f;float radius=wb/Mathf.Tan(Mathf.Abs(angle));float actual=Mathf.Atan(wb/Mathf.Max(1.2f,radius-Mathf.Sign(angle)*w.at.x))*Mathf.Sign(angle);return Mathf.Lerp(angle,actual,.65f);}
         void Update(){bool blocked=NativeUpdateGate.IsBlocked;if(idle)idle.mute=blocked||!EngineOn;if(engine)engine.mute=blocked||!EngineOn;if(gravel)gravel.mute=blocked;if(effects)effects.mute=blocked;}

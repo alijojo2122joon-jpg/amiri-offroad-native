@@ -34,9 +34,9 @@ namespace AmiriOffroad.Native.Editor {
                 bool glass=p.transparent;Color baseColor=p.rgba!=null&&p.rgba.Length==4?new Color(p.rgba[0],p.rgba[1],p.rgba[2],p.rgba[3]):Color.white;
                 // glTF factors are linear; keep the corresponding sRGB inspector value.
                 baseColor=baseColor.gamma;
-                if(paint){ColorUtility.TryParseHtmlString("#1d5fc4",out baseColor);mat.SetFloat("_Metallic",.22f);mat.SetFloat("_Smoothness",.62f);}
+                if(paint){ColorUtility.TryParseHtmlString("#1d5fc4",out baseColor);mat.SetFloat("_Metallic",.22f);mat.SetFloat("_Smoothness",.62f);mat.SetFloat("_EnvironmentReflections",1);mat.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");}
                 else{mat.SetFloat("_Metallic",Mathf.Clamp01(p.metallic));mat.SetFloat("_Smoothness",Mathf.Clamp01(1-p.roughness));}
-                if(glass){ColorUtility.TryParseHtmlString("#5d7380",out baseColor);baseColor.a=.30f;mat.SetFloat("_Metallic",.08f);mat.SetFloat("_Smoothness",.86f);}
+                if(glass){ColorUtility.TryParseHtmlString("#5d7380",out baseColor);baseColor.a=.30f;mat.SetFloat("_Metallic",.08f);mat.SetFloat("_Smoothness",.86f);mat.SetFloat("_EnvironmentReflections",1);mat.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");}
                 else baseColor.a=1;
                 mat.SetColor("_BaseColor",baseColor);
                 Texture2D tex=null;

@@ -11,7 +11,7 @@ namespace AmiriOffroad.Native {
         AudioSource rainAudio,windAudio;public Weather Current{get;private set;}=Weather.Clear;public float Amount{get;private set;}public float Wet{get;private set;}public float SnowCover{get;private set;}
         public int WeatherChoice {get;set;}public int HourChoice{get;set;}public int Quality{get;set;}=1;
         public float Hour{get;private set;}
-        float snowThreshold;float tick;bool blocked;
+        float snowThreshold;float tick;bool blocked;float reflectionAt;Cubemap reflection;Color[] reflectionPixels;Color lastReflectionTop,lastReflectionHorizon;
         static Color Hex(string s){ColorUtility.TryParseHtmlString(s,out var c);return c;}
         static float S(float a,float b,float x){float t=Mathf.Clamp01((x-a)/(b-a));return t*t*(3-2*t);}
         static uint Mulberry(ref uint a){unchecked{a+=0x6D2B79F5;uint t=(a^(a>>15))*(1|a);t=t+((t^(t>>7))*(61|t))^t;return t^(t>>14);}}
@@ -56,6 +56,41 @@ namespace AmiriOffroad.Native {
             m.startLifetime=ra>0?(wide?2.5f:1.5f):snowy?(wide?6.5f:5f):2;
             var pr=ps.GetComponent<ParticleSystemRenderer>();pr.renderMode=ra>0?ParticleSystemRenderMode.Stretch:ParticleSystemRenderMode.Billboard;
         }
+        // Low-resolution sky/ground reflection for the Cruiser paint and glass.
+        // No real-time probe rendering or extra scene draw calls on mobile.
+        static Vector3 CubeDirection(CubemapFace face,float u,float v){
+            return (face switch{
+                CubemapFace.PositiveX=>new Vector3(1,v,-u),
+                CubemapFace.NegativeX=>new Vector3(-1,v,u),
+                CubemapFace.PositiveY=>new Vector3(u,1,-v),
+                CubemapFace.NegativeY=>new Vector3(u,-1,v),
+                CubemapFace.PositiveZ=>new Vector3(u,v,1),
+                _=>new Vector3(-u,v,-1)
+            }).normalized;
+        }
+        void UpdateReflection(Color top,Color mid,Color horizon,float day,float storm){
+            RenderSettings.reflectionIntensity=Mathf.Lerp(.32f,.83f,day)*(1-storm*.24f);
+            if(Time.unscaledTime<reflectionAt)return;
+            reflectionAt=Time.unscaledTime+6;
+            if(reflection&&Vector4.Distance((Vector4)top,(Vector4)lastReflectionTop)<.08f&&Vector4.Distance((Vector4)horizon,(Vector4)lastReflectionHorizon)<.08f)return;
+            lastReflectionTop=top;lastReflectionHorizon=horizon;
+            const int side=32;
+            if(!reflection){reflection=new Cubemap(side,TextureFormat.RGBA32,true){name="Amiri sky and island reflection",filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};reflectionPixels=new Color[side*side];}
+            Color ground=Color.Lerp(new Color(.085f,.095f,.11f),new Color(.34f,.39f,.26f),day);
+            for(int f=0;f<6;f++){
+                var face=(CubemapFace)f;
+                for(int y=0;y<side;y++)for(int x=0;x<side;x++){
+                    Vector3 d=CubeDirection(face,2*(x+.5f)/side-1,2*(y+.5f)/side-1);
+                    Color c=d.y>=0?Color.Lerp(Color.Lerp(horizon,mid,S(0,.45f,d.y)),top,S(.35f,1,d.y)):Color.Lerp(horizon,ground,S(0,.55f,-d.y));
+                    c.a=1;reflectionPixels[y*side+x]=c;
+                }
+                reflection.SetPixels(reflectionPixels,face,0);
+            }
+            reflection.Apply(true,false);RenderSettings.defaultReflectionMode=UnityEngine.Rendering.DefaultReflectionMode.Custom;
+#pragma warning disable 0618
+            RenderSettings.customReflection=reflection;
+#pragma warning restore 0618
+        }
         AudioSource Loop(string id){var a=gameObject.AddComponent<AudioSource>();a.clip=Resources.Load<AudioClip>("Audio/"+id);a.loop=true;a.spatialBlend=0;a.volume=0;if(a.clip)a.Play();return a;}
         Weather AutoWeather(Vector3 p,double clock){
             if(p.y>230)return Weather.Snow;float x=p.x+40000,z=p.z-20000;
@@ -79,6 +114,7 @@ namespace AmiriOffroad.Native {
             Color top=Color.Lerp(nightTop,dayTop,day),mid=Color.Lerp(nightMid,dayMid,day),hor=Color.Lerp(Color.Lerp(nightHor,dayHor,day),dusk,warm*.75f);
             Color tint=Current==Weather.Rain?rain:Current==Weather.Snow?snow:Current==Weather.Sand?sand:fog;
             tint*=.40f+.60f*day;float amount=Amount*(Current==Weather.Clear?0:1);top=Color.Lerp(top,tint,amount*.85f);mid=Color.Lerp(mid,tint,amount*.85f);hor=Color.Lerp(hor,tint,amount*.9f);
+            UpdateReflection(top,mid,hor,day,wa);
             if(sky){sky.SetColor("_Top",top);sky.SetColor("_Mid",mid);sky.SetColor("_Horizon",hor);sky.SetVector("_SunDirection",dir);sky.SetFloat("_SunVisible",day*(1-wa*.9f)*(1-vis*.85f));}
             if(water){water.SetColor("_SkyHorizon",hor);water.SetColor("_SkyMid",mid);water.SetFloat("_PhotoQuality",Quality);}RenderSettings.fogColor=hor;float far=Quality==0?430:630;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(190,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
             terrain.SetFloat("_Wet",Wet);terrain.SetFloat("_SnowAmount",SnowCover);terrain.SetFloat("_PhotoQuality",Quality);road.SetFloat("_Wet",Wet);road.SetFloat("_SnowAmount",SnowCover);
@@ -92,6 +128,6 @@ namespace AmiriOffroad.Native {
             UpdateEmitter(precipitation,false,cp,fw,ra,sn,sa,refresh);
             UpdateEmitter(widePrecipitation,true,cp,fw,ra,sn,sa,refresh);
         }
-        void OnDestroy(){if(particleMat)Destroy(particleMat);}
+        void OnDestroy(){if(particleMat)Destroy(particleMat);if(reflection){RenderSettings.defaultReflectionMode=UnityEngine.Rendering.DefaultReflectionMode.Skybox;Destroy(reflection);}}
     }
 }
