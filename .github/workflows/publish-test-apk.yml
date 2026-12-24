@@ -18,17 +18,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cat chunks/part-* > amiri-offroad-v20.apk
-          test "$(stat -c%s amiri-offroad-v20.apk)" = 39876216
-          echo "610eecd444b3b4f9733137531e9314f729488150a3817ee81d185366b39e2947  amiri-offroad-v20.apk" | sha256sum --check
+          cat chunks/part-* > amiri-offroad-v21.apk
+          test "$(stat -c%s amiri-offroad-v21.apk)" = 39889750
+          echo "812755ec0699427097da5bd751ce801d45dea9da90d69571d7f1482e7b07325a  amiri-offroad-v21.apk" | sha256sum --check
       - name: Upload public test asset as a pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view test-build-20 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view test-build-21 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Test release already exists; not overwriting it."
             exit 0
           fi
-          gh release create test-build-20 amiri-offroad-v20.apk --repo "$GITHUB_REPOSITORY" --target main --prerelease --title "Amiri Offroad Native — Android test 20" --notes "Development test only. Unity Build #20: narrowed stone arch bridge, true reactive water surface and offline local-file radio/optional user vehicle import. No external media or third-party model data bundled. Not a Google Play release."
+          gh release create test-build-21 amiri-offroad-v21.apk --repo "$GITHUB_REPOSITORY" --target main --prerelease --title "Amiri Offroad Native — Android test 21" --notes "Development test only. Unity Build #21: SI tire and suspension physics, smooth follow/cabin/touch camera, calm reflective water with responsive wakes and returning shoreline flow. Existing map and cars retained; expanded map is not part of this build. No external media or third-party model data bundled. Not a Google Play release."
+
