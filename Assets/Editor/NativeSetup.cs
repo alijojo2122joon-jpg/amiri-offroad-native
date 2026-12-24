@@ -61,6 +61,19 @@ namespace AmiriOffroad.Native.Editor {
             if(!waterMat||!ripples)throw new System.Exception("Original water material missing");waterMat.SetTexture("_Ripples",ripples);EditorUtility.SetDirty(waterMat);
             MaterialAsset("Sky","Amiri/MobileSky",Color.white);
             MaterialAsset("CarShadow","Amiri/MobileContactShadow",Color.white);
+            // Keep the runtime car materials in Resources so URP variants are
+            // available without placing any third-party model in the game repo.
+            MaterialAsset("BMWRuntimeLit","Universal Render Pipeline/Lit",Color.white);
+            MaterialAsset("BMWRuntimeGlass","Universal Render Pipeline/Lit",Color.white);
+            var bmwGlass=AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/BMWRuntimeGlass.mat");
+            bmwGlass.SetFloat("_Surface",1);bmwGlass.SetFloat("_Blend",0);
+            bmwGlass.SetFloat("_SrcBlend",(float)BlendMode.SrcAlpha);bmwGlass.SetFloat("_DstBlend",(float)BlendMode.OneMinusSrcAlpha);
+            bmwGlass.SetFloat("_SrcBlendAlpha",(float)BlendMode.One);bmwGlass.SetFloat("_DstBlendAlpha",(float)BlendMode.OneMinusSrcAlpha);
+            bmwGlass.SetFloat("_ZWrite",0);bmwGlass.SetFloat("_Cull",0);
+            bmwGlass.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");bmwGlass.SetOverrideTag("RenderType","Transparent");
+            bmwGlass.renderQueue=(int)RenderQueue.Transparent;EditorUtility.SetDirty(bmwGlass);
+            var bmwLit=AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/BMWRuntimeLit.mat");
+            bmwLit.EnableKeyword("_EMISSION");bmwLit.SetColor("_EmissionColor",Color.black);EditorUtility.SetDirty(bmwLit);
             MaterialAsset("WeatherParticle","Amiri/WeatherParticle",Color.white);
             MaterialAsset("WindshieldWeather","Amiri/WindshieldWeather",Color.white);
             MaterialAsset("CarSnowOverlay","Amiri/CarSnowOverlay",Color.white);

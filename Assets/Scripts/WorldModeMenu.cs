@@ -6,7 +6,7 @@ namespace AmiriOffroad.Native {
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot(){NativeUpdateGate.CheckThenLaunch(Open);}
         public static void Open(){if(!FindAnyObjectByType<WorldModeMenu>())new GameObject("Amiri world selection").AddComponent<WorldModeMenu>();}
-        void Start(){var go=new GameObject("Menu backdrop");go.transform.SetParent(transform,false);backdrop=go.AddComponent<Camera>();backdrop.clearFlags=CameraClearFlags.SolidColor;backdrop.backgroundColor=new Color(.76f,.81f,.78f);backdrop.cullingMask=0;}
+        void Start(){BMWVehiclePack.Ensure();var go=new GameObject("Menu backdrop");go.transform.SetParent(transform,false);backdrop=go.AddComponent<Camera>();backdrop.clearFlags=CameraClearFlags.SolidColor;backdrop.backgroundColor=new Color(.76f,.81f,.78f);backdrop.cullingMask=0;}
         void Choose(bool fresh){
             if(fresh){PlayerPrefs.SetInt("amiri.sky.stage",0);PlayerPrefs.Save();}
             enabled=false;if(backdrop)backdrop.enabled=false;Destroy(gameObject);
@@ -20,12 +20,18 @@ namespace AmiriOffroad.Native {
             float pw=Mathf.Min(w*.70f,h*1.30f),x=safe.center.x-pw*.5f,y=safe.y;
             HudSkin.DrawCard(new Rect(x,y+h*.055f,pw,h*.89f));
             GUI.Label(new Rect(x,y+h*.10f,pw,h*.098f),"AMIRI  /  SKY JOURNEY",title);
-            GUI.Label(new Rect(x+pw*.1f,y+h*.205f,pw*.8f,h*.095f),"Cross the clouds. Discover the floating worlds.",sub);
+            GUI.Label(new Rect(x+pw*.1f,y+h*.195f,pw*.8f,h*.048f),BMWVehiclePack.Available?BMWVehiclePack.Attribution:"Choose your vehicle • BMW is imported locally",sub);
+            bool enabledBefore=GUI.enabled;GUI.enabled=enabledBefore&&!BMWVehiclePack.Busy;
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.246f,pw*.72f,h*.084f),BMWVehiclePack.Available?(BMWVehiclePack.Selected?"BMW M3 GTR  •  CHANGE TO CRUISER":"CRUISER  •  CHANGE TO BMW"):"IMPORT BMW",action)){
+                if(BMWVehiclePack.Available)BMWVehiclePack.Select(!BMWVehiclePack.Selected);else BMWVehiclePack.BeginImport();
+            }
+            GUI.enabled=enabledBefore;
+            if(!string.IsNullOrEmpty(BMWVehiclePack.Status))GUI.Label(new Rect(x+pw*.06f,y+h*.858f,pw*.88f,h*.055f),BMWVehiclePack.Status,sub);
             int saved=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.stage",0),0,2);
             active.fontSize=action.fontSize;
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.33f,pw*.72f,h*.17f),saved>0?"CONTINUE SKY JOURNEY  •  STAGE "+(saved+1):"START SKY JOURNEY",active)){Choose(false);return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.53f,pw*.72f,h*.125f),"RESTART JOURNEY",action)){Choose(true);return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.69f,pw*.72f,h*.125f),"EXIT",action))Application.Quit();
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.365f,pw*.72f,h*.15f),saved>0?"CONTINUE SKY JOURNEY  •  STAGE "+(saved+1):"START SKY JOURNEY",active)){Choose(false);return;}
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.54f,pw*.72f,h*.12f),"RESTART JOURNEY",action)){Choose(true);return;}
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.68f,pw*.72f,h*.12f),"EXIT",action))Application.Quit();
         }
     }
 }

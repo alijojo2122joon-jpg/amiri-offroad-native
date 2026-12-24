@@ -12,11 +12,12 @@ namespace AmiriOffroad.Native {
         public void SelectGear(int next){if(Mathf.Abs(Speed)>.4f)return;Gear=next;autoReverse=false;reverseHold=0;}
         public float EngineRpm{get;private set;}=780;public int DriveRatio{get;private set;}=1;
         public float MaxSpeed=IslandTerrainPhysics.TopSpeed;public CarTuning Tuning{get;private set;}
+        public bool IsBMW{get;private set;}
         MaterialPropertyBlock tintBlock;
         public Func<float,float,float> WaterLevel;
         public int GroundedWheels { get; private set; }
         public int WaterWheelCount=>wheels.Count;
-        public bool GetWaterWheel(int index,out Vector3 center,out float radius,out bool front){center=default;radius=0;front=false;if(index<0||index>=wheels.Count)return false;var wheel=wheels[index];center=transform.TransformPoint(wheel.at);radius=wheel.radius;front=wheel.key.Contains("_f");return true;}
+        public bool GetWaterWheel(int index,out Vector3 center,out float radius,out bool front){center=default;radius=0;front=false;if(index<0||index>=wheels.Count)return false;var wheel=wheels[index];center=transform.TransformPoint(wheel.at+Vector3.up*(IsBMW?wheel.compression:0f));radius=wheel.radius;front=wheel.key.Contains("_f");return true;}
         float submergedTime;
         public string SurfaceName { get; private set; }="Gravel";
         readonly List<Wheel> wheels=new();readonly List<VisualWheel> visuals=new();
@@ -31,31 +32,33 @@ namespace AmiriOffroad.Native {
         static readonly int Emission=Shader.PropertyToID("_EmissionColor");
         Rigidbody body;LODGroup detailGroup;DriveAudioMixer audioMixer;public bool CabinAudio;float steer,steeringDemand;float wheelbase=2.82f;float shiftAt;int forcedLOD=-2;
         static readonly string[] Keys={"wheel_fr","wheel_fl","wheel_rr","wheel_rl"};
+        static readonly Vector3[] BmwHull=BMWVehiclePack.ChassisHull();
         static readonly Vector3[] Hull={new(-.92f,.25f,-2.2f),new(.92f,.25f,-2.2f),new(-.92f,.25f,2.2f),new(.92f,.25f,2.2f),new(-.94f,1.35f,-1.2f),new(.94f,1.35f,-1.2f),new(-.94f,1.5f,1.2f),new(.94f,1.5f,1.2f)};
         float Level(float x,float z)=>WaterLevel!=null?WaterLevel(x,z):0;
         float Ground(float x,float z){if(Sky)return Sky.Sample(x,z,out float skyHeight,out _)?skyHeight:-1000f;float h=Stream!=null?Stream.PhysicalHeight(x,z):Map.Ground(x,z),wl=Level(x,z);return wl>100&&z>850&&h<wl?wl:h+(Snow?Snow.CompressedDepth(x,z):0);}
         Vector3 Normal(float x,float z){if(Sky)return Sky.Sample(x,z,out _,out Vector3 n)?n:Vector3.up;const float d=1.2f;return new Vector3(Ground(x-d,z)-Ground(x+d,z),2*d,Ground(x,z-d)-Ground(x,z+d)).normalized;}
         IslandTerrainPhysics.Surface SurfaceAt(float x,float z)=>Sky?(Sky.IsRoad(x,z)?IslandTerrainPhysics.Surface.Gravel:IslandTerrainPhysics.Surface.Grass):IslandTerrainPhysics.Classify(Map,x,z,Level(x,z));
         public void Init(MapData map,TerrainStream stream,Vector3 spawn,GameObject model,GameObject low,SkyAdventureWorld sky=null){
-            Map=map;Stream=stream;Sky=sky;transform.position=spawn;Tuning=new CarTuning();
-            body=gameObject.AddComponent<Rigidbody>();body.mass=2200;body.centerOfMass=new Vector3(0,.55f,0);body.automaticInertiaTensor=false;body.inertiaTensorRotation=Quaternion.identity;
+            Map=map;Stream=stream;Sky=sky;transform.position=spawn;Tuning=new CarTuning();IsBMW=BMWVehiclePack.IsBMW(model);
+            body=gameObject.AddComponent<Rigidbody>();body.mass=IsBMW?BMWVehiclePack.Mass:2200;body.centerOfMass=IsBMW?BMWVehiclePack.CenterOfMass:new Vector3(0,.55f,0);body.automaticInertiaTensor=false;body.inertiaTensorRotation=Quaternion.identity;
             // A colliderless Rigidbody otherwise uses (1,1,1) kg*m². Match original vehicle's normalized inertia, scaled by mass.
-            body.inertiaTensor=new Vector3(4780,4525,1760);body.isKinematic=true;body.useGravity=false;body.interpolation=RigidbodyInterpolation.Interpolate;body.linearDamping=IslandTerrainPhysics.LinearDamping;body.angularDamping=.22f;body.maxAngularVelocity=3.5f;
-            var visual=Instantiate(model,transform);visual.name="Cruiser original model";OrientAndWheels(visual,true);MeasureCamera(visual);var renderers=visual.GetComponentsInChildren<Renderer>();BuildCabinSteering(visual);
-            foreach(string k in Keys)if(!wheels.Exists(w=>w.key==k))wheels.Add(new Wheel{key=k,at=new Vector3(k.EndsWith("r")?-.88f:.88f,.43f,k.Contains("_f")?1.45f:-1.35f),radius=.43f});
+            body.inertiaTensor=IsBMW?BMWVehiclePack.Inertia:new Vector3(4780,4525,1760);body.isKinematic=true;body.useGravity=false;body.interpolation=RigidbodyInterpolation.Interpolate;body.linearDamping=IslandTerrainPhysics.LinearDamping;body.angularDamping=.22f;body.maxAngularVelocity=3.5f;
+            var visual=Instantiate(model,transform);if(IsBMW)visual.SetActive(true);visual.name=IsBMW?"BMW imported model":"Cruiser original model";OrientAndWheels(visual,true);MeasureCamera(visual);var renderers=visual.GetComponentsInChildren<Renderer>();BuildCabinSteering(visual);
+            if(IsBMW){DriverCamera=(cabinSteering?cabinSteering.localPosition:new Vector3(.434f,.802f,.366f))+new Vector3(0,.265f,-.33f);HoodCamera=new Vector3(0,.84f,1.33f);}
+            foreach(string k in Keys)if(!wheels.Exists(w=>w.key==k))wheels.Add(new Wheel{key=k,at=IsBMW?new Vector3(k.EndsWith("r")?.81855f:-.81855f,.31749f,k.Contains("_f")?1.48634f:-1.30759f):new Vector3(k.EndsWith("r")?-.88f:.88f,.43f,k.Contains("_f")?1.45f:-1.35f),radius=IsBMW?BMWVehiclePack.WheelRadius:.43f});
             float frontZ=0,rearZ=0;int frontCount=0,rearCount=0;
             foreach(var w in wheels){if(w.key.Contains("_f")){frontZ+=w.at.z;frontCount++;}else{rearZ+=w.at.z;rearCount++;}}
             if(frontCount>0&&rearCount>0)wheelbase=Mathf.Clamp(Mathf.Abs(frontZ/frontCount-rearZ/rearCount),1.7f,4.4f);
             if(low){var detail=Instantiate(low,transform);detail.name="Cruiser low detail";OrientAndWheels(detail,false);detailGroup=gameObject.AddComponent<LODGroup>();detailGroup.SetLODs(new[]{new LOD(.035f,renderers),new LOD(.001f,detail.GetComponentsInChildren<Renderer>())});detailGroup.RecalculateBounds();}
             audioMixer=gameObject.AddComponent<DriveAudioMixer>();audioMixer.Init();
             effects=gameObject.AddComponent<AudioSource>();effects.spatialBlend=0;effects.playOnAwake=false;CreateTireSpray();var trackObject=new GameObject("Cruiser tire tracks");tracks=trackObject.AddComponent<TireTrail>();tracks.Init();
-            headlights=new Light[2];for(int i=0;i<2;i++){var go=new GameObject("Cruiser headlight");go.transform.SetParent(transform,false);go.transform.localPosition=new Vector3(i==0?-.78f:.78f,.88f,2.35f);go.transform.localRotation=Quaternion.Euler(4,0,0);var light=go.AddComponent<Light>();light.type=LightType.Spot;light.range=38;light.spotAngle=52;light.intensity=2.5f;light.color=new Color(1,.92f,.77f);light.shadows=LightShadows.None;light.enabled=false;headlights[i]=light;}
+            headlights=new Light[2];for(int i=0;i<2;i++){var go=new GameObject("Cruiser headlight");go.transform.SetParent(transform,false);go.transform.localPosition=IsBMW?BMWVehiclePack.Headlight(i):new Vector3(i==0?-.78f:.78f,.88f,2.35f);go.transform.localRotation=Quaternion.Euler(4,0,0);var light=go.AddComponent<Light>();light.type=LightType.Spot;light.range=38;light.spotAngle=52;light.intensity=2.5f;light.color=new Color(1,.92f,.77f);light.shadows=LightShadows.None;light.enabled=false;headlights[i]=light;}
             CacheLamps(visual);CachePaint();UpdateLamps();
 
             Settle(spawn,Sky&&Sky.Forward.sqrMagnitude>.01f?Quaternion.LookRotation(Sky.Forward).eulerAngles.y:0);ApplyTuning();
         }
         public void ApplyTuning(){
-            if(Tuning==null)return;MaxSpeed=Tuning.MaxSpeed;if(tintBlock==null)tintBlock=new MaterialPropertyBlock();
+            if(Tuning==null)return;MaxSpeed=IsBMW?Mathf.Min(Tuning.MaxSpeed,BMWVehiclePack.SpeedLimit):Tuning.MaxSpeed;if(tintBlock==null)tintBlock=new MaterialPropertyBlock();
             ColorUtility.TryParseHtmlString(CarTuning.Paints[Tuning.Paint],out var paint);ColorUtility.TryParseHtmlString(CarTuning.Rims[Tuning.Rim],out var rim);
             foreach(var renderer in GetComponentsInChildren<Renderer>(true)){var mats=renderer.sharedMaterials;for(int i=0;i<mats.Length;i++){var mat=mats[i];if(!mat||!mat.HasProperty("_BaseColor"))continue;string n=mat.name.ToLowerInvariant();
                 bool isPaint=n=="material_32"||n.Contains("smallspecmap__paint")||n.Contains("roof_paint");bool isRim=n.Contains("rimmidle")||n=="material_21"||n=="1245";
@@ -82,7 +85,7 @@ namespace AmiriOffroad.Native {
             }
             if(parts.Count==0)return;
             cabinSteering=new GameObject("Cabin steering pivot").transform;
-            cabinSteering.SetParent(transform,false);cabinSteering.localPosition=transform.InverseTransformPoint(wheelBounds.center);
+            cabinSteering.SetParent(transform,false);cabinSteering.localPosition=transform.InverseTransformPoint(IsBMW&&parts.Count==1?parts[0].position:wheelBounds.center);
             foreach(var part in parts)part.SetParent(cabinSteering,true);
         }
         void OrientAndWheels(GameObject visual,bool primary){
@@ -152,7 +155,7 @@ namespace AmiriOffroad.Native {
         void CacheLamps(GameObject primary){
             lampBlock=new MaterialPropertyBlock();
             foreach(var r in GetComponentsInChildren<Renderer>(true)){
-                string rn=r.name.ToLowerInvariant();int kind=rn.Contains("headlight")?1:rn.Contains("taillight_lightback")?3:rn.Contains("taillight")?2:0;
+                string rn=r.name.ToLowerInvariant();if(IsBMW&&rn.Contains("headlightglass"))continue;int kind=IsBMW&&rn.Contains("midbrakelight")?4:rn.Contains("headlight")?1:rn.Contains("taillight_lightback")?3:rn.Contains("taillight")?2:0;
                 if(kind==0)continue;
                 var materials=r.sharedMaterials;for(int i=0;i<materials.Length;i++){
                     var m=materials[i];if(!m||!m.HasProperty(Emission))continue;
@@ -180,7 +183,7 @@ namespace AmiriOffroad.Native {
             foreach(var r in GetComponentsInChildren<Renderer>(true)){
                 var materials=r.sharedMaterials;for(int i=0;i<materials.Length;i++){
                     var mat=materials[i];if(!mat||!mat.HasProperty("_Smoothness"))continue;
-                    string n=mat.name.ToLowerInvariant();bool paint=n=="material_32"||n.Contains("smallspecmap__paint")||n.Contains("roof_paint");
+                    string n=mat.name.ToLowerInvariant();bool paint=n=="material_32"||n.Contains("smallspecmap__paint")||n.Contains("roof_paint")||IsBMW&&(n.StartsWith("bmw_m3_gtr_e46")||n=="bodyblack");
                     if(paint)paintedSurfaces.Add(new LampSurface{Renderer=r,Slot=i});
                 }
             }
@@ -189,7 +192,7 @@ namespace AmiriOffroad.Native {
             int step=Mathf.RoundToInt(Mathf.Clamp01(BodyWetness)*10);
             if(step==wetnessStep||tintBlock==null)return;wetnessStep=step;
             foreach(var p in paintedSurfaces){if(!p.Renderer)continue;p.Renderer.GetPropertyBlock(tintBlock,p.Slot);
-                tintBlock.SetFloat("_Smoothness",Mathf.Lerp(.62f,.83f,step/10f));p.Renderer.SetPropertyBlock(tintBlock,p.Slot);tintBlock.Clear();}
+                tintBlock.SetFloat("_Smoothness",IsBMW?Mathf.Lerp(.78f,.90f,step/10f):Mathf.Lerp(.62f,.83f,step/10f));p.Renderer.SetPropertyBlock(tintBlock,p.Slot);tintBlock.Clear();}
         }
         public void ToggleLights(){LightsOn=!LightsOn;UpdateLamps();}
         void UpdateLamps(){
@@ -202,7 +205,7 @@ namespace AmiriOffroad.Native {
                     Color c=Color.black;
                     if(lamp.Kind==1&&LightsOn)c=new Color(2.7f,2.35f,1.7f);
                     else if(lamp.Kind==2)c=braking?new Color(3.1f,.055f,.025f):LightsOn?new Color(.84f,.035f,.018f):Color.black;
-                    else if(lamp.Kind==3)c=reverse?new Color(2.25f,2.12f,1.9f):Color.black;
+                    else if(lamp.Kind==3)c=reverse?new Color(2.25f,2.12f,1.9f):Color.black;else if(lamp.Kind==4)c=braking?new Color(3.1f,.055f,.025f):Color.black;
                     lamp.Renderer.GetPropertyBlock(lampBlock,lamp.Slot);lampBlock.SetColor(Emission,c);lamp.Renderer.SetPropertyBlock(lampBlock,lamp.Slot);lampBlock.Clear();
                 }
                 foreach(var lens in rearLens){
@@ -238,7 +241,7 @@ namespace AmiriOffroad.Native {
             Quaternion rot=body.rotation;Vector3 up=rot*Vector3.up,forward=rot*Vector3.forward,right=rot*Vector3.right;
             if(!Sky)body.linearVelocity=Stream.ClipObstacleMotion(p,forward,body.linearVelocity,dt);
             Speed=Vector3.Dot(body.linearVelocity,forward);
-            if(Sky&&Sky.TryWater(p.x,p.z,out float deepLevel,out float deepWater)&&deepWater>1.0f&&deepLevel>p.y+.55f){submergedTime+=dt;if(submergedTime>.85f){RescueSky();return;}}else submergedTime=0;
+            if(Sky&&Sky.TryWater(p.x,p.z,out float deepLevel,out float deepWater)&&deepWater>(IsBMW?.68f:1.0f)&&deepLevel>p.y+(IsBMW?.37f:.55f)){submergedTime+=dt;if(submergedTime>.85f){RescueSky();return;}}else submergedTime=0;
             float gas=EngineOn?Mathf.Clamp01(Throttle):0,brake=Mathf.Clamp01(Brake);
             // Same easy automatic reverse convention as the old game. The gear button still selects explicitly.
             if(!InputSuspended&&gas>.3f&&(Gear==0||Gear==2)){Gear=1;autoReverse=false;}
@@ -254,8 +257,8 @@ namespace AmiriOffroad.Native {
             float keyboardLimit=1/(1+Speed*Speed/300f);
             steeringDemand=steer*.6f*(WheelInput?roadLimit:Mathf.Min(keyboardLimit,roadLimit));
             float count=Mathf.Max(1,wheels.Count),staticLoad=body.mass*9.81f/count;
-            float travel=Tuning!=null?Tuning.Travel:.27f;
-            float spring=22f*.93f*body.mass*(Tuning!=null?Tuning.SpringFactor:1),preload=staticLoad/spring,damper=2*Mathf.Sqrt(spring*body.mass/count)*.72f;
+            float travel=Tuning!=null?Tuning.Travel:.27f;if(IsBMW)travel=Mathf.Min(.20f,travel*.58f);
+            float spring=22f*.93f*body.mass*(Tuning!=null?Tuning.SpringFactor:1)*(IsBMW?1.25f:1),preload=staticLoad/spring,damper=2*Mathf.Sqrt(spring*body.mass/count)*(IsBMW?.78f:.72f);
             float drive=IslandTerrainPhysics.DriveAcceleration(Speed,gas,forward.y,Gear)*(Tuning!=null?Tuning.Engine:1);
             if(gas<.05f&&brake<.05f){if(Gear==1&&Speed>1.5f)drive-=1.4f*Mathf.Clamp(Speed/12,.3f,1);else if(Gear==-1&&Speed< -1.5f)drive+=1.4f*Mathf.Clamp(-Speed/12,.3f,1);}
             if(Gear==1&&Speed>MaxSpeed-2f&&gas>.05f)drive=Mathf.Lerp(drive,0,Mathf.InverseLerp(MaxSpeed-2f,MaxSpeed+1f,Speed));
@@ -277,7 +280,9 @@ namespace AmiriOffroad.Native {
                 float pressure=Tuning!=null?Tuning.Pressure:1;
                 float fordDepth=0;
                 if(Sky&&Sky.TryWater(wc.x,wc.z,out float waterY,out float waterDepth)&&waterY>wc.y-w.radius-.035f){fordDepth=Mathf.Min(.65f,waterDepth);if(fordDepth>.035f)SurfaceName="Water";}
-                float fx=body.mass*(drive/count-fwd*(.008f+.15f*loose+(1-pressure)*.05f));if(snowDepth>.055f)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*snowDepth*1.8f/count,Mathf.Abs(fwd)*body.mass*8/count);
+                float wheelDrive=IsBMW?(w.key.Contains("_r")?drive/2f:0):drive/count;
+                // BMW rear-wheel drive; the regular model remains four-wheel drive.
+                float fx=body.mass*(wheelDrive-fwd*(.008f+.15f*loose+(1-pressure)*.05f));if(snowDepth>.055f)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*snowDepth*1.8f/count,Mathf.Abs(fwd)*body.mass*8/count);
                 if(fordDepth>.015f)fx-=Mathf.Sign(fwd)*body.mass/count*Mathf.Min(1.7f,Mathf.Abs(fwd)*fordDepth*.34f);
                 if(brake>.01f||Gear==2)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*(Tuning!=null?Tuning.Brake:13f)/count*Mathf.Max(brake,Gear==2?1:0),Mathf.Abs(fwd)*body.mass*10/count);
                 if((Gear!=0&&gas<.05f&&Mathf.Abs(Speed)<.8f)||(brake>.05f&&Mathf.Abs(Speed)<.5f)){
@@ -298,7 +303,7 @@ namespace AmiriOffroad.Native {
                 w.spin=(w.spin+fwd*dt/Mathf.Max(.3f,w.radius)*Mathf.Rad2Deg)%360;EmitSurface(w,contact,fw,rt,fwd,side,surface,gas,dt);MarkTrail(wi,contact,rt,surface,fwd,side);
             }
             // Sample body corners to prevent nose/roof tunnelling without building a vast collider world.
-            foreach(Vector3 q in Hull){
+            foreach(Vector3 q in (IsBMW?BmwHull:Hull)){
                 Vector3 h=p+rot*q;float dep=Ground(h.x,h.z)-h.y;if(dep<=0||(Sky&&dep>2f))continue;
                 Vector3 normal=Normal(h.x,h.z),vel=body.GetPointVelocity(h);float v=Vector3.Dot(vel,normal);float f=Mathf.Clamp(body.mass*(70*Mathf.Min(.2f,dep)-9*v),0,body.mass*5);
                 body.AddForceAtPosition(normal*f-Vector3.ProjectOnPlane(vel,normal)*body.mass*.6f,h,ForceMode.Force);
@@ -324,8 +329,8 @@ namespace AmiriOffroad.Native {
                     body.AddTorque(up*(accel*body.inertiaTensor.y),ForceMode.Force);
                 }
             }
-            if(GroundedWheels>0){Vector3 spin=body.angularVelocity;body.AddTorque(-right*Vector3.Dot(spin,right)*4780*.85f-forward*Vector3.Dot(spin,forward)*1760*.85f-up*Vector3.Dot(spin,up)*4525*.35f,ForceMode.Force);}
-            if(cabinSteering)cabinSteering.localRotation=Quaternion.AngleAxis(-steer*390f,new Vector3(0,-.408f,.913f).normalized);
+            if(GroundedWheels>0){Vector3 spin=body.angularVelocity;body.AddTorque(-right*Vector3.Dot(spin,right)*body.inertiaTensor.x*.85f-forward*Vector3.Dot(spin,forward)*body.inertiaTensor.z*.85f-up*Vector3.Dot(spin,up)*body.inertiaTensor.y*.35f,ForceMode.Force);}
+            if(cabinSteering)cabinSteering.localRotation=Quaternion.AngleAxis(-steer*390f,(IsBMW?new Vector3(0,-.12735f,.99186f):new Vector3(0,-.408f,.913f)).normalized);
             foreach(var w in visuals){w.steer.localPosition=w.neutralAt+Vector3.up*w.wheel.compression;if(w.front)w.steer.localRotation=w.neutral*Quaternion.Euler(0,WheelSteer(w.wheel)*Mathf.Rad2Deg,0);w.roll.localRotation=Quaternion.Euler(w.wheel.spin,0,0);}
             UpdateEngineAudio(gas,dt,centerSurface);
         }
@@ -340,7 +345,7 @@ namespace AmiriOffroad.Native {
                 else if(kph<down&&Time.time>=shiftAt){DriveRatio--;shiftAt=Time.time+.40f;}
             }else DriveRatio=1;
             float ratio=DriveRatio==1?2.8f:DriveRatio==2?1.55f:DriveRatio==3?1f:DriveRatio==4?.74f:.56f;
-            float wheelRpm=Mathf.Abs(Speed)*60f/(2*Mathf.PI*.43f);
+            float wheelRpm=Mathf.Abs(Speed)*60f/(2*Mathf.PI*(IsBMW?BMWVehiclePack.WheelRadius:.43f));
             float target=Gear==0||Gear==2?780+gas*3100:Mathf.Clamp(wheelRpm*ratio*4.1f+gas*850,780,4700);
             if(!EngineOn)target=0;
             EngineRpm=Mathf.Lerp(EngineRpm,target,1-Mathf.Exp(-dt*(target>EngineRpm?6:8)));
@@ -348,4 +353,5 @@ namespace AmiriOffroad.Native {
         }
     }
 }
+
 
