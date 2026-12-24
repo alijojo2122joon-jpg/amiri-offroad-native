@@ -236,15 +236,16 @@ namespace AmiriOffroad.Native {
             if(!InputSuspended&&gas>.3f&&(Gear==0||Gear==2)){Gear=1;autoReverse=false;}
             if(EngineOn&&!InputSuspended&&Gear==1&&brake>.3f&&gas<.1f&&Mathf.Abs(Speed)<.35f){reverseHold+=dt;if(reverseHold>.45f){Gear=-1;autoReverse=true;reverseHold=0;}}else reverseHold=0;
             if(EngineOn&&!InputSuspended&&Gear==-1&&autoReverse){if(gas>.3f&&Speed>-.6f){Gear=1;autoReverse=false;}else{float g=gas;gas=brake;brake=g;}}
-            steer=Mathf.Lerp(steer,Mathf.Clamp(Steering,-1,1),Mathf.Min(1,dt*(WheelInput?14:5)));
+            steer=Mathf.Lerp(steer,Mathf.Clamp(Steering,-1,1),1-Mathf.Exp(-dt*(WheelInput?28f:14f)));
             // Low-speed off-road articulation is unchanged; gradually reduce full-lock
             // at road speed so a touch-wheel swipe cannot instantly overturn the Cruiser.
             float speed=Mathf.Abs(Speed);
+            const float maxSteer=.66f;
             float roadLimit=Mathf.Lerp(1f,.42f,Mathf.SmoothStep(0,1,Mathf.InverseLerp(8,32,speed)));
             // At high road speeds progressively limit steering to about 0.75 g.
-            if(speed>12f)roadLimit=Mathf.Min(roadLimit,Mathf.Atan(2.82f*7.4f/(speed*speed))/.6f);
+            if(speed>12f)roadLimit=Mathf.Min(roadLimit,Mathf.Atan(2.82f*7.4f/(speed*speed))/maxSteer);
             float keyboardLimit=1/(1+Speed*Speed/300f);
-            steeringDemand=steer*.6f*(WheelInput?roadLimit:Mathf.Min(keyboardLimit,roadLimit));
+            steeringDemand=steer*maxSteer*(WheelInput?roadLimit:Mathf.Min(keyboardLimit,roadLimit));
             float count=Mathf.Max(1,wheels.Count),staticLoad=body.mass*9.81f/count;
             float travel=Tuning!=null?Tuning.Travel:.27f;
             float spring=22f*.93f*body.mass*(Tuning!=null?Tuning.SpringFactor:1),preload=staticLoad/spring,damper=2*Mathf.Sqrt(spring*body.mass/count)*.72f;
