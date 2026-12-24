@@ -6,7 +6,7 @@ using UnityEngine;
 namespace AmiriOffroad.Native {
     public sealed class TerrainStream : MonoBehaviour {
         const float Tile=192;
-        public const float Grid=4f;
+        public const float Grid=6f;
         public MapData Map {get;private set;}
         public Transform Viewer;
         Material terrain, road;
@@ -36,7 +36,7 @@ namespace AmiriOffroad.Native {
         }
         static MeshData Bake(MapData map,Vector2Int k){
             // Constant shared edge samples, no gaps when chunks load; road is separately detailed.
-            const int n=49;var v=new Vector3[n*n];var c=new Color[v.Length];var indices=new int[(n-1)*(n-1)*6];int idx=0;
+            const int n=33;var v=new Vector3[n*n];var c=new Color[v.Length];var indices=new int[(n-1)*(n-1)*6];int idx=0;
             float x0=k.x*Tile,z0=k.y*Tile;
             for(int z=0;z<n;z++)for(int x=0;x<n;x++){
                 int i=z*n+x;float xx=x0+x*Tile/(n-1),zz=z0+z*Tile/(n-1),h=map.Ground(xx,zz);

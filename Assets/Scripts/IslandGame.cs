@@ -11,7 +11,7 @@ namespace AmiriOffroad.Native {
         MapData map; Places data; TerrainStream stream; VehicleMotor motor; Camera cam; Material water;
         Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; IslandNavigation navigation;GaragePanel garage; float saveAt,odometer;Vector3 lastSavePoint; float fps,frameAverage; bool[] discovered;
         DrivingUI ui;Rect keyButton,lightButton,hornButton,pauseButton;
-        Rect wheelRect,gas,brake,gear,view,reset,quality,garageButton;Texture2D wheelImage;float wheelAngle,lastAngle,pedalGas,pedalBrake;int wheelFinger=-1,gasFinger=-1,brakeFinger=-1;const float WheelLock=390f; int qualityLevel=1; bool autoQuality=true; float autoAt=15;
+        Rect wheelRect,gas,brake,gear,view,reset,quality,garageButton;Texture2D wheelImage;float wheelAngle,lastAngle,pedalGas,pedalBrake;int wheelFinger=-1,gasFinger=-1,brakeFinger=-1;const float WheelLock=390f; int qualityLevel=1; bool autoQuality=true; float autoAt=8;int fastWindows;
         string status=""; float statusUntil; GUIStyle button, label;
         Material terrainMat,roadMat;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -50,9 +50,9 @@ namespace AmiriOffroad.Native {
         }
         void ApplyQuality(int q){qualityLevel=q;motor.SetLowDetail(q==0);stream.Radius=q==0?2:3;stream.ForceRefresh();cam.farClipPlane=q==0?490:700;
             RenderSettings.fogStartDistance=q==0?190:260;RenderSettings.fogEndDistance=q==0?430:630;
-            if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp){urp.renderScale=q==0?.75f:q==1?.88f:1f;}}
+            if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp){urp.renderScale=q==0?.72f:q==1?.84f:1f;}}
         void ApplySettings(){AudioListener.volume=ui.Sound?ui.Volume:0;}
-        void SetQuality(int q){autoQuality=q<0;ApplyQuality(q<0?1:q);}
+        void SetQuality(int q){autoQuality=q<0;fastWindows=0;autoAt=Time.unscaledTime+8;ApplyQuality(q<0?1:q);}
         void Layout(){float w=Screen.width,h=Screen.height,s=Mathf.Min(w,h)*.21f,m=s*.15f;
             float wheelSize=h*.38f,pedalW=h*.12f,pedalH=h*.28f;
             wheelRect=new Rect(m,h-wheelSize-m,wheelSize,wheelSize);
@@ -112,9 +112,12 @@ namespace AmiriOffroad.Native {
             motor.Throttle=Mathf.Max(throttle,pedalGas);motor.Steering=Mathf.Clamp(steer+wheelAngle/WheelLock*ui.Sensitivity,-1,1);motor.Brake=Mathf.Max(stop,pedalBrake);
             frameAverage=Mathf.Lerp(frameAverage,Time.unscaledDeltaTime,.04f);fps=1/Mathf.Max(.001f,frameAverage);
             if(autoQuality&&motor.Ready&&Time.unscaledTime>autoAt){
-                autoAt=Time.unscaledTime+15;
-                if(fps<30&&qualityLevel>0)ApplyQuality(qualityLevel-1);
-                else if(fps>52&&qualityLevel<1)ApplyQuality(qualityLevel+1);
+                autoAt=Time.unscaledTime+8;
+                // Build 7 phone screenshot showed 30 FPS, which the older "<30"
+                // threshold never corrected. Aim for the original responsive 60 FPS.
+                if(fps<44&&qualityLevel>0){fastWindows=0;ApplyQuality(qualityLevel-1);}
+                else if(fps>58&&qualityLevel<1){if(++fastWindows>=3){fastWindows=0;ApplyQuality(qualityLevel+1);}}
+                else fastWindows=0;
             }
             for(int i=0;i<data.places.Length;i++){if(discovered[i])continue;Vector3 delta=motor.transform.position-data.places[i].Position;if(delta.x*delta.x+delta.z*delta.z<26*26){discovered[i]=true;found++;coins+=1500;if(landmarks)landmarks.RefreshVisibility();status="+1500  |  Discovered "+found+" / "+data.places.Length;statusUntil=Time.unscaledTime+4;PlayerPrefs.SetInt("amiri.native.island.poi."+i,1);PlayerPrefs.Save();}}
         }
