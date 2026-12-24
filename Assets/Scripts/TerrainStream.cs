@@ -130,6 +130,30 @@ namespace AmiriOffroad.Native {
             if(normal.sqrMagnitude>.5f){float inward=Vector3.Dot(velocity,normal);if(inward<0)velocity-=normal*inward;}
             return velocity;
         }
+        // Narrow planar segment test for the external camera. Only nearby
+        // tree trunks/rock cylinders, not a large Unity Physics collider world.
+        public float CameraClearance(Vector3 from,Vector3 to){
+            Vector2 a=new(from.x,from.z),d=new(to.x-from.x,to.z-from.z);float len2=d.sqrMagnitude;if(len2<.01f)return 1;
+            int minX=Mathf.FloorToInt((Mathf.Min(from.x,to.x)-3)/Tile),maxX=Mathf.FloorToInt((Mathf.Max(from.x,to.x)+3)/Tile),minZ=Mathf.FloorToInt((Mathf.Min(from.z,to.z)-3)/Tile),maxZ=Mathf.FloorToInt((Mathf.Max(from.z,to.z)+3)/Tile);
+            float first=1;
+            for(int z=minZ;z<=maxZ;z++)for(int x=minX;x<=maxX;x++){
+                if(!obstacles.TryGetValue(new Vector2Int(x,z),out var list))continue;
+                foreach(var o in list){
+                    Vector2 rel=a-o.Position;float radius=o.Radius+.28f;
+                    float b=Vector2.Dot(rel,d),c=rel.sqrMagnitude-radius*radius;
+                    if(c<=0||b>=0)continue;
+                    float disc=b*b-len2*c;if(disc<0)continue;
+                    float enter=(-b-Mathf.Sqrt(disc))/len2;
+                    if(enter<.12f||enter>=first||enter>1)continue;
+                    float y=Mathf.Lerp(from.y,to.y,enter);float ground=Map.Ground(o.Position.x,o.Position.y);
+                    // Conservative near-ground trunk/rock band avoids unnecessarily
+                    // shortening the far camera when it is high above the objects.
+                    if(y-ground<-.2f||y-ground>Mathf.Max(2.1f,o.Radius*3.5f))continue;
+                    first=Mathf.Max(.12f,enter-.05f);
+                }
+            }
+            return first;
+        }
         static bool Slab(float a,float v,float half,out float enter,out float exit){
             if(Mathf.Abs(v)<.000001f){enter=float.NegativeInfinity;exit=float.PositiveInfinity;return Mathf.Abs(a)<=half;}
             float u=(a-half)/v,w=(a+half)/v;enter=Mathf.Min(u,w);exit=Mathf.Max(u,w);return true;
