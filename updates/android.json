@@ -1,10 +1,10 @@
 {
   "enabled": true,
   "packageId": "com.amiri.offroadnative",
-  "versionCode": 18,
-  "versionName": "1.0 · Build 18",
-  "sizeBytes": 40641067,
-  "sha256": "b842b34f5390c8f4415c12e8ca3d448e7d39dbee7b5550f8073e0e16ab8c6918",
-  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-18/amiri-offroad-v18.apk",
-  "notes": "Build 18: faster steering gestures, quicker response and self-centering, retained high-speed safety cap."
+  "versionCode": 19,
+  "versionName": "1.0 · Build 19",
+  "sizeBytes": 39811209,
+  "sha256": "79f1f0ca3f15f25d9ae9186ecc7a06390344c6bdfb0e0de0b37d4402e4ec65ab",
+  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-19/amiri-offroad-v19.apk",
+  "notes": "Build 19: Sky Journey only; misty cliff walks, crystal lakes, animated water wake, wet pebble roads and grass, improved chassis turning with original steering gestures."
 }
