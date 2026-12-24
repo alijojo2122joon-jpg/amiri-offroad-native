@@ -12,6 +12,7 @@ namespace AmiriOffroad.Native {
         public bool Sound=PlayerPrefs.GetInt(Prefix+"sound",1)!=0,Fps=PlayerPrefs.GetInt(Prefix+"fps",1)!=0,Mph=PlayerPrefs.GetInt(Prefix+"mph",0)!=0;
         public int Weather=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"weather",0),0,5),Hour=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"hour",0),0,5);
         public int Quality=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"quality",-1),-1,2);
+        public int FrameCap=PlayerPrefs.GetInt(Prefix+"fpscap",60)==30?30:60;
         public enum Panel {Drive,Pause,Settings,Layout,Environment,MainMenu,Help}
         public Panel Page;Panel settingsBack=Panel.Pause;
         readonly Dictionary<string,Vector2> centers=new();
@@ -22,7 +23,7 @@ namespace AmiriOffroad.Native {
         public void OpenSettings(Panel from){settingsBack=from;Page=Panel.Settings;}
         public void Save(){
             PlayerPrefs.SetFloat(Prefix+"volume",Volume);PlayerPrefs.SetFloat(Prefix+"steering",Sensitivity);
-            PlayerPrefs.SetInt(Prefix+"sound",Sound?1:0);PlayerPrefs.SetInt(Prefix+"fps",Fps?1:0);PlayerPrefs.SetInt(Prefix+"mph",Mph?1:0);PlayerPrefs.SetInt(Prefix+"quality",Quality);PlayerPrefs.SetInt(Prefix+"weather",Weather);PlayerPrefs.SetInt(Prefix+"hour",Hour);
+            PlayerPrefs.SetInt(Prefix+"sound",Sound?1:0);PlayerPrefs.SetInt(Prefix+"fps",Fps?1:0);PlayerPrefs.SetInt(Prefix+"mph",Mph?1:0);PlayerPrefs.SetInt(Prefix+"quality",Quality);PlayerPrefs.SetInt(Prefix+"fpscap",FrameCap);PlayerPrefs.SetInt(Prefix+"weather",Weather);PlayerPrefs.SetInt(Prefix+"hour",Hour);
             foreach(var p in centers){PlayerPrefs.SetFloat(Prefix+"layout."+p.Key+".x",p.Value.x);PlayerPrefs.SetFloat(Prefix+"layout."+p.Key+".y",p.Value.y);}PlayerPrefs.Save();
         }
         public Rect Control(string id,Rect def){
@@ -57,18 +58,28 @@ namespace AmiriOffroad.Native {
             if(Button(new Rect(x+bw+gap,h*.74f,bw,bh),7,"Quit"))quit();
         }
         public void SettingsMenu(Action<int> quality,Action apply){
-            float w=Screen.width,h=Screen.height,x=w*.15f,r=w*.57f,lw=w*.30f,bh=h*.105f,y=h*.11f;
-            GUI.Box(new Rect(0,0,w,h),"");Label(new Rect(w*.37f,0,w*.26f,h*.10f),5,"Settings");
-            Label(new Rect(x,y,lw,bh),8,"Sound");if(Button(new Rect(r,y,w*.26f,bh),Sound?14:15,Sound?"On":"Off")){Sound=!Sound;apply();}y+=bh;
-            Label(new Rect(x,y,lw,bh),9,"Volume");Volume=GUI.HorizontalSlider(new Rect(r,y+bh*.42f,w*.22f,bh*.23f),Volume,0,1);GUI.Label(new Rect(w*.81f,y,w*.12f,bh),Mathf.RoundToInt(Volume*100)+"%");y+=bh;
-            Label(new Rect(x,y,lw,bh),10,"Steering sensitivity");Sensitivity=GUI.HorizontalSlider(new Rect(r,y+bh*.42f,w*.22f,bh*.23f),Sensitivity,.6f,1.6f);GUI.Label(new Rect(w*.81f,y,w*.12f,bh),Sensitivity.ToString("0.0"));y+=bh;
-            Label(new Rect(x,y,lw,bh),11,"Graphics quality");
-            if(Button(new Rect(r,y,w*.26f,bh),Quality<0?19:16+Quality,Quality<0?"Auto":Quality==0?"Low":Quality==1?"Medium":"High")){Quality=Quality>=2?-1:Quality+1;quality(Quality);}y+=bh;
-            Label(new Rect(x,y,lw,bh),12,"Speed units");if(GUI.Button(new Rect(r,y,w*.26f,bh),Mph?"mph":"km/h"))Mph=!Mph;y+=bh;
-            Label(new Rect(x,y,lw,bh),13,"FPS");if(Button(new Rect(r,y,w*.26f,bh),Fps?14:15,Fps?"On":"Off"))Fps=!Fps;y+=bh;
-            if(Button(new Rect(x,y,w*.33f,bh),6,"Move controls"))Page=Panel.Layout;
-            if(Button(new Rect(w*.41f,h*.89f,w*.20f,h*.09f),28,"Weather & time"))Page=Panel.Environment;
-            if(Button(new Rect(r,y,w*.26f,bh),20,"Save & close")){Save();apply();Page=settingsBack;}
+            Rect safe=SafeRect();float w=safe.width,h=safe.height,m=h*.032f;MenuStyles(h);
+            Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.045f,.075f,.09f,.95f));
+            Label(new Rect(safe.center.x-w*.16f,safe.y+h*.015f,w*.32f,h*.095f),5,"Settings");
+            float gap=h*.035f,pw=(w-3*m-gap)*.5f,left=safe.x+m,right=left+pw+gap;
+            float top=safe.y+h*.16f,row=h*.133f;
+            Fill(new Rect(left,top,pw,h*.68f),new Color(.12f,.17f,.19f,.88f));Fill(new Rect(right,top,pw,h*.68f),new Color(.12f,.17f,.19f,.88f));
+            float lw=pw*.48f,cw=pw*.44f;
+            Rect L(int i)=>new Rect(left+m*.6f,top+i*row,lw,row*.86f);
+            Rect LC(int i)=>new Rect(left+pw-cw-m*.6f,top+i*row,cw,row*.86f);
+            Rect R(int i)=>new Rect(right+m*.6f,top+i*row,lw,row*.86f);
+            Rect RC(int i)=>new Rect(right+pw-cw-m*.6f,top+i*row,cw,row*.86f);
+            Label(L(0),8,"Sound");if(Button(LC(0),Sound?14:15,Sound?"On":"Off")){Sound=!Sound;apply();}
+            Label(L(1),9,"Volume");var vol=LC(1);Volume=GUI.HorizontalSlider(new Rect(vol.x,vol.y+row*.42f,vol.width,Mathf.Max(8,row*.20f)),Volume,0,1);GUI.Label(new Rect(vol.x,vol.y,vol.width,row*.32f),Mathf.RoundToInt(Volume*100)+"%",menuSub);
+            Label(L(2),10,"Steering sensitivity");var steer=LC(2);Sensitivity=GUI.HorizontalSlider(new Rect(steer.x,steer.y+row*.42f,steer.width,Mathf.Max(8,row*.20f)),Sensitivity,.6f,1.6f);GUI.Label(new Rect(steer.x,steer.y,steer.width,row*.32f),Sensitivity.ToString("0.0"),menuSub);
+            Label(L(3),12,"Speed units");if(GUI.Button(LC(3),Mph?"mph":"km/h",menuAction))Mph=!Mph;
+            if(Button(new Rect(left+m*.6f,top+4*row,pw-1.2f*m,row*.82f),6,"Move controls"))Page=Panel.Layout;
+            Label(R(0),11,"Graphics quality");if(Button(RC(0),Quality<0?19:16+Quality,Quality<0?"Auto":Quality==0?"Low":Quality==1?"Medium":"High")){Quality=Quality>=2?-1:Quality+1;quality(Quality);}
+            Label(R(1),13,"FPS display");if(Button(RC(1),Fps?14:15,Fps?"On":"Off"))Fps=!Fps;
+            GUI.Label(R(2),"FPS LIMIT",menuSub);if(GUI.Button(RC(2),FrameCap+" FPS",menuAction)){FrameCap=FrameCap==60?30:60;apply();}
+            if(Button(new Rect(right+m*.6f,top+3*row,pw-1.2f*m,row*.82f),28,"Weather & time"))Page=Panel.Environment;
+            if(Button(new Rect(right+m*.6f,top+4*row,pw-1.2f*m,row*.82f),22,"Reset controls"))ResetLayout();
+            if(Button(new Rect(safe.center.x-w*.19f,safe.y+h*.865f,w*.38f,h*.105f),20,"Save & close")){Save();apply();Page=settingsBack;}
         }
         // Use the device's safe region; reserve the left view for the live car preview.
         public static Rect SafeRect(){

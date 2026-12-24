@@ -51,7 +51,7 @@ namespace AmiriOffroad.Native {
         void ApplyQuality(int q){qualityLevel=q;if(environment)environment.Quality=q;motor.SetLowDetail(q==0&&camMode==1);int radius=q==0?2:3;if(stream.Radius!=radius){stream.Radius=radius;stream.ForceRefresh();}cam.farClipPlane=q==0?490:700;
             RenderSettings.fogStartDistance=q==0?190:260;RenderSettings.fogEndDistance=q==0?430:630;
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp){urp.renderScale=q==0?.72f:q==1?.84f:1f;}}
-        void ApplySettings(){AudioListener.volume=ui.Sound?ui.Volume:0;if(environment){environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;}}
+        void ApplySettings(){AudioListener.volume=ui.Sound?ui.Volume:0;if(Application.targetFrameRate!=ui.FrameCap){Application.targetFrameRate=ui.FrameCap;fastWindows=0;autoAt=Time.unscaledTime+8;frameAverage=1f/ui.FrameCap;}if(environment){environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;}}
         void SetQuality(int q){autoQuality=q<0;fastWindows=0;autoAt=Time.unscaledTime+8;ApplyQuality(q<0?1:q);}
         void Layout(){float w=Screen.width,h=Screen.height,s=Mathf.Min(w,h)*.21f,m=s*.15f;
             float wheelSize=h*.38f,pedalW=h*.12f,pedalH=h*.28f;
@@ -113,7 +113,7 @@ namespace AmiriOffroad.Native {
             motor.Throttle=Mathf.Max(throttle,pedalGas);motor.Steering=Mathf.Clamp(steer+wheelAngle/WheelLock*ui.Sensitivity,-1,1);motor.Brake=Mathf.Max(stop,pedalBrake);
             
             if(autoQuality&&motor.Ready&&Time.unscaledTime>autoAt){
-                autoAt=Time.unscaledTime+8;if(fps<44&&qualityLevel>0){fastWindows=0;ApplyQuality(qualityLevel-1);}else if(fps>58&&qualityLevel<1){if(++fastWindows>=3){fastWindows=0;ApplyQuality(qualityLevel+1);}}else fastWindows=0;
+                autoAt=Time.unscaledTime+8;float lower=ui.FrameCap*.74f,upper=ui.FrameCap*.96f;if(fps<lower&&qualityLevel>0){fastWindows=0;ApplyQuality(qualityLevel-1);}else if(fps>upper&&qualityLevel<1){if(++fastWindows>=3){fastWindows=0;ApplyQuality(qualityLevel+1);}}else fastWindows=0;
             }
             for(int i=0;i<data.places.Length;i++){if(discovered[i])continue;Vector3 delta=motor.transform.position-data.places[i].Position;if(delta.x*delta.x+delta.z*delta.z<26*26){discovered[i]=true;found++;coins+=1500;if(landmarks)landmarks.RefreshVisibility();status="+1500  |  Discovered "+found+" / "+data.places.Length;statusUntil=Time.unscaledTime+4;PlayerPrefs.SetInt("amiri.native.island.poi."+i,1);PlayerPrefs.Save();}}
         }
