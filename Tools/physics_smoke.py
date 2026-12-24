@@ -20,7 +20,10 @@ def simulate(slope=0,turn=False):
    if c<=0 or up[1]<.3:continue
    ground+=1;contact=np.array([wc[0],h,wc[2]]);arm=contact-com;v=vel+np.cross(omega,arm);vn=v@normal
    load=np.clip(K*min(c,.39)-D*vn+K*6*max(0,c-.39),0,LOAD*3.3)
-   fwd=rot.apply(Rotation.from_euler('y',angle if j<2 else 0).apply([0,0,1]));fwd=unit(fwd-normal*(fwd@normal));side=unit(np.cross(normal,fwd));vx=v@fwd;vy=v@side
+   ack=0
+   if j<2 and abs(angle)>.001:
+    radius=2.82/np.tan(abs(angle));actual=np.arctan(2.82/max(1.2,radius-np.sign(angle)*w[0]))*np.sign(angle);ack=.35*angle+.65*actual
+   fwd=rot.apply(Rotation.from_euler('y',ack).apply([0,0,1]));fwd=unit(fwd-normal*(fwd@normal));side=unit(np.cross(normal,fwd));vx=v@fwd;vy=v@side
    fx=M*(drive/4-vx*.008)
    if brake>.01:fx-=np.sign(vx)*min(M*12/4*brake,abs(vx)*M*10/4)
    if gas<.05 and abs(speed)<.8 or brake>.05 and abs(speed)<.5:fx-=np.clip(vx*M*18/4,-LOAD,LOAD);fx+=fwd[1]*M*9.81/4

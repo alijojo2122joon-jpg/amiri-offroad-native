@@ -55,9 +55,19 @@ namespace AmiriOffroad.Native {
             foreach(var w in wheels){Vector3 pt=rotation*w.at;y+=Ground(p.x+pt.x,p.z+pt.z)+w.radius-pt.y;}
             p.y=y/Mathf.Max(1,wheels.Count)+.035f;body.position=p;body.rotation=rotation;
         }
+        // Original fixed steering ratio retained; wheel geometry gives the inside
+        // wheel a tighter arc, rather than sliding both front tyres at a single angle.
+        float WheelSteer(Wheel w){
+            float angle=steeringDemand;if(Mathf.Abs(angle)<.001f)return angle;
+            const float wheelbase=2.82f;
+            float radius=wheelbase/Mathf.Tan(Mathf.Abs(angle));
+            float actual=Mathf.Atan(wheelbase/Mathf.Max(1.2f,radius-Mathf.Sign(angle)*w.at.x))*Mathf.Sign(angle);
+            return Mathf.Lerp(angle,actual,.65f);
+        }
         void Update(){bool blocked=NativeUpdateGate.IsBlocked;if(idle)idle.mute=blocked;if(engine)engine.mute=blocked;if(gravel)gravel.mute=blocked;}
         void FixedUpdate(){
             if(Map==null||body==null)return;float dt=Time.fixedDeltaTime;Vector3 p=body.position;
+            if(!Map.Contains(p.x,p.z)){ResetAt(new Vector3(0,Ground(0,-1900)+.18f,-1900));return;}
             Ready=Stream.ReadyAt(p);
             if(!Ready){if(!body.isKinematic){body.isKinematic=true;body.useGravity=false;}Speed=0;return;}
             if(body.isKinematic){body.isKinematic=false;body.useGravity=true;body.linearVelocity=Vector3.zero;body.angularVelocity=Vector3.zero;}
@@ -88,7 +98,7 @@ namespace AmiriOffroad.Native {
                 float maxCompression=preload+travel;
                 float load=Mathf.Clamp(spring*Mathf.Min(compression,maxCompression)-damper*vn+spring*6*Mathf.Max(0,compression-maxCompression),0,staticLoad*3.3f);
                 body.AddForceAtPosition(normal*load,contact,ForceMode.Force);
-                float angle=w.key.Contains("_f")?steeringDemand*Mathf.Rad2Deg:0;Vector3 fw=Quaternion.AngleAxis(angle,up)*forward;fw=Vector3.ProjectOnPlane(fw,normal).normalized;Vector3 rt=Vector3.Cross(normal,fw).normalized;
+                float angle=w.key.Contains("_f")?WheelSteer(w)*Mathf.Rad2Deg:0;Vector3 fw=Quaternion.AngleAxis(angle,up)*forward;fw=Vector3.ProjectOnPlane(fw,normal).normalized;Vector3 rt=Vector3.Cross(normal,fw).normalized;
                 float fwd=Vector3.Dot(velocity,fw),side=Vector3.Dot(velocity,rt);var surface=IslandTerrainPhysics.Classify(Map,wc.x,wc.z,Level(wc.x,wc.z));float loose=IslandTerrainPhysics.Loose(surface);
                 float fx=body.mass*(drive/count-fwd*(.008f+.15f*loose));
                 if(brake>.01f||Gear==2)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*12f/count*Mathf.Max(brake,Gear==2?1:0),Mathf.Abs(fwd)*body.mass*10/count);
@@ -108,10 +118,11 @@ namespace AmiriOffroad.Native {
             }
             body.AddForce(-forward*body.mass*.0032f*Speed*Mathf.Abs(Speed),ForceMode.Force);
             if(GroundedWheels>0){Vector3 spin=body.angularVelocity;body.AddTorque(-right*Vector3.Dot(spin,right)*4780*.85f-forward*Vector3.Dot(spin,forward)*1760*.85f-up*Vector3.Dot(spin,up)*4525*.35f,ForceMode.Force);}
-            foreach(var w in visuals){w.steer.localPosition=w.neutralAt+Vector3.up*w.wheel.compression;if(w.front)w.steer.localRotation=w.neutral*Quaternion.Euler(0,steeringDemand*Mathf.Rad2Deg,0);w.roll.localRotation=Quaternion.Euler(w.wheel.spin,0,0);}
+            foreach(var w in visuals){w.steer.localPosition=w.neutralAt+Vector3.up*w.wheel.compression;if(w.front)w.steer.localRotation=w.neutral*Quaternion.Euler(0,WheelSteer(w.wheel)*Mathf.Rad2Deg,0);w.roll.localRotation=Quaternion.Euler(w.wheel.spin,0,0);}
             if(idle){idle.pitch=Mathf.Lerp(idle.pitch,1+Mathf.Abs(Speed)*.02f+gas*.13f,dt*6);idle.volume=Mathf.Lerp(idle.volume,.19f*(1-Mathf.Clamp01(Mathf.Abs(Speed)/17)),dt*6);}
             if(engine){engine.volume=Mathf.Lerp(engine.volume,.22f*Mathf.Clamp01(Mathf.Abs(Speed)/12+gas*.25f),dt*6);engine.pitch=Mathf.Lerp(engine.pitch,.65f+Mathf.Abs(Speed)*.025f+gas*.18f,dt*6);}
             if(gravel)gravel.volume=centerSurface==IslandTerrainPhysics.Surface.Gravel?.12f*Mathf.Clamp01(Mathf.Abs(Speed)/10):0;
         }
     }
 }
+

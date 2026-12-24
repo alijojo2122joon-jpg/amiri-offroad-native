@@ -23,9 +23,13 @@ namespace AmiriOffroad.Native.Editor {
             }
             urp.renderScale=.88f;urp.msaaSampleCount=1;urp.shadowDistance=0;urp.useSRPBatcher=true;
             GraphicsSettings.defaultRenderPipeline=urp;QualitySettings.renderPipeline=urp;QualitySettings.antiAliasing=0;
+            var detailImporter=AssetImporter.GetAtPath("Assets/Resources/Materials/SurfaceDetail.png") as TextureImporter;
+            if(detailImporter!=null){detailImporter.sRGBTexture=false;detailImporter.wrapMode=TextureWrapMode.Repeat;detailImporter.mipmapEnabled=true;detailImporter.anisoLevel=2;detailImporter.maxTextureSize=256;detailImporter.SaveAndReimport();}
             MaterialAsset("Terrain","Amiri/MobileVertexColor",Color.white);
             MaterialAsset("Road","Amiri/MobileRoad",new Color(.48f,.39f,.28f));
             MaterialAsset("Water","Amiri/MobileRoad",new Color(.20f,.40f,.50f));
+            MaterialAsset("Sky","Amiri/MobileSky",Color.white);
+            MaterialAsset("CarShadow","Amiri/MobileContactShadow",Color.white);
             // Ensure imported FBX materials use a supported URP shader, keeping imported textures.
             foreach(string fbx in new[]{"CruiserMid","CruiserLow"}){
                 string path="Assets/Resources/CarModels/"+fbx+".fbx";
@@ -44,6 +48,9 @@ namespace AmiriOffroad.Native.Editor {
                             if(old.HasProperty("_BumpMap")){var normal=old.GetTexture("_BumpMap");if(normal){mat.SetTexture("_BumpMap",normal);mat.EnableKeyword("_NORMALMAP");}}
                             mat.SetFloat("_Smoothness",.28f);AssetDatabase.CreateAsset(mat,dst);
                         }
+                        string n=old.name.ToLowerInvariant();
+                        bool paint=n=="material_32"||n.Contains("smallspecmap__paint")||n.Contains("roof_paint");
+                        if(paint){mat.SetColor("_BaseColor",new Color(.114f,.373f,.769f));mat.SetFloat("_Metallic",.48f);mat.SetFloat("_Smoothness",.68f);EditorUtility.SetDirty(mat);}
                         importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material),old.name),mat);
                     }
                     importer.SaveAndReimport();
@@ -65,7 +72,10 @@ namespace AmiriOffroad.Native.Editor {
         static void MaterialAsset(string name,string shader,Color color){
             string path="Assets/Resources/Materials/"+name+".mat";var mat=AssetDatabase.LoadAssetAtPath<Material>(path);
             if(!mat){var s=Shader.Find(shader);if(!s)throw new System.Exception("Shader not found: "+shader);mat=new Material(s);AssetDatabase.CreateAsset(mat,path);}
-            mat.SetColor("_Tint",color);EditorUtility.SetDirty(mat);
+            if(mat.HasProperty("_Tint"))mat.SetColor("_Tint",color);
+            if(mat.HasProperty("_Detail")){var detail=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Materials/SurfaceDetail.png");if(detail)mat.SetTexture("_Detail",detail);}
+            if(mat.HasProperty("_RoadDetail"))mat.SetFloat("_RoadDetail",name=="Road"?1:0);
+            EditorUtility.SetDirty(mat);
         }
         [MenuItem("Amiri Offroad/2. Build Android test APK")]
         public static void BuildApk(){
@@ -78,3 +88,4 @@ namespace AmiriOffroad.Native.Editor {
         }
     }
 }
+

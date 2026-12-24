@@ -27,11 +27,11 @@ namespace AmiriOffroad.Native {
             if(!terrainMat||!roadMat||!water){Debug.LogError("Run Amiri Offroad > Prepare test project in Unity Editor");enabled=false;return;}
             var sun=new GameObject("Sun").AddComponent<Light>();sun.type=LightType.Directional;sun.intensity=1.15f;sun.shadows=LightShadows.None;sun.transform.rotation=Quaternion.Euler(48,-38,0);
             RenderSettings.ambientLight=new Color(.53f,.60f,.68f);RenderSettings.fog=true;RenderSettings.fogColor=new Color(.61f,.72f,.80f);RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogStartDistance=260;RenderSettings.fogEndDistance=630;
-            cam=new GameObject("Driving camera").AddComponent<Camera>();cam.nearClipPlane=.15f;cam.farClipPlane=700;cam.fieldOfView=62;cam.clearFlags=CameraClearFlags.SolidColor;cam.backgroundColor=RenderSettings.fogColor;cam.gameObject.AddComponent<AudioListener>();cam.tag="MainCamera";
+            cam=new GameObject("Driving camera").AddComponent<Camera>();cam.nearClipPlane=.15f;cam.farClipPlane=700;cam.fieldOfView=62;var sky=Resources.Load<Material>("Materials/Sky");if(sky)RenderSettings.skybox=sky;cam.clearFlags=sky?CameraClearFlags.Skybox:CameraClearFlags.SolidColor;cam.backgroundColor=RenderSettings.fogColor;cam.gameObject.AddComponent<AudioListener>();cam.tag="MainCamera";
             stream=new GameObject("Native terrain streaming").AddComponent<TerrainStream>();stream.Init(map,terrainMat,roadMat);
             spawn=data.places[0].Position;spawn.y=map.Ground(spawn.x,spawn.z)+.14f;
             var model=Resources.Load<GameObject>("CarModels/CruiserMid");if(!model){Debug.LogError("Original car model missing");enabled=false;return;}
-            motor=new GameObject("Player Cruiser").AddComponent<VehicleMotor>();motor.Init(map,stream,spawn,model,Resources.Load<GameObject>("CarModels/CruiserLow"));stream.Viewer=motor.transform;motor.WaterLevel=GetWaterLevel;
+            motor=new GameObject("Player Cruiser").AddComponent<VehicleMotor>();motor.Init(map,stream,spawn,model,Resources.Load<GameObject>("CarModels/CruiserLow"));stream.Viewer=motor.transform;var shadowMat=Resources.Load<Material>("Materials/CarShadow");if(shadowMat){var shadow=new GameObject("Cruiser terrain shadow",typeof(MeshFilter),typeof(MeshRenderer),typeof(CarContactShadow));shadow.GetComponent<CarContactShadow>().Init(map,motor.transform,shadowMat);}motor.WaterLevel=GetWaterLevel;
             cam.transform.position=spawn+new Vector3(0,4,-9);cam.transform.LookAt(spawn+Vector3.up);
             MakeWater(0,0,5600,5600,0,0,"Sea");
             foreach(var l in data.lakes)MakeWater(l.x,l.z,l.a*1.06f,l.b*1.06f,l.angle,l.level,"Lake");
@@ -95,7 +95,7 @@ namespace AmiriOffroad.Native {
         void OnApplicationFocus(bool focused){if(!focused)ClearPointers();}
         void Pedal(Rect rect,string title,float value,Color color){
             GUI.Box(rect,"",button);var prev=GUI.color;GUI.color=color;
-            if(value>0)GUI.DrawTexture(new Rect(rect.x+5,rect.yMax-5-(rect.height-10)*value,rect.width-10,(rect.height-10)*value),Texture2D.whiteTexture);GUI.color=prev;
+            GUI.DrawTexture(new Rect(rect.x+5,rect.yMax-5-(rect.height-10)*value,rect.width-10,(rect.height-10)*value),Texture2D.whiteTexture);GUI.color=prev;
             GUI.Label(new Rect(rect.x+6,rect.y+8,rect.width-12,rect.height-10),title,label);
         }
         void GearSelector(){
@@ -133,3 +133,4 @@ namespace AmiriOffroad.Native {
         }
     }
 }
+
