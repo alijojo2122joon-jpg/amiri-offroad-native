@@ -1,10 +1,10 @@
 {
   "enabled": true,
   "packageId": "com.amiri.offroadnative",
-  "versionCode": 6,
-  "versionName": "1.0 · Build 6",
-  "sizeBytes": 30041295,
-  "sha256": "7a626ffc0df1858b08ce00c63253bcfadbefb5a05aeab6cedac85139e3e98910",
-  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-6/amiri-offroad-v6.apk",
-  "notes": "Build 6: corrected suspension and rigidbody inertia, original steering wheel and analog pedals, automatic reverse, update video sound."
+  "versionCode": 7,
+  "versionName": "1.0 · Build 7",
+  "sizeBytes": 30099005,
+  "sha256": "566cf52704a926e2731184641b8193d121d5edfd756a431202bfbcd666c6e98e",
+  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-7/amiri-offroad-v7.apk",
+  "notes": "Build 7: terrain textures and trail ruts, sky, Cruiser blue paint and contact shadow, steering geometry. Build 6 suspension retained."
 }
