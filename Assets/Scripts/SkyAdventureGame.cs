@@ -39,14 +39,17 @@ namespace AmiriOffroad.Native {
             if(cam)cam.farClipPlane=quality==0?480:quality==1?740:1100;
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)urp.renderScale=quality==0?.72f:quality==1?.84f:1f;
         }
-        void ApplySettings(){if(ui==null)return;AudioListener.volume=ui.Sound?ui.Volume:0;Application.targetFrameRate=ui.FrameCap;if(environment){environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;PlayerPrefs.SetInt("amiri.sky.weather",ui.Weather);PlayerPrefs.SetInt("amiri.sky.hour",ui.Hour);}}
+        void ApplySettings(){if(ui==null)return;AudioListener.volume=ui.Sound?ui.Volume:0;PodcastGameRadio.SetVolume(AudioListener.volume);Application.targetFrameRate=ui.FrameCap;if(environment){environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;PlayerPrefs.SetInt("amiri.sky.weather",ui.Weather);PlayerPrefs.SetInt("amiri.sky.hour",ui.Hour);}}
         void ShowStage(){notice="STAGE "+(stage+1)+" / "+world.StageCount+"  •  CHECKPOINT";noticeUntil=Time.unscaledTime+3;}
         void ReturnToMenu(){
+            PodcastGameRadio.Suspend();
             if(gestures!=null)gestures.Save();enabled=false;if(cam)cam.enabled=false;if(motor)motor.InputSuspended=true;
             Destroy(gameObject);WorldModeMenu.Open();
         }
         void ClearPointers(){steerFinger=gasFinger=brakeFinger=-1;gas=brake=wheelAngle=0;}
         void OnApplicationFocus(bool hasFocus){if(!hasFocus)ClearPointers();}
+        void OnApplicationPause(bool pause){if(pause)PodcastGameRadio.Suspend();}
+        void OpenRadio(){paused=true;ClearPointers();PodcastGameRadio.Open();}
         void Layout(){
             Rect safe=DrivingUI.SafeRect();float w=safe.width,h=safe.height,m=h*.032f,k=h*.09f,pw=h*.12f,ph=h*.28f;
             Rect R(float x,float y,float sw,float sh)=>new Rect(safe.x+x,safe.y+y,sw,sh);
@@ -130,6 +133,9 @@ namespace AmiriOffroad.Native {
             if(ui.Icon(engineRect,3,"Engine",motor.EngineOn))motor.ToggleEngine();
             if(ui.Icon(lightRect,4,"Lights",motor.LightsOn))motor.ToggleLights();
             if(ui.Icon(hornRect,5,"Horn"))motor.Horn();
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if(Action(new Rect(px,py+h*.205f,Mathf.Min(pw,h*.25f),h*.07f),"RADIO"))OpenRadio();
+#endif
         }
         void OnGUI(){
             if(!motor||NativeUpdateGate.IsBlocked)return;Layout();Rect safe=DrivingUI.SafeRect();float h=safe.height,w=safe.width;Styles(h);
@@ -147,4 +153,5 @@ namespace AmiriOffroad.Native {
         }
     }
 }
+
 

@@ -1,0 +1,30 @@
+using UnityEngine;
+
+namespace AmiriOffroad.Native {
+    // The Android MediaPlayer streams user-selected local audio without holding
+    // an entire podcast in Unity's memory. No audio files are included in source.
+    public static class PodcastGameRadio {
+        public static void Open(){
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try{
+                using var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");
+                using var radio=new AndroidJavaClass("com.amiri.offroadupdate.PodcastRadioBridge");
+                radio.CallStatic("show",activity);
+            }catch(System.Exception e){Debug.LogWarning("Podcast radio: "+e.Message);}
+#endif
+        }
+        public static void SetVolume(float volume){
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try{using var radio=new AndroidJavaClass("com.amiri.offroadupdate.PodcastRadioBridge");radio.CallStatic("setGameVolume",Mathf.Clamp01(volume));}
+            catch(System.Exception e){Debug.LogWarning("Podcast volume: "+e.Message);}
+#endif
+        }
+        public static void Suspend(){
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try{using var radio=new AndroidJavaClass("com.amiri.offroadupdate.PodcastRadioBridge");radio.CallStatic("suspend");}
+            catch(System.Exception e){Debug.LogWarning("Podcast suspend: "+e.Message);}
+#endif
+        }
+    }
+}

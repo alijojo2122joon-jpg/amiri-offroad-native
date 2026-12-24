@@ -1,0 +1,260 @@
+package com.amiri.offroadupdate;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.Fragment;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.ClipData;
+import android.database.Cursor;
+import android.media.AudioAttributes;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.OpenableColumns;
+import android.view.ViewGroup;
+import android.widget.*;
+import java.io.*;
+import java.security.MessageDigest;
+import java.util.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Offline playback of audio selected by the player, never downloaded or bundled. */
+public final class PodcastRadioBridge {
+    private static final int REQUEST=925, MAX_TRACKS=20;
+    private static final long MAX_FILE=250L*1024*1024, MAX_LIBRARY=800L*1024*1024;
+    private static final Handler handler=new Handler(Looper.getMainLooper());
+    private static final ArrayList<Track> tracks=new ArrayList<>();
+    private static Activity activity;
+    private static SharedPreferences prefs;
+    private static File directory;
+    private static MediaPlayer player;
+    private static int selected=0, position=0, duration=0;
+    private static boolean ready=false, wantsPlay=false, importing=false;
+    private static float radioVolume=.75f, gameVolume=1f;
+    private static String message="";
+    private static AlertDialog dialog;
+    private static ListView list;
+    private static TextView state;
+    private static Button toggle, add;
+    private static SeekBar seek;
+    private static boolean tracking=false;
+    private static long lastSaved=0;
+    private static final class Track {
+        final String id,name; final long bytes;
+        Track(String id,String name,long bytes){this.id=id;this.name=name;this.bytes=bytes;}
+    }
+    private static void init(Activity a){
+        activity=a;
+        if(prefs!=null)return;
+        prefs=a.getSharedPreferences("amiri_podcast_radio",Activity.MODE_PRIVATE);
+        directory=new File(a.getFilesDir(),"podcast_radio");
+        directory.mkdirs();
+        try{
+            JSONArray data=new JSONArray(prefs.getString("tracks","[]"));
+            for(int i=0;i<data.length()&&tracks.size()<MAX_TRACKS;i++){
+                JSONObject t=data.getJSONObject(i);
+                String id=t.getString("id");
+                if(id.matches("[0-9a-f]{64}")&&new File(directory,id+".media").isFile())
+                    tracks.add(new Track(id,t.getString("name"),t.getLong("bytes")));
+            }
+        }catch(Exception ignored){}
+        selected=Math.max(0,Math.min(tracks.size()-1,prefs.getInt("selected",0)));
+        position=Math.max(0,prefs.getInt("position",0));
+        radioVolume=Math.max(0,Math.min(1,prefs.getFloat("volume",.75f)));
+    }
+    private static void save(){
+        if(prefs==null)return;
+        if(player!=null&&ready)try{position=player.getCurrentPosition();}catch(Exception ignored){}
+        JSONArray data=new JSONArray();
+        for(Track t:tracks)try{JSONObject item=new JSONObject();item.put("id",t.id);item.put("name",t.name);item.put("bytes",t.bytes);data.put(item);}catch(Exception ignored){}
+        prefs.edit().putString("tracks",data.toString()).putInt("selected",selected).putInt("position",position).putFloat("volume",radioVolume).apply();
+    }
+    private static void applyVolume(){
+        if(player!=null)try{float v=radioVolume*gameVolume;player.setVolume(v,v);}catch(Exception ignored){}
+    }
+    public static void setGameVolume(float volume){
+        handler.post(()->{gameVolume=Math.max(0,Math.min(1,volume));applyVolume();});
+    }
+    public static void suspend(){
+        handler.post(()->{pause();save();refresh();});
+    }
+    private static void pause(){
+        wantsPlay=false;
+        if(player!=null&&ready)try{player.pause();position=player.getCurrentPosition();}catch(Exception ignored){}
+    }
+    private static void release(){
+        if(player!=null){try{player.release();}catch(Exception ignored){}player=null;}
+        ready=false;duration=0;
+    }
+    private static void select(int index,boolean play,boolean resume){
+        if(index<0||index>=tracks.size())return;
+        release();
+        if(!resume||index!=selected)position=0;
+        selected=index;wantsPlay=play;message="Loading...";
+        try {
+            MediaPlayer p=new MediaPlayer();player=p;
+            p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+            p.setDataSource(new File(directory,tracks.get(index).id+".media").getAbsolutePath());
+            p.setOnPreparedListener(m->{
+                if(m!=player)return;ready=true;duration=m.getDuration();
+                if(position>0)m.seekTo(Math.min(position,Math.max(0,duration-1000)));
+                applyVolume();message="";
+                if(wantsPlay)m.start();
+                refresh();save();handler.removeCallbacks(tick);handler.post(tick);
+            });
+            p.setOnErrorListener((m,what,extra)->{
+                if(m==player){release();wantsPlay=false;message="Cannot play this audio file";refresh();}
+                return true;
+            });
+            p.setOnCompletionListener(m->{
+                if(m!=player)return;
+                if(selected+1<tracks.size()){select(selected+1,true,false);}
+                else{wantsPlay=false;position=0;try{m.seekTo(0);}catch(Exception ignored){}}
+                save();refresh();
+            });
+            applyVolume();p.prepareAsync();save();
+        }catch(Exception e){release();wantsPlay=false;message="Cannot open audio";refresh();}
+    }
+    private static void toggle(){
+        if(tracks.isEmpty()){openPicker();return;}
+        if(player==null){select(selected,true,true);return;}
+        if(!ready){wantsPlay=!wantsPlay;return;}
+        if(wantsPlay){pause();save();}
+        else{try{wantsPlay=true;player.start();}catch(Exception e){wantsPlay=false;message="Cannot play audio";}}
+        refresh();
+    }
+    private static void seekTo(int ms){
+        if(!ready||player==null)return;
+        try{position=Math.max(0,Math.min(duration,ms));player.seekTo(position);if(prefs!=null)prefs.edit().putInt("position",position).apply();}catch(Exception ignored){}
+    }
+    private static String fmt(int n){int s=Math.max(0,n/1000);return String.format(Locale.US,"%d:%02d",s/60,s%60);}
+    private static void refresh(){
+        if(dialog==null||!dialog.isShowing())return;
+        if(ready&&player!=null)try{position=player.getCurrentPosition();}catch(Exception ignored){}
+        toggle.setText(wantsPlay?"Pause":"Play");
+        toggle.setEnabled(!importing&&!tracks.isEmpty());
+        add.setEnabled(!importing&&tracks.size()<MAX_TRACKS);
+        seek.setEnabled(ready&&!importing);
+        if(!tracking){seek.setMax(Math.max(1,duration));seek.setProgress(position);}
+        state.setText(message.isEmpty()?(tracks.isEmpty()?"Select your podcasts from phone storage":fmt(position)+" / "+(ready?fmt(duration):"--:--")):message);
+        if(!tracks.isEmpty())list.setItemChecked(selected,true);
+    }
+    private static void refreshList(){
+        if(list==null)return;
+        ArrayList<String> names=new ArrayList<>();
+        for(Track t:tracks)names.add(t.name);
+        list.setAdapter(new ArrayAdapter<String>(activity,android.R.layout.simple_list_item_single_choice,names));
+        list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);refresh();
+    }
+    private static final Runnable tick=new Runnable(){
+        @Override public void run(){
+            if(player!=null&&ready&&wantsPlay&&System.currentTimeMillis()-lastSaved>5000){lastSaved=System.currentTimeMillis();save();}
+            refresh();if(dialog!=null||(player!=null&&wantsPlay))handler.postDelayed(this,750);
+        }
+    };
+    private static Button button(LinearLayout row,String label,Runnable action){
+        Button b=new Button(activity);b.setText(label);b.setAllCaps(false);row.addView(b,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));b.setOnClickListener(v->action.run());return b;
+    }
+    private static LinearLayout row(LinearLayout root){LinearLayout r=new LinearLayout(activity);r.setOrientation(LinearLayout.HORIZONTAL);root.addView(r);return r;}
+    public static void show(Activity a){
+        a.runOnUiThread(()->{
+            init(a);
+            if(dialog!=null&&dialog.isShowing())return;
+            LinearLayout root=new LinearLayout(a);root.setOrientation(LinearLayout.VERTICAL);
+            int pad=(int)(16*a.getResources().getDisplayMetrics().density);root.setPadding(pad,0,pad,0);
+            state=new TextView(a);state.setTextSize(15);root.addView(state);
+            list=new ListView(a);list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
+            root.addView(list,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Math.max(pad*4,(int)(a.getResources().getDisplayMetrics().heightPixels*.24f))));
+            list.setOnItemClickListener((parent,view,idx,id)->{if(!importing){if(idx==selected&&player!=null){if(!wantsPlay)toggle();}else select(idx,true,idx==selected&&player==null);}});
+            seek=new SeekBar(a);root.addView(seek);
+            seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                public void onStartTrackingTouch(SeekBar bar){tracking=true;}
+                public void onProgressChanged(SeekBar bar,int value,boolean fromUser){if(fromUser&&tracking)state.setText(fmt(value)+" / "+fmt(duration));}
+                public void onStopTrackingTouch(SeekBar bar){tracking=false;seekTo(bar.getProgress());}
+            });
+            LinearLayout transport=row(root);
+            button(transport,"-30s",()->seekTo(position-30000));
+            button(transport,"Prev",()->{if(selected>0)select(selected-1,true,false);});
+            toggle=button(transport,"Play",PodcastRadioBridge::toggle);
+            button(transport,"Next",()->{if(selected+1<tracks.size())select(selected+1,true,false);});
+            button(transport,"+30s",()->seekTo(position+30000));
+            LinearLayout volume=row(root);TextView volumeLabel=new TextView(a);volumeLabel.setText("Radio volume");volume.addView(volumeLabel);
+            SeekBar loud=new SeekBar(a);loud.setMax(100);loud.setProgress(Math.round(radioVolume*100));
+            volume.addView(loud,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+            loud.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+                public void onStartTrackingTouch(SeekBar bar){}
+                public void onStopTrackingTouch(SeekBar bar){save();}
+                public void onProgressChanged(SeekBar bar,int value,boolean user){if(user){radioVolume=value/100f;applyVolume();}}
+            });
+            add=button(row(root),"Add podcasts",PodcastRadioBridge::openPicker);
+            ScrollView scroll=new ScrollView(a);scroll.addView(root);
+            dialog=new AlertDialog.Builder(a).setTitle("Podcast Radio").setView(scroll).setPositiveButton("Close",null).create();
+            dialog.setOnDismissListener(d->{dialog=null;list=null;seek=null;toggle=null;add=null;state=null;save();});
+            dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setLayout((int)(a.getResources().getDisplayMetrics().widthPixels*.85), (int)(a.getResources().getDisplayMetrics().heightPixels*.86));
+            refreshList();handler.removeCallbacks(tick);handler.post(tick);
+        });
+    }
+    private static void openPicker(){
+        if(importing||activity==null)return;
+        importing=true;message="Choose audio files";refresh();
+        try{activity.getFragmentManager().beginTransaction().add(new Picker(),"amiri_podcast_picker").commitAllowingStateLoss();}
+        catch(Exception e){importing=false;message="Cannot open file picker";refresh();}
+    }
+    public static final class Picker extends Fragment{
+        private boolean started;
+        @Override public void onCreate(Bundle saved){super.onCreate(saved);if(saved!=null)started=saved.getBoolean("started",false);}
+        @Override public void onSaveInstanceState(Bundle out){out.putBoolean("started",started);super.onSaveInstanceState(out);}
+        @Override public void onStart(){
+            super.onStart();if(started)return;started=true;
+            try{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("audio/*");i.addCategory(Intent.CATEGORY_OPENABLE);i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);startActivityForResult(i,REQUEST);}
+            catch(Exception e){importing=false;message="Cannot open file picker";refresh();close();}
+        }
+        void close(){Activity a=getActivity();if(a!=null)a.runOnUiThread(()->{if(isAdded())a.getFragmentManager().beginTransaction().remove(this).commitAllowingStateLoss();});}
+        @Override public void onActivityResult(int request,int result,Intent data){
+            super.onActivityResult(request,result,data);if(request!=REQUEST)return;
+            Activity a=getActivity();if(a==null||result!=Activity.RESULT_OK||data==null){importing=false;message="";refresh();close();return;}
+            init(a);ArrayList<Uri> uris=new ArrayList<>();ClipData clip=data.getClipData();
+            if(clip!=null){for(int i=0;i<clip.getItemCount()&&uris.size()<MAX_TRACKS;i++)uris.add(clip.getItemAt(i).getUri());}
+            else if(data.getData()!=null)uris.add(data.getData());
+            long used=0;HashSet<String> ids=new HashSet<>();for(Track t:tracks){used+=t.bytes;ids.add(t.id);}
+            final long existing=used; final int slots=MAX_TRACKS-tracks.size();
+            message="Importing audio...";refresh();
+            new Thread(()->{
+                ArrayList<Track> added=new ArrayList<>();long total=existing;int errors=0;
+                for(Uri uri:uris){
+                    if(added.size()>=slots)break;
+                    File pending=null;
+                    try{
+                        String name="Podcast";
+                        try(Cursor c=a.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+                            if(c!=null&&c.moveToFirst()&&!c.isNull(0))name=c.getString(0);
+                        }catch(Exception ignored){}
+                        pending=File.createTempFile("radio-",".pending",directory);
+                        MessageDigest md=MessageDigest.getInstance("SHA-256");long count=0;
+                        try(InputStream in=a.getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(pending)){
+                            if(in==null)throw new IOException("File unavailable");byte[] buf=new byte[65536];
+                            for(int n;(n=in.read(buf))!=-1;){count+=n;if(count>MAX_FILE||total+count>MAX_LIBRARY)throw new IOException("Audio size limit");md.update(buf,0,n);out.write(buf,0,n);}
+                            out.getFD().sync();
+                        }
+                        StringBuilder hex=new StringBuilder();for(byte b:md.digest())hex.append(String.format(Locale.US,"%02x",b&255));String id=hex.toString();
+                        if(ids.contains(id)){pending.delete();continue;}
+                        MediaExtractor extractor=new MediaExtractor();boolean isAudio=false;
+                        try{extractor.setDataSource(pending.getAbsolutePath());for(int n=0;n<extractor.getTrackCount();n++){String mime=extractor.getTrackFormat(n).getString(MediaFormat.KEY_MIME);if(mime!=null&&mime.startsWith("audio/"))isAudio=true;}}
+                        finally{extractor.release();}
+                        if(!isAudio)throw new IOException("Not valid audio");
+                        File destination=new File(directory,id+".media");if(!pending.renameTo(destination))throw new IOException("Cannot save audio");
+                        ids.add(id);total+=count;added.add(new Track(id,name,count));
+                    }catch(Exception e){errors++;if(pending!=null)pending.delete();}
+                }
+                final int failed=errors;
+                handler.post(()->{tracks.addAll(added);importing=false;message=added.size()+" added"+(failed>0?"; "+failed+" could not be read":"");save();refreshList();close();});
+            }).start();
+        }
+    }
+}

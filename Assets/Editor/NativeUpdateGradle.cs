@@ -40,8 +40,10 @@ namespace AmiriOffroad.Native.Editor {
             Directory.CreateDirectory(java);
             File.Copy("Assets/Editor/UpdateBridge.java.txt", Path.Combine(java, "UpdateBridge.java"), true);
             File.Copy("Assets/Editor/VehicleImportBridge.java.txt", Path.Combine(java,"VehicleImportBridge.java"), true);
+            File.Copy("Assets/Editor/PodcastRadioBridge.java.txt", Path.Combine(java,"PodcastRadioBridge.java"), true);
             Debug.Log("Amiri required-update installer added to Android Gradle project.");
         }
     }
 }
 #endif
+
