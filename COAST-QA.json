@@ -1,0 +1,57 @@
+{
+  "changed_grid_samples": 2221,
+  "max_lift_m": 94.0,
+  "water_and_shore_20m_exact": true,
+  "route_near_52m_exact": true,
+  "route_bytes_exact": true,
+  "no_new_islands": true,
+  "old_max_m": 899.2114868164062,
+  "new_max_m": 899.2114868164062,
+  "headlands": [
+    {
+      "xz": [
+        -2210,
+        470
+      ],
+      "old_max": 40.47,
+      "new_max": 105.71,
+      "added_max": 94.0
+    },
+    {
+      "xz": [
+        -2255,
+        125
+      ],
+      "old_max": 31.07,
+      "new_max": 94.68,
+      "added_max": 77.62
+    },
+    {
+      "xz": [
+        -1810,
+        -1390
+      ],
+      "old_max": 28.72,
+      "new_max": 95.14,
+      "added_max": 78.72
+    },
+    {
+      "xz": [
+        2195,
+        830
+      ],
+      "old_max": 85.36,
+      "new_max": 131.03,
+      "added_max": 72.0
+    },
+    {
+      "xz": [
+        1900,
+        -1370
+      ],
+      "old_max": 32.22,
+      "new_max": 32.22,
+      "added_max": 15.55
+    }
+  ]
+}

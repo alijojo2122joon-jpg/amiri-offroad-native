@@ -87,6 +87,18 @@ Shader "Amiri/MobileVertexColor" {
      n=normalize(n+half3(bump.x,0,bump.y)*.26*nearWeight*(1-wr)+rockBump*.24*nearWeight*wr);
     }
     rel=lerp(half3(1,1,1),rel,lerp(.48,1,nearWeight));dc=lerp(dc,half3(.78,.83,.86),_SnowAmount*smoothstep(.55,.88,n.y));
+    // Pale coastal beach / limestone, derived from actual geography and
+    // terrain slope rather than an extra texture or full-screen filter.
+    half coastal=smoothstep(1150,1720,max(abs(i.world.x),-i.world.z));
+    half beach=coastal*(1-smoothstep(2.2,8.5,i.world.y))*smoothstep(.72,.94,n.y)*(1-_SnowAmount);
+    half wetSand=1-smoothstep(.15,2.1,i.world.y);
+    half3 cream=lerp(half3(.72,.64,.48),half3(.91,.855,.71),1-wetSand);
+    half grain=lerp(.94,1.05,macro.g);
+    dc=lerp(dc,cream,beach);rel=lerp(rel,grain.xxx,beach*.88);
+    half limestone=coastal*(1-smoothstep(100,185,i.world.y))*wr*(1-_SnowAmount*.60);
+    half strata=.93+.07*sin(i.world.y*1.7+macro.r*5.2);
+    half3 chalk=lerp(half3(.48,.49,.45),half3(.76,.71,.60),macro.r)*strata;
+    dc=lerp(dc,chalk,limestone*.76);
     half roadMask=SAMPLE_TEXTURE2D(_RoadMask,sampler_RoadMask,(i.uv*192.0+1.0)/194.0).r;
     half roadMix=smoothstep(.08,.29,roadMask);
     if(roadMix>.005){
