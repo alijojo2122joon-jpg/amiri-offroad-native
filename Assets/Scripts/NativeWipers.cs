@@ -10,23 +10,32 @@ namespace AmiriOffroad.Native {
         public void Cycle(){mode=(mode+1)%3;rest=0;}
         public void Init(Transform vehicle,IslandEnvironment weather){
             env=weather;Bounds b=default;bool found=false;
-            foreach(var renderer in vehicle.GetComponentsInChildren<Renderer>()){
+            foreach(var renderer in vehicle.GetComponentsInChildren<Renderer>(true)){
                 if(renderer.name.IndexOf("windshield",StringComparison.OrdinalIgnoreCase)<0&&renderer.name.IndexOf("windscreen",StringComparison.OrdinalIgnoreCase)<0)continue;
-                if(!found){b=renderer.bounds;found=true;}else b.Encapsulate(renderer.bounds);
+                // Do not inverse-transform a world-space AABB; on a rotated car
+                // that produced incorrect width and wiper pivots. Convert each
+                // local mesh bound corner to the vehicle's local coordinates.
+                Bounds local=renderer.localBounds;
+                for(int i=0;i<8;i++){
+                    Vector3 v=local.center+Vector3.Scale(local.extents,new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1));
+                    v=vehicle.InverseTransformPoint(renderer.transform.TransformPoint(v));if(!found){b=new Bounds(v,Vector3.zero);found=true;}else b.Encapsulate(v);
+                }
             }
             if(!found)return;
-            // Renderer is measured in body coordinates, not an assumed generic car.
-            Vector3 mn=vehicle.InverseTransformPoint(b.min),mx=vehicle.InverseTransformPoint(b.max);
-            float width=Mathf.Abs(mx.x-mn.x),height=Mathf.Abs(mx.y-mn.y),depth=Mathf.Abs(mx.z-mn.z);
+            float width=b.size.x,height=b.size.y,depth=b.size.z;
             if(width<.7f||height<.15f||height>1.5f)return;
-            Vector3 up=new Vector3(0,height,-depth).normalized,normal=Vector3.Cross(Vector3.right,up).normalized;
-            Vector3 lowest=new Vector3((mn.x+mx.x)*.5f,Mathf.Min(mn.y,mx.y),Mathf.Max(mn.z,mx.z))+up*.05f+normal*.04f;
-            rubber=new Material(Shader.Find("Universal Render Pipeline/Lit"));rubber.SetColor("_BaseColor",new Color(.05f,.055f,.055f));rubber.SetFloat("_Smoothness",.15f);
+            // Source windshield vertices have normal (0,.756,.655); its tilt
+            // and bottom edge are preserved when the vehicle changes orientation.
+            Vector3 normal=new Vector3(0,.756f,.655f).normalized,up=new Vector3(0,.655f,-.756f).normalized;
+            Vector3 lowest=new Vector3(b.center.x,b.min.y,b.max.z)+up*.035f+normal*.014f;
+            var shader=Shader.Find("Universal Render Pipeline/Lit");if(!shader)return;rubber=new Material(shader);rubber.SetColor("_BaseColor",new Color(.035f,.04f,.04f));rubber.SetFloat("_Smoothness",.12f);
             arms=new Transform[2];for(int i=0;i<2;i++){
-                var p=new GameObject("Native windscreen wiper");p.transform.SetParent(vehicle,false);p.transform.localPosition=lowest+Vector3.right*((i==0?-.30f:.14f)*width);
+                var p=new GameObject("Native windscreen wiper");p.transform.SetParent(vehicle,false);p.transform.localPosition=lowest+Vector3.right*((i==0?-.30f:.125f)*width);
                 p.transform.localRotation=Quaternion.LookRotation(normal,up);
                 var rot=new GameObject("Blade swing").transform;rot.SetParent(p.transform,false);arms[i]=rot;
-                float len=Mathf.Clamp(height*1.1f,.42f,.74f);Make(rot,new Vector3(len*.25f,0,0),new Vector3(len*.5f,.016f,.017f));Make(rot,new Vector3(len*.70f,0,0),new Vector3(len*.60f,.034f,.022f));
+                float len=Mathf.Clamp(Mathf.Sqrt(height*height+depth*depth)*.70f,.32f,.53f);
+                Make(rot,new Vector3(len*.24f,0,0),new Vector3(len*.48f,.012f,.013f));
+                Make(rot,new Vector3(len*.66f,0,0),new Vector3(len*.66f,.024f,.018f));
             }
             audioSource=gameObject.AddComponent<AudioSource>();audioSource.clip=Resources.Load<AudioClip>("Audio/r_wiper");audioSource.playOnAwake=false;audioSource.spatialBlend=0;
         }
@@ -37,7 +46,7 @@ namespace AmiriOffroad.Native {
             if(!running){rest-=dt;if(wet>.1f&&rest<=0){phase=0;running=true;if(audioSource&&audioSource.clip)audioSource.PlayOneShot(audioSource.clip,.32f);}}
             if(running){phase+=dt;if(phase>=1.15f){phase=1.15f;running=false;rest=wet>.6f?1.2f:wet>.3f?3:5;}}
             float sweep=running?.5f-.5f*Mathf.Cos(phase/1.15f*2*Mathf.PI):0;
-            foreach(var p in arms)if(p)p.localRotation=Quaternion.Euler(0,0,Mathf.Lerp(177,31,sweep));
+            foreach(var p in arms)if(p)p.localRotation=Quaternion.Euler(0,0,Mathf.Lerp(7,101,sweep));
         }
         void OnDestroy(){if(rubber)Destroy(rubber);}
     }
