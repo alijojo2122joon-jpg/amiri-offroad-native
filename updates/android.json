@@ -1,10 +1,10 @@
 {
   "enabled": true,
   "packageId": "com.amiri.offroadnative",
-  "versionCode": 13,
-  "versionName": "1.0 · Build 13",
-  "sizeBytes": 39764228,
-  "sha256": "2535284ab938a2f60df86701f1cc81003facc28e6d454019554b4bc4c10b129c",
-  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-13/amiri-offroad-v13.apk",
-  "notes": "Build 13: shared terrain and road contact, smoother route junctions, revised controls, Dari labels, tire effects and adaptive terrain detail."
+  "versionCode": 15,
+  "versionName": "1.0 · Build 15",
+  "sizeBytes": 40335768,
+  "sha256": "5d0dad4a6dff82819bb288c550bdd8b77deb021744bc7fa81b08e7b92bb33839",
+  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-15/amiri-offroad-v15.apk",
+  "notes": "Build 15: cinematic island, forest, waterfall, new lighting and clouds, compactable snow, windshield rain, improved engine and narrow mountain trails."
 }
