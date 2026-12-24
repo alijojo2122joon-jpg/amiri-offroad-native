@@ -52,6 +52,12 @@ namespace AmiriOffroad.Native {
                 if(q<best){best=q;height=a.y+t*d.y;distance=Mathf.Sqrt(q);}
             }return distance<24;
         }
+        // The coastal approach is still forgiving, high and northern trails
+        // narrow gradually to about one Cruiser width plus small shoulders.
+        public static float RoadHalfWidth(float h,float z){
+            float mountain=Mathf.Max(Mathf.InverseLerp(75,230,h),Mathf.InverseLerp(350,1100,z)*.85f);
+            return Mathf.Lerp(3.2f,1.95f,Mathf.SmoothStep(0,1,mountain));
+        }
         public float Ground(float x,float z){
             float h=RawHeight(x,z);var key=new Vector2Int(Mathf.FloorToInt(x/Bucket),Mathf.FloorToInt(z/Bucket));
             if(!segments.TryGetValue(key,out var list))return h;
@@ -69,8 +75,12 @@ namespace AmiriOffroad.Native {
                 weighted+=(a.y+t*d.y)*weight;weightSum+=weight;
             }
             if(weightSum<=.00001f)return h;
-            float blend=Mathf.SmoothStep(1,0,Mathf.InverseLerp(3.7f,20f,Mathf.Sqrt(best)));
-            return Mathf.Lerp(h,weighted/weightSum,blend);
+            float roadHeight=weighted/weightSum,distToRoute=Mathf.Sqrt(best);
+            float width=RoadHalfWidth(roadHeight,z);
+            // Narrow the flattened lane, retain the broad smooth outer transition:
+            // a tight trail should be difficult but not recreate discontinuous cliffs.
+            float blend=Mathf.SmoothStep(1,0,Mathf.InverseLerp(width*.70f,20f,distToRoute));
+            return Mathf.Lerp(h,roadHeight,blend);
         }
         public Vector3 GroundNormal(float x,float z){const float d=.65f;return new Vector3(Ground(x-d,z)-Ground(x+d,z),d*2,Ground(x,z-d)-Ground(x,z+d)).normalized;}
         public IEnumerable<int> RoadSegmentsIn(int cx,int cz,float tileSize) {

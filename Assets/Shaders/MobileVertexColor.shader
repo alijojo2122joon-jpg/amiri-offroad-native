@@ -86,7 +86,7 @@ Shader "Amiri/MobileVertexColor" {
      n=normalize(n+half3(bump.x,0,bump.y)*.26*nearWeight*(1-wr)+rockBump*.24*nearWeight*wr);
     }
     rel=lerp(half3(1,1,1),rel,lerp(.48,1,nearWeight));dc=lerp(dc,half3(.78,.83,.86),_SnowAmount*smoothstep(.55,.88,n.y));
-    half roadMask=SAMPLE_TEXTURE2D(_RoadMask,sampler_RoadMask,(i.uv*128.0+1.0)/130.0).r;
+    half roadMask=SAMPLE_TEXTURE2D(_RoadMask,sampler_RoadMask,(i.uv*192.0+1.0)/194.0).r;
     half roadMix=smoothstep(.08,.29,roadMask);
     if(roadMix>.005){
       half3 roadTex=calibrated(SAMPLE_TEXTURE2D(_Gravel,sampler_Gravel,i.world.xz*.273).rgb,half3(.532,.519,.486),half3(.277,.263,.231));

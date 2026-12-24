@@ -67,7 +67,7 @@ namespace AmiriOffroad.Native {
                 Color dirt=Color.Lerp(new Color(.39f,.31f,.21f),new Color(.66f,.53f,.36f),gr);
                 float snow=Mathf.SmoothStep(0,1,Mathf.InverseLerp(175,270,h)*Mathf.InverseLerp(350,1100,zz));
                 c[i]=Color.Lerp(Color.Lerp(grass,dirt,Mathf.Max(1-y,1-Mathf.InverseLerp(3,23,h))),new Color(.88f,.92f,.96f),snow);
-                if(map.NearRoad(xx,zz,out _,out float dist)&&dist<9)c[i]=Color.Lerp(c[i],new Color(.63f,.52f,.37f),.5f);
+                if(map.NearRoad(xx,zz,out float roadHeight,out float dist)&&dist<MapData.RoadHalfWidth(roadHeight,zz)+1.2f)c[i]=Color.Lerp(c[i],new Color(.63f,.52f,.37f),.5f);
             }
             for(int z=0;z<n-1;z++)for(int x=0;x<n-1;x++){int a=z*n+x,b=a+n;indices[idx++]=a;indices[idx++]=b;indices[idx++]=a+1;indices[idx++]=a+1;indices[idx++]=b;indices[idx++]=b+1;}
             // Road is now painted onto the SAME mesh that supports the car;
@@ -78,7 +78,7 @@ namespace AmiriOffroad.Native {
             var wood=new WoodlandCards();var pv=new List<Vector3>();var pt=new List<int>();var pc=new List<Color>();IslandVegetation.Bake(map,x0,z0,Tile,fv,ft,fc,obs,wood,pv,pt,pc);
             return new MeshData{V=v,Normals=normals,Heights=elevation,N=n,UV=surfaceUV,RoadMask=mask,C=c,T=indices,FV=fv.ToArray(),FT=ft.ToArray(),FC=fc.ToArray(),O=obs,W=wood,PV=pv.ToArray(),PT=pt.ToArray(),PC=pc.ToArray()};
         }
-        const int MaskInner=128,MaskSize=130;
+        const int MaskInner=192,MaskSize=194;
         static byte[] BakeRoadMask(MapData map,Vector2Int k){
             byte[] result=null;float x0=k.x*Tile,z0=k.y*Tile,pixel=Tile/MaskInner;
             // Adjacent segment midpoints must be included, so mask edges
@@ -86,7 +86,7 @@ namespace AmiriOffroad.Native {
             for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++){
                 foreach(int i in map.RoadSegmentsIn(k.x+dx,k.y+dz,Tile)){
                     Vector3 a=map.Route[i],b=map.Route[i+1];float ax=a.x-x0,az=a.z-z0,bx=b.x-x0,bz=b.z-z0;
-                    const float width=4.5f;
+                    const float maxWidth=3.2f;float width=maxWidth;
                     if(Mathf.Max(ax,bx)<-width||Mathf.Min(ax,bx)>Tile+width||Mathf.Max(az,bz)<-width||Mathf.Min(az,bz)>Tile+width)continue;
                     float vx=bx-ax,vz=bz-az,len=vx*vx+vz*vz;
                     if(len<.0001f)continue;
@@ -95,8 +95,8 @@ namespace AmiriOffroad.Native {
                     if(result==null)result=new byte[MaskSize*MaskSize];
                     for(int y=minZ;y<=maxZ;y++)for(int x=minX;x<=maxX;x++){
                         float px=(x-.5f)*pixel,pz=(y-.5f)*pixel,t=Mathf.Clamp01(((px-ax)*vx+(pz-az)*vz)/len);
-                        float rx=px-(ax+t*vx),rz=pz-(az+t*vz);float d2=rx*rx+rz*rz;if(d2>width*width)continue;
-                        byte value=(byte)Mathf.RoundToInt(255*Mathf.Clamp01(1-Mathf.Sqrt(d2)/width));
+                        float rx=px-(ax+t*vx),rz=pz-(az+t*vz);float d2=rx*rx+rz*rz;float localWidth=MapData.RoadHalfWidth(Mathf.Lerp(a.y,b.y,t),z0+az+t*vz);if(d2>localWidth*localWidth)continue;
+                        byte value=(byte)Mathf.RoundToInt(255*Mathf.Clamp01(1-Mathf.Sqrt(d2)/localWidth));
                         int q=y*MaskSize+x;if(value>result[q])result[q]=value;
                     }
                 }

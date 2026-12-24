@@ -22,7 +22,7 @@ namespace AmiriOffroad.Native {
         public Vector3 DriverCamera{get;private set;}=new Vector3(-.40f,1.52f,.05f);public Vector3 HoodCamera{get;private set;}=new Vector3(0,1.38f,1.10f);
         public float WeatherGrip=1;public float BodyWetness;int effectsQuality=1;public int EffectsQuality{get=>effectsQuality;set{effectsQuality=value;if(tracks)tracks.SetVisible(value>=2);if(tireSpray&&value==0)tireSpray.Clear();}}public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
         Light[] headlights;AudioSource effects;Transform cabinSteering;ParticleSystem tireSpray;TireTrail tracks;uint sprayRandom=7319;
-        readonly List<LampSurface> lamps=new();readonly List<LampSurface> paintedSurfaces=new();MaterialPropertyBlock lampBlock;int lampState=-1,wetnessStep=-1;
+        readonly List<LampSurface> lamps=new();readonly List<LampSurface> rearLens=new();readonly List<LampSurface> paintedSurfaces=new();MaterialPropertyBlock lampBlock;int lampState=-1,wetnessStep=-1;
         sealed class LampSurface{public Renderer Renderer;public int Slot,Kind;}
         static readonly int BeamLeft=Shader.PropertyToID("_AmiriHeadlampLeft"),BeamRight=Shader.PropertyToID("_AmiriHeadlampRight"),BeamDir=Shader.PropertyToID("_AmiriHeadlampDirection");
         static readonly int Emission=Shader.PropertyToID("_EmissionColor");
@@ -36,14 +36,14 @@ namespace AmiriOffroad.Native {
             Map=map;Stream=stream;transform.position=spawn;Tuning=new CarTuning();
             body=gameObject.AddComponent<Rigidbody>();body.mass=2200;body.centerOfMass=new Vector3(0,.55f,0);body.automaticInertiaTensor=false;body.inertiaTensorRotation=Quaternion.identity;
             // A colliderless Rigidbody otherwise uses (1,1,1) kg*m². Match original vehicle's normalized inertia, scaled by mass.
-            body.inertiaTensor=new Vector3(4780,4525,1760);body.isKinematic=true;body.useGravity=false;body.interpolation=RigidbodyInterpolation.Interpolate;body.linearDamping=.025f;body.angularDamping=.22f;body.maxAngularVelocity=3.5f;
+            body.inertiaTensor=new Vector3(4780,4525,1760);body.isKinematic=true;body.useGravity=false;body.interpolation=RigidbodyInterpolation.Interpolate;body.linearDamping=IslandTerrainPhysics.LinearDamping;body.angularDamping=.22f;body.maxAngularVelocity=3.5f;
             var visual=Instantiate(model,transform);visual.name="Cruiser original model";OrientAndWheels(visual,true);MeasureCamera(visual);var renderers=visual.GetComponentsInChildren<Renderer>();BuildCabinSteering(visual);
             foreach(string k in Keys)if(!wheels.Exists(w=>w.key==k))wheels.Add(new Wheel{key=k,at=new Vector3(k.EndsWith("r")?-.88f:.88f,.43f,k.Contains("_f")?1.45f:-1.35f),radius=.43f});
             if(low){var detail=Instantiate(low,transform);detail.name="Cruiser low detail";OrientAndWheels(detail,false);detailGroup=gameObject.AddComponent<LODGroup>();detailGroup.SetLODs(new[]{new LOD(.035f,renderers),new LOD(.001f,detail.GetComponentsInChildren<Renderer>())});detailGroup.RecalculateBounds();}
             audioMixer=gameObject.AddComponent<DriveAudioMixer>();audioMixer.Init();
             effects=gameObject.AddComponent<AudioSource>();effects.spatialBlend=0;effects.playOnAwake=false;CreateTireSpray();var trackObject=new GameObject("Cruiser tire tracks");tracks=trackObject.AddComponent<TireTrail>();tracks.Init();
             headlights=new Light[2];for(int i=0;i<2;i++){var go=new GameObject("Cruiser headlight");go.transform.SetParent(transform,false);go.transform.localPosition=new Vector3(i==0?-.78f:.78f,.88f,2.35f);go.transform.localRotation=Quaternion.Euler(4,0,0);var light=go.AddComponent<Light>();light.type=LightType.Spot;light.range=38;light.spotAngle=52;light.intensity=2.5f;light.color=new Color(1,.92f,.77f);light.shadows=LightShadows.None;light.enabled=false;headlights[i]=light;}
-            CacheLamps();CachePaint();UpdateLamps();
+            CacheLamps(visual);CachePaint();UpdateLamps();
 
             Settle(spawn,0);ApplyTuning();
         }
@@ -141,7 +141,7 @@ namespace AmiriOffroad.Native {
             };
             tireSpray.Emit(emit,1);
         }
-        void CacheLamps(){
+        void CacheLamps(GameObject primary){
             lampBlock=new MaterialPropertyBlock();
             foreach(var r in GetComponentsInChildren<Renderer>(true)){
                 string rn=r.name.ToLowerInvariant();int kind=rn.Contains("headlight")?1:rn.Contains("taillight_lightback")?3:rn.Contains("taillight")?2:0;
@@ -151,7 +151,22 @@ namespace AmiriOffroad.Native {
                     m.EnableKeyword("_EMISSION");lamps.Add(new LampSurface{Renderer=r,Slot=i,Kind=kind});
                 }
             }
-            Debug.Log("Original Cruiser lamp slots: "+lamps.Count);
+            // The dark original lens sits in front of bulb meshes. A dedicated
+            // inexpensive unlit copy of the exact rear bulb geometry guarantees
+            // visible red/white light even when URP strips emission variants.
+            var lensMaterial=Resources.Load<Material>("Materials/RearLampLens");
+            if(lensMaterial&&primary){
+                foreach(var r in primary.GetComponentsInChildren<MeshRenderer>(true)){
+                    string name=r.name.ToLowerInvariant();int kind=name.Contains("taillight_lightback")?3:name.Contains("taillight_rear")?2:name.Contains("taillight_left2")||name.Contains("taillight_right2")?4:0;
+                    var mf=r.GetComponent<MeshFilter>();if(kind==0||!mf||!mf.sharedMesh)continue;
+                    var lens=new GameObject("Rear lens overlay");lens.transform.SetParent(r.transform,false);
+                    lens.transform.localPosition=r.transform.InverseTransformVector(-transform.forward*.115f);
+                    lens.AddComponent<MeshFilter>().sharedMesh=mf.sharedMesh;var lr=lens.AddComponent<MeshRenderer>();lr.sharedMaterial=lensMaterial;
+                    lr.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;lr.receiveShadows=false;lr.enabled=false;
+                    rearLens.Add(new LampSurface{Renderer=lr,Slot=0,Kind=kind});
+                }
+            }
+            Debug.Log("Original Cruiser lamp slots: "+lamps.Count+", rear lenses: "+rearLens.Count);
         }
         void CachePaint(){
             foreach(var r in GetComponentsInChildren<Renderer>(true)){
@@ -181,6 +196,12 @@ namespace AmiriOffroad.Native {
                     else if(lamp.Kind==2)c=braking?new Color(3.1f,.055f,.025f):LightsOn?new Color(.84f,.035f,.018f):Color.black;
                     else if(lamp.Kind==3)c=reverse?new Color(2.25f,2.12f,1.9f):Color.black;
                     lamp.Renderer.GetPropertyBlock(lampBlock,lamp.Slot);lampBlock.SetColor(Emission,c);lamp.Renderer.SetPropertyBlock(lampBlock,lamp.Slot);lampBlock.Clear();
+                }
+                foreach(var lens in rearLens){
+                    if(!lens.Renderer)continue;bool active=lens.Kind==3?reverse:lens.Kind==4?braking:LightsOn||braking;
+                    lens.Renderer.enabled=active;if(!active)continue;
+                    Color c=lens.Kind==3?new Color(.97f,.92f,.77f):braking?new Color(1,.055f,.025f):new Color(.67f,.016f,.009f);
+                    lens.Renderer.GetPropertyBlock(lampBlock);lampBlock.SetColor("_Color",c);lens.Renderer.SetPropertyBlock(lampBlock);lampBlock.Clear();
                 }
             }
             // Terrain and road use a lightweight custom URP shader (not the
@@ -217,13 +238,16 @@ namespace AmiriOffroad.Native {
             // at road speed so a touch-wheel swipe cannot instantly overturn the Cruiser.
             float speed=Mathf.Abs(Speed);
             float roadLimit=Mathf.Lerp(1f,.42f,Mathf.SmoothStep(0,1,Mathf.InverseLerp(8,32,speed)));
+            // At high road speeds progressively limit steering to about 0.75 g.
+            if(speed>12f)roadLimit=Mathf.Min(roadLimit,Mathf.Atan(2.82f*7.4f/(speed*speed))/.6f);
             float keyboardLimit=1/(1+Speed*Speed/300f);
-            steeringDemand=steer*.6f*(WheelInput?roadLimit:keyboardLimit);
+            steeringDemand=steer*.6f*(WheelInput?roadLimit:Mathf.Min(keyboardLimit,roadLimit));
             float count=Mathf.Max(1,wheels.Count),staticLoad=body.mass*9.81f/count;
             float travel=Tuning!=null?Tuning.Travel:.27f;
             float spring=22f*.93f*body.mass*(Tuning!=null?Tuning.SpringFactor:1),preload=staticLoad/spring,damper=2*Mathf.Sqrt(spring*body.mass/count)*.72f;
             float drive=IslandTerrainPhysics.DriveAcceleration(Speed,gas,forward.y,Gear)*(Tuning!=null?Tuning.Engine:1);
             if(gas<.05f&&brake<.05f){if(Gear==1&&Speed>1.5f)drive-=1.4f*Mathf.Clamp(Speed/12,.3f,1);else if(Gear==-1&&Speed< -1.5f)drive+=1.4f*Mathf.Clamp(-Speed/12,.3f,1);}
+            if(Gear==1&&Speed>MaxSpeed-2f&&gas>.05f)drive=Mathf.Lerp(drive,0,Mathf.InverseLerp(MaxSpeed-2f,MaxSpeed+1f,Speed));
             if(Speed>MaxSpeed)drive-=Mathf.Min(8,Speed-MaxSpeed);
             GroundedWheels=0;var centerSurface=IslandTerrainPhysics.Classify(Map,p.x,p.z,Level(p.x,p.z));if(Snow&&Snow.UncompressedDepth(p.x,p.z)>.055f)centerSurface=IslandTerrainPhysics.Surface.Snow;SurfaceName=centerSurface.ToString();
             for(int wi=0;wi<wheels.Count;wi++){var w=wheels[wi];
@@ -254,7 +278,7 @@ namespace AmiriOffroad.Native {
                 Vector3 normal=Normal(h.x,h.z),vel=body.GetPointVelocity(h);float v=Vector3.Dot(vel,normal);float f=Mathf.Clamp(body.mass*(70*Mathf.Min(.2f,dep)-9*v),0,body.mass*5);
                 body.AddForceAtPosition(normal*f-Vector3.ProjectOnPlane(vel,normal)*body.mass*.6f,h,ForceMode.Force);
             }
-            body.AddForce(-forward*body.mass*.0032f*Speed*Mathf.Abs(Speed),ForceMode.Force);
+            body.AddForce(-forward*body.mass*IslandTerrainPhysics.AirDrag*Speed*Mathf.Abs(Speed),ForceMode.Force);
             body.AddForce(Stream.ObstacleForce(p,forward,body.linearVelocity,body.mass),ForceMode.Force);
             if(GroundedWheels>0){Vector3 spin=body.angularVelocity;body.AddTorque(-right*Vector3.Dot(spin,right)*4780*.85f-forward*Vector3.Dot(spin,forward)*1760*.85f-up*Vector3.Dot(spin,up)*4525*.35f,ForceMode.Force);}
             if(cabinSteering)cabinSteering.localRotation=Quaternion.AngleAxis(-steer*390f,new Vector3(0,-.408f,.913f).normalized);
