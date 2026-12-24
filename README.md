@@ -1,1 +1,1 @@
-Verified Android test build 19; exact Unity artifact f3742e9f964595e73c539d85967f58eaaa5b65de. APK bytes 39811209. SHA256 79f1f0ca3f15f25d9ae9186ecc7a06390344c6bdfb0e0de0b37d4402e4ec65ab. Development prerelease only, Cruiser model.
+Verified Android test Build 20 publication staging. APK reconstructed from ordered chunks, integrity checked before release. No raw third-party vehicle or podcast files.
