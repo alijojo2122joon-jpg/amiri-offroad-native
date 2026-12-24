@@ -1,10 +1,10 @@
 {
   "enabled": true,
   "packageId": "com.amiri.offroadnative",
-  "versionCode": 19,
-  "versionName": "1.0 · Build 19",
-  "sizeBytes": 39811209,
-  "sha256": "79f1f0ca3f15f25d9ae9186ecc7a06390344c6bdfb0e0de0b37d4402e4ec65ab",
-  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-19/amiri-offroad-v19.apk",
-  "notes": "Build 19: Sky Journey only; misty cliff walks, crystal lakes, animated water wake, wet pebble roads and grass, improved chassis turning with original steering gestures."
+  "versionCode": 20,
+  "versionName": "1.0 · Build 20",
+  "sizeBytes": 39876216,
+  "sha256": "610eecd444b3b4f9733137531e9314f729488150a3817ee81d185366b39e2947",
+  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-20/amiri-offroad-v20.apk",
+  "notes": "Build 20: narrow stone arch bridge, reactive liquid surface and tire wake, optional local BMW vehicle import, offline podcast radio."
 }
