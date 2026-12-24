@@ -12,7 +12,7 @@ namespace AmiriOffroad.Native {
         Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; IslandNavigation navigation;GaragePanel garage; float saveAt,odometer;Vector3 lastSavePoint; float fps,frameAverage=1f/60f; bool[] discovered;
         IslandEnvironment environment;NativeWipers wipers;float orbit;DrivingUI ui;CameraGestures gestures;bool mainGarage;Rect keyButton,lightButton,hornButton,wiperButton,pauseButton;
         Rect wheelRect,gas,brake,gear,view,reset,quality,garageButton;Texture2D wheelImage;float wheelAngle,lastAngle,pedalGas,pedalBrake;int wheelFinger=-1,gasFinger=-1,brakeFinger=-1;const float WheelLock=390f; int qualityLevel=1; bool autoQuality=true; float autoAt=8;int fastWindows;
-        string status=""; float statusUntil; GUIStyle button, label,speedStyle,hudSmall,hudGear;
+        string status=""; float statusUntil; GUIStyle button, label,speedStyle,hudSmall,hudGear,gearSkin;
         Material terrainMat,roadMat;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot(){NativeUpdateGate.CheckThenLaunch(Launch);}
@@ -130,14 +130,18 @@ namespace AmiriOffroad.Native {
         void ClearPointers(){wheelFinger=gasFinger=brakeFinger=-1;pedalGas=pedalBrake=0;}
         void OnApplicationFocus(bool focused){if(!focused)ClearPointers();}
         void Pedal(Rect rect,string title,float value,Color color){
-            GUI.Box(rect,"",button);var prev=GUI.color;GUI.color=color;
-            if(value>0)GUI.DrawTexture(new Rect(rect.x+5,rect.yMax-5-(rect.height-10)*value,rect.width-10,(rect.height-10)*value),Texture2D.whiteTexture);GUI.color=prev;
-            OriginalLabels.Draw(new Rect(rect.x+6,rect.y+8,rect.width-12,Mathf.Min(rect.height*.35f,Screen.height*.065f)),title=="GAS"?22:7,title);
+            Color old=GUI.color;
+            GUI.color=Color.white;GUI.DrawTexture(rect,HudSkin.Pedal,ScaleMode.StretchToFill,true);
+            float inner=Mathf.Max(4,rect.width*.10f),barHeight=rect.height*.61f*value;
+            if(value>0){GUI.color=new Color(color.r,color.g,color.b,.68f);GUI.DrawTexture(new Rect(rect.x+inner,rect.yMax-inner-barHeight,Mathf.Max(1,rect.width-inner*2),barHeight),Texture2D.whiteTexture);}
+            GUI.color=Color.white;
+            OriginalLabels.Draw(new Rect(rect.x+inner,rect.y+rect.height*.07f,rect.width-inner*2,rect.height*.22f),title=="GAS"?22:7,title);
+            GUI.color=old;
         }
         void GearSelector(){
-            int[] values={2,-1,0,1};string[] names={"P","R","N","D"};float w=gear.width/4;var old=GUI.color;
+            int[] values={2,-1,0,1};string[] names={"P","R","N","D"};float w=gear.width/4;var old=GUI.color;if(gearSkin==null){gearSkin=new GUIStyle(GUIStyle.none){fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,normal={textColor=Color.white},hover={textColor=Color.white},active={textColor=Color.white}};}gearSkin.fontSize=Mathf.Max(12,Mathf.RoundToInt(gear.height*.54f));
             for(int i=0;i<4;i++){GUI.color=motor.Gear==values[i]?new Color(1,.74f,.35f):Color.white;
-                if(GUI.Button(new Rect(gear.x+i*w,gear.y,w-2,gear.height),names[i],button))motor.SelectGear(values[i]);}
+                Rect r=new Rect(gear.x+i*w,gear.y,w-2,gear.height);GUI.DrawTexture(r,HudSkin.Panel,ScaleMode.StretchToFill,true);if(GUI.Button(r,names[i],gearSkin))motor.SelectGear(values[i]);}
             GUI.color=old;
         }
         void ToggleGear(){motor.SelectGear(motor.Gear==1?-1:1);}

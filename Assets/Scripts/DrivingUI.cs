@@ -43,7 +43,7 @@ namespace AmiriOffroad.Native {
         }
         public bool Icon(Rect r,int i,string fallback,bool active=false){
             var old=GUI.color;if(active)GUI.color=new Color(.62f,1,.70f);
-            bool hit=GUI.Button(r,icons?"":fallback);if(icons){Rect inner=new(r.x+r.width*.12f,r.y+r.height*.12f,r.width*.76f,r.height*.76f);GUI.DrawTextureWithTexCoords(inner,icons,new Rect((i%4)/4f,1-(i/4+1)/3f,.25f,1/3f),true);}GUI.color=old;return hit;
+            GUI.DrawTexture(r,HudSkin.Panel,ScaleMode.StretchToFill,true);bool hit=GUI.Button(r,icons?"":fallback,icons?GUIStyle.none:GUI.skin.button);if(icons){Rect inner=new(r.x+r.width*.12f,r.y+r.height*.12f,r.width*.76f,r.height*.76f);GUI.DrawTextureWithTexCoords(inner,icons,new Rect((i%4)/4f,1-(i/4+1)/3f,.25f,1/3f),true);}GUI.color=old;return hit;
         }
         public void PauseMenu(Action resume,Action save,Action map,Action garage,Action quit,Action menu){
             float w=Screen.width,h=Screen.height;GUI.Box(new Rect(0,0,w,h),"");Label(new Rect(w*.35f,h*.02f,w*.3f,h*.10f),0,"Pause");
