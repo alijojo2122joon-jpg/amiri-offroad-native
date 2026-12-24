@@ -99,18 +99,18 @@ namespace AmiriOffroad.Native {
             if(!IsOpen){
                 var r=MinimapRect();float u=U(player.position.x),v=U(player.position.z),zoom=.22f;
                 var uv=new Rect(Mathf.Clamp(u-zoom/2,0,1-zoom),Mathf.Clamp(v-zoom/2,0,1-zoom),zoom,zoom);
-                DrawMap(r,uv,false);if(GUI.Button(new Rect(r.x,r.yMax,r.width,Mathf.Max(28,h*.06f)),selected<0?"MAP":(distance/1000).ToString("0.0")+" km • MAP")){IsOpen=true;center=new(.5f,.5f);span=1;}
+                HudSkin.DrawCard(new Rect(r.x-5,r.y-5,r.width+10,r.height+Mathf.Max(28,h*.06f)+10));DrawMap(r,uv,false);var mapButton=HudSkin.Button();mapButton.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.023f));if(GUI.Button(new Rect(r.x,r.yMax,r.width,Mathf.Max(28,h*.06f)),selected<0?"MAP":(distance/1000).ToString("0.0")+" km • MAP",mapButton)){IsOpen=true;center=new(.5f,.5f);span=1;}
             }else{
-                GUI.Box(new Rect(0,0,w,h),"");float mapSize=Mathf.Min(h*.83f,w*.65f);var r=new Rect(w*.42f-mapSize*.5f,h*.1f,mapSize,mapSize);fullRect=r;DrawMap(r,ViewUV(),true);
-                float panelX=r.xMax+18,panelW=Mathf.Max(100,w-panelX-15);
+                HudSkin.Fill(new Rect(0,0,w,h),new Color(.018f,.035f,.043f,.95f));float mapSize=Mathf.Min(h*.83f,w*.65f);var r=new Rect(w*.42f-mapSize*.5f,h*.1f,mapSize,mapSize);fullRect=r;DrawMap(r,ViewUV(),true);
+                float panelX=r.xMax+18,panelW=Mathf.Max(100,w-panelX-15);HudSkin.DrawCard(new Rect(panelX-6,h*.08f,panelW+12,h*.87f));var mapAction=HudSkin.Button();mapAction.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.027f));
                 if(selected<0)GUI.Label(new Rect(panelX,h*.12f,panelW,40),"Tap a discovery marker");else if(found[selected])DrawName(selected,new Rect(panelX,h*.12f,panelW,45));else GUI.Label(new Rect(panelX,h*.12f,panelW,40),"Undiscovered location");
-                if(selected>=0){GUI.Label(new Rect(panelX,h*.24f,panelW,44),hasPath?(distance/1000).ToString("0.0")+" km by trail":"No trail — direct bearing");if(GUI.Button(new Rect(panelX,h*.34f,panelW,h*.09f),"CLEAR ROUTE"))SetTarget(-1);}
-                if(selected>=0&&found[selected]&&GUI.Button(new Rect(panelX,h*.47f,panelW,h*.09f),"TRAVEL HERE")){fastTravel?.Invoke(selected);IsOpen=false;}
-                if(GUI.Button(new Rect(panelX,h*.60f,panelW*.30f,h*.09f),"+"))Zoom(1.5f,r.center);
-                if(GUI.Button(new Rect(panelX+panelW*.34f,h*.60f,panelW*.30f,h*.09f),"-"))Zoom(1/1.5f,r.center);
-                if(GUI.Button(new Rect(panelX+panelW*.67f,h*.60f,panelW*.33f,h*.09f),"ALL")){center=new(.5f,.5f);span=1;}
-                if(GUI.Button(new Rect(panelX,h*.72f,panelW,h*.09f),"MY LOCATION")){center=new(U(player.position.x),U(player.position.z));ClampView();}
-                if(GUI.Button(new Rect(panelX,h*.84f,panelW,h*.09f),"BACK TO DRIVE"))IsOpen=false;
+                if(selected>=0){GUI.Label(new Rect(panelX,h*.24f,panelW,44),hasPath?(distance/1000).ToString("0.0")+" km by trail":"No trail — direct bearing");if(GUI.Button(new Rect(panelX,h*.34f,panelW,h*.09f),"CLEAR ROUTE",mapAction))SetTarget(-1);}
+                if(selected>=0&&found[selected]&&GUI.Button(new Rect(panelX,h*.47f,panelW,h*.09f),"TRAVEL HERE",mapAction)){fastTravel?.Invoke(selected);IsOpen=false;}
+                if(GUI.Button(new Rect(panelX,h*.60f,panelW*.30f,h*.09f),"+",mapAction))Zoom(1.5f,r.center);
+                if(GUI.Button(new Rect(panelX+panelW*.34f,h*.60f,panelW*.30f,h*.09f),"-",mapAction))Zoom(1/1.5f,r.center);
+                if(GUI.Button(new Rect(panelX+panelW*.67f,h*.60f,panelW*.33f,h*.09f),"ALL",mapAction)){center=new(.5f,.5f);span=1;}
+                if(GUI.Button(new Rect(panelX,h*.72f,panelW,h*.09f),"MY LOCATION",mapAction)){center=new(U(player.position.x),U(player.position.z));ClampView();}
+                if(GUI.Button(new Rect(panelX,h*.84f,panelW,h*.09f),"BACK TO DRIVE",mapAction))IsOpen=false;
             }
         }
         void OnDestroy(){if(mapTexture)Destroy(mapTexture);}

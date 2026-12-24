@@ -57,15 +57,18 @@ namespace AmiriOffroad.Native {
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp){urp.renderScale=q==0?.72f:q==1?.84f:1f;}}
         void ApplySettings(){AudioListener.volume=ui.Sound?ui.Volume:0;if(Application.targetFrameRate!=ui.FrameCap){Application.targetFrameRate=ui.FrameCap;fastWindows=0;autoAt=Time.unscaledTime+8;frameAverage=1f/ui.FrameCap;}if(environment){environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;}}
         void SetQuality(int q){autoQuality=q<0;fastWindows=0;autoAt=Time.unscaledTime+8;ApplyQuality(q<0?1:q);}
-        void Layout(){float w=Screen.width,h=Screen.height,s=Mathf.Min(w,h)*.21f,m=s*.15f;
+        void Layout(){Rect safe=DrivingUI.SafeRect();float w=safe.width,h=safe.height,s=Mathf.Min(w,h)*.21f,m=s*.15f;
+            Rect InSafe(float x,float y,float width,float height)=>new Rect(safe.x+x,safe.y+y,width,height);
             float wheelSize=h*.38f,pedalW=h*.12f,pedalH=h*.28f;
-            wheelRect=new Rect(m,h-wheelSize-m,wheelSize,wheelSize);
-            brake=new Rect(w-2.18f*pedalW-m,h-pedalH*.82f-m,pedalW,pedalH*.82f);
-            gas=new Rect(w-pedalW-m,h-pedalH-m,pedalW,pedalH);
-            gear=new Rect(w-2.45f*pedalW-m,h-pedalH-m-h*.095f,2.45f*pedalW,h*.075f);view=new Rect(w-s-m,m,s,s*.6f);
-            reset=new Rect(w-2.1f*s-m,m,s,s*.6f);quality=new Rect(w-3.2f*s-m,m,s,s*.6f);garageButton=new Rect(w-3.2f*s-m,m+s*.72f,s*1.8f,s*.52f);
-            float k=h*.09f;pauseButton=ui.Control("Pause",new Rect(w-k-m,m,k,k));view=ui.Control("Camera",new Rect(w-2.2f*k-m,m,k,k));reset=ui.Control("Rescue",new Rect(w-3.4f*k-m,m,k,k));
-            keyButton=ui.Control("Engine",new Rect(w-2.2f*k-m,m+k*1.2f,k,k));lightButton=ui.Control("Lights",new Rect(w-k-m,m+k*1.2f,k,k));hornButton=ui.Control("Horn",new Rect(w-3.4f*k-m,m+k*1.2f,k,k));wiperButton=ui.Control("Wiper",new Rect(w-4.6f*k-m,m+k*1.2f,k,k));
+            // Anchor whole control groups inside the safe region before loading
+            // saved user layout, so a notch never collapses adjacent buttons.
+            wheelRect=InSafe(m,h-wheelSize-m,wheelSize,wheelSize);
+            brake=InSafe(w-2.18f*pedalW-m,h-pedalH*.82f-m,pedalW,pedalH*.82f);
+            gas=InSafe(w-pedalW-m,h-pedalH-m,pedalW,pedalH);
+            gear=InSafe(w-2.45f*pedalW-m,h-pedalH-m-h*.095f,2.45f*pedalW,h*.075f);view=InSafe(w-s-m,m,s,s*.6f);
+            reset=InSafe(w-2.1f*s-m,m,s,s*.6f);quality=InSafe(w-3.2f*s-m,m,s,s*.6f);garageButton=InSafe(w-3.2f*s-m,m+s*.72f,s*1.8f,s*.52f);
+            float k=h*.09f;pauseButton=ui.Control("Pause",InSafe(w-k-m,m,k,k));view=ui.Control("Camera",InSafe(w-2.2f*k-m,m,k,k));reset=ui.Control("Rescue",InSafe(w-3.4f*k-m,m,k,k));
+            keyButton=ui.Control("Engine",InSafe(w-2.2f*k-m,m+k*1.2f,k,k));lightButton=ui.Control("Lights",InSafe(w-k-m,m+k*1.2f,k,k));hornButton=ui.Control("Horn",InSafe(w-3.4f*k-m,m+k*1.2f,k,k));wiperButton=ui.Control("Wiper",InSafe(w-4.6f*k-m,m+k*1.2f,k,k));
             wheelRect=ui.Control("Steering",wheelRect);gas=ui.Control("Gas",gas);brake=ui.Control("Brake",brake);gear=ui.Control("Gear",gear);
         }
         void RestoreProgress(){
@@ -135,18 +138,17 @@ namespace AmiriOffroad.Native {
         void OnApplicationFocus(bool focused){if(!focused)ClearPointers();}
         void Pedal(Rect rect,string title,float value,Color color){
             Color old=GUI.color;
-            GUI.color=Color.white;GUI.DrawTexture(rect,HudSkin.Pedal,ScaleMode.StretchToFill,true);
-            float inner=Mathf.Max(4,rect.width*.10f),barHeight=rect.height*.61f*value;
-            if(value>0){GUI.color=new Color(color.r,color.g,color.b,.68f);GUI.DrawTexture(new Rect(rect.x+inner,rect.yMax-inner-barHeight,Mathf.Max(1,rect.width-inner*2),barHeight),Texture2D.whiteTexture);}
-            GUI.color=Color.white;
-            OriginalLabels.Draw(new Rect(rect.x+inner,rect.y+rect.height*.07f,rect.width-inner*2,rect.height*.22f),title=="GAS"?22:7,title);
+            GUI.color=Color.white;GUI.DrawTexture(rect,value>.025f?HudSkin.PedalDown:HudSkin.Pedal,ScaleMode.StretchToFill,true);
+            float inner=Mathf.Max(4,rect.width*.12f),maxBar=rect.height*.50f,barHeight=maxBar*Mathf.Clamp01(value);
+            float trackW=Mathf.Max(3,rect.width*.075f),trackX=rect.xMax-inner-trackW,trackY=rect.yMax-inner-maxBar;
+            HudSkin.Fill(new Rect(trackX,trackY,trackW,maxBar),new Color(.10f,.15f,.16f,.85f));
+            if(value>0)HudSkin.Fill(new Rect(trackX,trackY+maxBar-barHeight,trackW,barHeight),new Color(color.r*.85f+.12f,color.g*.85f+.12f,color.b*.85f+.12f,1));
+            GUI.color=Color.white;OriginalLabels.Draw(new Rect(rect.x+inner,rect.y+rect.height*.06f,rect.width-inner*2,rect.height*.25f),title=="GAS"?22:7,title);
             GUI.color=old;
         }
         void GearSelector(){
-            int[] values={2,-1,0,1};string[] names={"P","R","N","D"};float w=gear.width/4;var old=GUI.color;if(gearSkin==null){gearSkin=new GUIStyle(GUIStyle.none){fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,normal={textColor=Color.white},hover={textColor=Color.white},active={textColor=Color.white}};}gearSkin.fontSize=Mathf.Max(12,Mathf.RoundToInt(gear.height*.54f));
-            for(int i=0;i<4;i++){GUI.color=motor.Gear==values[i]?new Color(1,.74f,.35f):Color.white;
-                Rect r=new Rect(gear.x+i*w,gear.y,w-2,gear.height);GUI.DrawTexture(r,HudSkin.Panel,ScaleMode.StretchToFill,true);if(GUI.Button(r,names[i],gearSkin))motor.SelectGear(values[i]);}
-            GUI.color=old;
+            int[] values={2,-1,0,1};string[] names={"P","R","N","D"};float w=gear.width/4;var old=GUI.color;HudSkin.DrawCard(new Rect(gear.x-2,gear.y-2,gear.width+4,gear.height+4));
+            for(int i=0;i<4;i++){bool selected=motor.Gear==values[i];var style=HudSkin.Button(selected);style.fontSize=Mathf.Max(12,Mathf.RoundToInt(gear.height*.49f));Rect r=new Rect(gear.x+i*w+2,gear.y+2,w-4,gear.height-4);if(GUI.Button(r,names[i],style))motor.SelectGear(values[i]);}GUI.color=old;
         }
         void ToggleGear(){motor.SelectGear(motor.Gear==1?-1:1);}
         Vector3 SafeCamera(Vector3 focus,Vector3 desired){
@@ -183,15 +185,14 @@ namespace AmiriOffroad.Native {
                 hudGear=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=new Color(.60f,.91f,.66f)},alignment=TextAnchor.MiddleCenter};
             }
             speedStyle.fontSize=Mathf.RoundToInt(h*.072f);hudSmall.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.024f));hudGear.fontSize=Mathf.RoundToInt(h*.049f);
-            HudFill(new Rect(x,y,pw,ph),new Color(.055f,.082f,.09f,.82f));
-            HudFill(new Rect(x,y,h*.004f,ph),new Color(.49f,.80f,.53f,.95f));
+            HudSkin.DrawCard(new Rect(x,y,pw,ph));
+            HudFill(new Rect(x+h*.009f,y+h*.016f,h*.004f,ph-h*.032f),new Color(.41f,.84f,.72f,.95f));
             Rect big=new Rect(x+h*.016f,y+h*.006f,pw*.56f,h*.095f);
             GUI.Label(big,Mathf.RoundToInt(Mathf.Abs(motor.Speed)*(ui.Mph?2.23694f:3.6f)).ToString("0"),speedStyle);
             GUI.Label(new Rect(x+pw*.46f,y+h*.046f,pw*.29f,h*.036f),ui.Mph?"mph":"km/h",hudSmall);
-            GUI.Label(new Rect(x+pw*.75f,y+h*.011f,pw*.20f,h*.08f),motor.GearLabel,hudGear);
+            var gearChip=new Rect(x+pw*.77f,y+h*.016f,pw*.17f,h*.075f);HudSkin.DrawCard(gearChip);GUI.Label(gearChip,motor.GearLabel,hudGear);
             float bx=x+h*.016f,by=y+h*.105f,bw=pw-h*.032f,bh=h*.009f;
-            HudFill(new Rect(bx,by,bw,bh),new Color(.36f,.43f,.44f,.70f));
-            float rev=Mathf.Clamp01(motor.EngineRpm/5000);HudFill(new Rect(bx,by,bw*rev,bh),rev>.83f?new Color(.95f,.38f,.22f):new Color(.47f,.86f,.59f));
+            float rev=Mathf.Clamp01(motor.EngineRpm/5000);HudSkin.Meter(new Rect(bx,by,bw,bh),rev,rev>.83f?new Color(.95f,.45f,.24f):new Color(.41f,.84f,.72f));
             string info=(ui.Fps?fps.ToString("0")+" FPS  •  ":"")+"POI "+found+"/"+data.places.Length+"  •  $"+coins;
             GUI.Label(new Rect(bx,y+h*.12f,bw,h*.033f),info,hudSmall);
             string surface=!motor.Ready?"Loading terrain…":Time.unscaledTime<statusUntil?status:motor.SurfaceName+" • "+motor.GroundedWheels+"/4 • "+(odometer/1000).ToString("0.0")+" km";

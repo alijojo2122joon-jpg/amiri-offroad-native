@@ -5,11 +5,11 @@ namespace AmiriOffroad.Native {
         VehicleMotor motor;int tab;GUIStyle heading,small,button;public bool IsOpen{get;private set;}
         public void Init(VehicleMotor m){motor=m;}
         public void Open(){if(motor)IsOpen=true;} public void Close(){IsOpen=false;}
-        void Style(float h){if(heading==null){heading=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=Color.white}};small=new GUIStyle(GUI.skin.label){normal={textColor=new Color(.78f,.85f,.90f)}};button=new GUIStyle(GUI.skin.button){fontStyle=FontStyle.Bold};}heading.fontSize=Mathf.RoundToInt(h*.043f);small.fontSize=Mathf.RoundToInt(h*.026f);button.fontSize=Mathf.RoundToInt(h*.027f);}
+        void Style(float h){if(heading==null){heading=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=Color.white}};small=new GUIStyle(GUI.skin.label){normal={textColor=new Color(.78f,.85f,.90f)}};button=new GUIStyle(HudSkin.Button()){fontStyle=FontStyle.Bold};}heading.fontSize=Mathf.RoundToInt(h*.043f);small.fontSize=Mathf.RoundToInt(h*.026f);button.fontSize=Mathf.RoundToInt(h*.027f);}
         void Panel(Rect r,Color c){var old=GUI.color;GUI.color=c;GUI.DrawTexture(r,Texture2D.whiteTexture);GUI.color=old;}
         public void Draw(int coins){
             if(!IsOpen||!motor||motor.Tuning==null)return;float w=Screen.width,h=Screen.height;Style(h);var t=motor.Tuning;
-            var safe=DrivingUI.SafeRect();float pw=safe.width*.42f,x=safe.xMax-pw-safe.height*.02f,hh=safe.height*.90f,y=safe.y+safe.height*.05f;Panel(new Rect(x,y,pw,hh),new Color(.063f,.11f,.15f,.94f));
+            var safe=DrivingUI.SafeRect();float pw=safe.width*.42f,x=safe.xMax-pw-safe.height*.02f,hh=safe.height*.90f,y=safe.y+safe.height*.05f;HudSkin.DrawCard(new Rect(x,y,pw,hh));
             OriginalLabels.Draw(new Rect(x+14,y+8,pw*.55f,h*.07f),0,"GARAGE");GUI.Label(new Rect(x+pw*.62f,y+10,pw*.37f,h*.05f),"LC100",heading);
             GUI.Label(new Rect(x+14,y+h*.08f,pw-28,h*.05f),$"{coins} COINS   |   TEST: FREE",small);
             string[] tabs={"UPGRADES","PAINT","TIRE PRESSURE"};
@@ -21,7 +21,7 @@ namespace AmiriOffroad.Native {
             if(OriginalLabels.Button(new Rect(x+14,y+hh-h*.105f,pw-28,h*.08f),11,"BACK TO DRIVE",button))Close();
         }
         static void DrawColors(string[] colors,int picked,float x,float y,float width,float height,System.Action<int> set){
-            const int columns=6;float cell=width/columns;for(int i=0;i<colors.Length;i++){var old=GUI.color;ColorUtility.TryParseHtmlString(colors[i],out var c);GUI.color=c;Rect r=new(x+(i%columns)*cell,y+(i/columns)*height,cell-5,height-5);if(GUI.Button(r,""))set(i);GUI.color=old;if(i==picked)GUI.Label(new Rect(r.x+4,r.y+4,r.width,r.height),"✓");}
+            const int columns=6;float cell=width/columns;for(int i=0;i<colors.Length;i++){var old=GUI.color;ColorUtility.TryParseHtmlString(colors[i],out var c);GUI.color=Color.white;Rect r=new(x+(i%columns)*cell,y+(i/columns)*height,cell-5,height-5);if(GUI.Button(r,"",HudSkin.Button(i==picked)))set(i);float inset=Mathf.Max(4,r.height*.14f);HudSkin.Fill(new Rect(r.x+inset,r.y+inset,r.width-2*inset,r.height-2*inset),c);if(i==picked)HudSkin.Fill(new Rect(r.x+inset,r.yMax-inset-3,r.width-2*inset,3),new Color(.42f,.90f,.75f));GUI.color=old;}
         }
     }
 }
