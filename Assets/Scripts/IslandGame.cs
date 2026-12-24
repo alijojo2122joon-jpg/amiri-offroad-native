@@ -10,7 +10,7 @@ namespace AmiriOffroad.Native {
         [Serializable] public class Places {public Place[] places;public Lake[] lakes;}
         MapData map; Places data; TerrainStream stream; VehicleMotor motor; Camera cam; Material water;
         Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; IslandNavigation navigation;GaragePanel garage; float saveAt,odometer;Vector3 lastSavePoint; float fps,frameAverage=1f/60f; bool[] discovered;
-        IslandEnvironment environment;NativeWipers wipers;DistantIsland distant;float orbit;DrivingUI ui;CameraGestures gestures;bool mainGarage;Rect keyButton,lightButton,hornButton,wiperButton,pauseButton;
+        IslandEnvironment environment;NativeWipers wipers;DistantIsland distant;VolumeSnow snowVolume;float orbit;DrivingUI ui;CameraGestures gestures;bool mainGarage;Rect keyButton,lightButton,hornButton,wiperButton,pauseButton;
         Rect wheelRect,gas,brake,gear,view,reset,quality,garageButton;Texture2D wheelImage;float wheelAngle,lastAngle,pedalGas,pedalBrake;int wheelFinger=-1,gasFinger=-1,brakeFinger=-1;const float WheelLock=390f; int qualityLevel=1; bool autoQuality=true; float autoAt=8;int fastWindows;
         string status=""; float statusUntil; GUIStyle button, label,speedStyle,hudSmall,hudGear,gearSkin;
         Material terrainMat,roadMat;
@@ -37,7 +37,7 @@ namespace AmiriOffroad.Native {
             MakeWater(0,0,8000,8000,0,0,"Sea");
             foreach(var l in data.lakes)MakeWater(l.x,l.z,l.a*1.06f,l.b*1.06f,l.angle,l.level,"Lake");
             distant=new GameObject("Optional island horizon").AddComponent<DistantIsland>();distant.Init(map,motor.transform,terrainMat);
-            environment=new GameObject("Original day-night and weather").AddComponent<IslandEnvironment>();environment.Init(sun,sky,terrainMat,roadMat,water,motor.transform,cam);wipers=motor.gameObject.AddComponent<NativeWipers>();wipers.Init(motor.transform,environment);var glass=motor.gameObject.AddComponent<WindshieldWeather>();glass.Init(motor.transform,environment,wipers);SetQuality(ui.Quality);ApplySettings();
+            environment=new GameObject("Original day-night and weather").AddComponent<IslandEnvironment>();environment.Init(sun,sky,terrainMat,roadMat,water,motor.transform,cam);wipers=motor.gameObject.AddComponent<NativeWipers>();wipers.Init(motor.transform,environment);var glass=motor.gameObject.AddComponent<WindshieldWeather>();glass.Init(motor.transform,environment,wipers);var snowMat=Resources.Load<Material>("Materials/VolumeSnow");if(snowMat){var obj=new GameObject("Compressible snow",typeof(MeshFilter),typeof(MeshRenderer),typeof(VolumeSnow));snowVolume=obj.GetComponent<VolumeSnow>();snowVolume.Init(map,stream,motor.transform,environment,snowMat);motor.Snow=snowVolume;}SetQuality(ui.Quality);ApplySettings();
             landmarks=new GameObject("Island landmarks").AddComponent<IslandLandmarks>();landmarks.Init(data.places,map,motor.transform,discovered,roadMat);navigation=new GameObject("Island navigation").AddComponent<IslandNavigation>();navigation.Init(data.places,motor.transform,discovered,FastTravel);lastSavePoint=motor.transform.position;garage=new GameObject("Island garage").AddComponent<GaragePanel>();garage.Init(motor);
         }
         float GetWaterLevel(float x,float z){

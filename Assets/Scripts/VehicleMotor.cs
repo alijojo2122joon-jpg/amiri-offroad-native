@@ -4,7 +4,7 @@ using UnityEngine;
 namespace AmiriOffroad.Native {
     // Four-wheel native forces using the original Cruiser's normalized spring and inertial constants.
     public sealed class VehicleMotor : MonoBehaviour {
-        public MapData Map; public TerrainStream Stream;
+        public MapData Map; public TerrainStream Stream;public VolumeSnow Snow;
         public float Throttle,Steering,Brake,Speed;public bool WheelInput,InputSuspended;
         public int Gear=1;public bool Ready;
         bool autoReverse;float reverseHold;
@@ -30,7 +30,7 @@ namespace AmiriOffroad.Native {
         static readonly string[] Keys={"wheel_fr","wheel_fl","wheel_rr","wheel_rl"};
         static readonly Vector3[] Hull={new(-.92f,.25f,-2.2f),new(.92f,.25f,-2.2f),new(-.92f,.25f,2.2f),new(.92f,.25f,2.2f),new(-.94f,1.35f,-1.2f),new(.94f,1.35f,-1.2f),new(-.94f,1.5f,1.2f),new(.94f,1.5f,1.2f)};
         float Level(float x,float z)=>WaterLevel!=null?WaterLevel(x,z):0;
-        float Ground(float x,float z){float h=Stream!=null?Stream.PhysicalHeight(x,z):Map.Ground(x,z),wl=Level(x,z);return wl>100&&z>850&&h<wl?wl:h;}
+        float Ground(float x,float z){float h=Stream!=null?Stream.PhysicalHeight(x,z):Map.Ground(x,z),wl=Level(x,z);return wl>100&&z>850&&h<wl?wl:h+(Snow?Snow.CompressedDepth(x,z):0);}
         Vector3 Normal(float x,float z){const float d=1.2f;return new Vector3(Ground(x-d,z)-Ground(x+d,z),2*d,Ground(x,z-d)-Ground(x,z+d)).normalized;}
         public void Init(MapData map,TerrainStream stream,Vector3 spawn,GameObject model,GameObject low){
             Map=map;Stream=stream;transform.position=spawn;Tuning=new CarTuning();
@@ -90,7 +90,7 @@ namespace AmiriOffroad.Native {
             }
         }
         public void SetLowDetail(bool low){int lod=low?1:-1;if(detailGroup&&forcedLOD!=lod){detailGroup.ForceLOD(lod);forcedLOD=lod;}}
-        public void ResetAt(Vector3 p,float yaw=0){Settle(p,yaw);Speed=0;steer=0;steeringDemand=0;reverseHold=0;autoReverse=false;Gear=1;foreach(var w in wheels){w.compression=0;w.spin=0;}if(tracks)tracks.ResetAll();}
+        public void ResetAt(Vector3 p,float yaw=0){Settle(p,yaw);Speed=0;steer=0;steeringDemand=0;reverseHold=0;autoReverse=false;Gear=1;foreach(var w in wheels){w.compression=0;w.spin=0;}if(tracks)tracks.ResetAll();if(Snow)Snow.ResetTracks();}
         void Settle(Vector3 p,float yaw){
             body.isKinematic=true;body.useGravity=false;Vector3 n=Normal(p.x,p.z);Vector3 f=Quaternion.Euler(0,yaw,0)*Vector3.forward;
             f=Vector3.ProjectOnPlane(f,n).normalized;if(f.sqrMagnitude<.01f)f=Vector3.forward;
@@ -116,7 +116,7 @@ namespace AmiriOffroad.Native {
         }
         void MarkTrail(int wi,Vector3 contact,Vector3 right,IslandTerrainPhysics.Surface surface,float speed,float lateral){
             if(!tracks||!tracks.Available)return;
-            if(EffectsQuality<2||InputSuspended||Mathf.Abs(speed)<1.2f||surface==IslandTerrainPhysics.Surface.Water||surface==IslandTerrainPhysics.Surface.Ice){tracks.ResetWheel(wi);return;}
+            if(EffectsQuality<2||InputSuspended||Mathf.Abs(speed)<1.2f||surface==IslandTerrainPhysics.Surface.Water||surface==IslandTerrainPhysics.Surface.Ice||(Snow&&Snow.UncompressedDepth(contact.x,contact.z)>.055f)){tracks.ResetWheel(wi);return;}
             bool loose=surface==IslandTerrainPhysics.Surface.Sand||surface==IslandTerrainPhysics.Surface.Snow||surface==IslandTerrainPhysics.Surface.Gravel||surface==IslandTerrainPhysics.Surface.Grass;
             if(!loose&&Mathf.Abs(lateral)<1.5f&&Brake<.65f){tracks.ResetWheel(wi);return;}
             contact.y=Ground(contact.x,contact.z)+.035f;
@@ -225,20 +225,20 @@ namespace AmiriOffroad.Native {
             float drive=IslandTerrainPhysics.DriveAcceleration(Speed,gas,forward.y,Gear)*(Tuning!=null?Tuning.Engine:1);
             if(gas<.05f&&brake<.05f){if(Gear==1&&Speed>1.5f)drive-=1.4f*Mathf.Clamp(Speed/12,.3f,1);else if(Gear==-1&&Speed< -1.5f)drive+=1.4f*Mathf.Clamp(-Speed/12,.3f,1);}
             if(Speed>MaxSpeed)drive-=Mathf.Min(8,Speed-MaxSpeed);
-            GroundedWheels=0;var centerSurface=IslandTerrainPhysics.Classify(Map,p.x,p.z,Level(p.x,p.z));SurfaceName=centerSurface.ToString();
+            GroundedWheels=0;var centerSurface=IslandTerrainPhysics.Classify(Map,p.x,p.z,Level(p.x,p.z));if(Snow&&Snow.UncompressedDepth(p.x,p.z)>.055f)centerSurface=IslandTerrainPhysics.Surface.Snow;SurfaceName=centerSurface.ToString();
             for(int wi=0;wi<wheels.Count;wi++){var w=wheels[wi];
                 Vector3 wc=p+rot*w.at;float ground=Ground(wc.x,wc.z);
                 float compression=ground+w.radius-wc.y+preload;w.compression=Mathf.Lerp(w.compression,Mathf.Clamp(compression-preload,-travel,travel),Mathf.Min(1,dt*15));
-                if(compression<=0||up.y<.3f){if(tracks)tracks.ResetWheel(wi);continue;}GroundedWheels++;
+                if(compression<=0||up.y<.3f){if(tracks)tracks.ResetWheel(wi);if(Snow)Snow.ReleaseWheel(wi);continue;}GroundedWheels++;
                 Vector3 normal=Normal(wc.x,wc.z);Vector3 contact=new(wc.x,ground,wc.z);
                 Vector3 velocity=body.GetPointVelocity(contact);float vn=Vector3.Dot(velocity,normal);
                 float maxCompression=preload+travel;
                 float load=Mathf.Clamp(spring*Mathf.Min(compression,maxCompression)-damper*vn+spring*6*Mathf.Max(0,compression-maxCompression),0,staticLoad*3.3f);
                 body.AddForceAtPosition(normal*load,contact,ForceMode.Force);
                 float angle=w.key.Contains("_f")?WheelSteer(w)*Mathf.Rad2Deg:0;Vector3 fw=Quaternion.AngleAxis(angle,up)*forward;fw=Vector3.ProjectOnPlane(fw,normal).normalized;Vector3 rt=Vector3.Cross(normal,fw).normalized;
-                float fwd=Vector3.Dot(velocity,fw),side=Vector3.Dot(velocity,rt);var surface=IslandTerrainPhysics.Classify(Map,wc.x,wc.z,Level(wc.x,wc.z));float loose=IslandTerrainPhysics.Loose(surface);
+                float fwd=Vector3.Dot(velocity,fw),side=Vector3.Dot(velocity,rt);var surface=IslandTerrainPhysics.Classify(Map,wc.x,wc.z,Level(wc.x,wc.z));float snowDepth=Snow?Snow.UncompressedDepth(wc.x,wc.z):0;if(snowDepth>.055f){surface=IslandTerrainPhysics.Surface.Snow;Snow.Press(wi,wc.x,wc.z);SurfaceName="Snow";}else if(Snow)Snow.ReleaseWheel(wi);float loose=IslandTerrainPhysics.Loose(surface);
                 float pressure=Tuning!=null?Tuning.Pressure:1;
-                float fx=body.mass*(drive/count-fwd*(.008f+.15f*loose+(1-pressure)*.05f));
+                float fx=body.mass*(drive/count-fwd*(.008f+.15f*loose+(1-pressure)*.05f));if(snowDepth>.055f)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*snowDepth*1.8f/count,Mathf.Abs(fwd)*body.mass*8/count);
                 if(brake>.01f||Gear==2)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*(Tuning!=null?Tuning.Brake:13f)/count*Mathf.Max(brake,Gear==2?1:0),Mathf.Abs(fwd)*body.mass*10/count);
                 if((Gear!=0&&gas<.05f&&Mathf.Abs(Speed)<.8f)||(brake>.05f&&Mathf.Abs(Speed)<.5f)){
                     fx-=Mathf.Clamp(fwd*body.mass*18/count,-staticLoad,staticLoad);

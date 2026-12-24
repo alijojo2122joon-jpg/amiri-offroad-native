@@ -49,6 +49,7 @@ namespace AmiriOffroad.Native.Editor {
             MaterialAsset("WeatherParticle","Amiri/WeatherParticle",Color.white);
             MaterialAsset("WindshieldWeather","Amiri/WindshieldWeather",Color.white);
             MaterialAsset("TireTrail","Amiri/TireTrail",Color.white);
+            MaterialAsset("VolumeSnow","Amiri/VolumeSnow",Color.white);
             MaterialAsset("IslandBeacon","Amiri/OriginalIslandBeacon",new Color(1,.79f,.29f,.30f));
             // Ensure imported FBX materials use a supported URP shader, keeping imported textures.
             foreach(string fbx in new[]{"CruiserMid","CruiserLow"}){
