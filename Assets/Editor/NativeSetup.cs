@@ -29,6 +29,13 @@ namespace AmiriOffroad.Native.Editor {
                 var path="Assets/Resources/Materials/Original/"+n+".jpg";var imp=AssetImporter.GetAtPath(path) as TextureImporter;
                 if(imp!=null){imp.sRGBTexture=!n.StartsWith("n_");imp.wrapMode=TextureWrapMode.Repeat;imp.mipmapEnabled=true;imp.anisoLevel=4;imp.maxTextureSize=1024;imp.textureCompression=TextureImporterCompression.Compressed;imp.SaveAndReimport();}
             }
+            var woodImporter=AssetImporter.GetAtPath("Assets/Resources/Woodland/OriginalWoodland.png") as TextureImporter;
+            if(woodImporter!=null){woodImporter.sRGBTexture=true;woodImporter.alphaIsTransparency=true;woodImporter.mipmapEnabled=true;woodImporter.wrapMode=TextureWrapMode.Clamp;woodImporter.maxTextureSize=1024;woodImporter.textureCompression=TextureImporterCompression.Compressed;woodImporter.SaveAndReimport();}
+            MaterialAsset("OriginalWoodland","Amiri/OriginalWoodland",Color.white);
+            var woodMat=AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/OriginalWoodland.mat");
+            var woodTex=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Woodland/OriginalWoodland.png");
+            if(!woodMat||!woodTex)throw new System.Exception("Original woodland texture missing");
+            woodMat.SetTexture("_MainTex",woodTex);EditorUtility.SetDirty(woodMat);
             MaterialAsset("Terrain","Amiri/MobileVertexColor",Color.white);
             MaterialAsset("Road","Amiri/MobileRoad",new Color(.48f,.39f,.28f));
             MaterialAsset("Water","Amiri/MobileRoad",new Color(.20f,.40f,.50f));
