@@ -1,0 +1,14 @@
+{
+  "old_max_m": 667.3689575195312,
+  "new_max_m": 899.2114868164062,
+  "max_delta_m": 231.842529296875,
+  "min_delta_m": -43.51068115234375,
+  "changed_grid_samples": 21115,
+  "all_grid_samples": 314721,
+  "max_delta_within_route_72m": 0.0,
+  "route_bytes_identical": true,
+  "shoreline_unchanged": true,
+  "waterfall_reserve_unchanged": true,
+  "landmarks": 15,
+  "lakes": 3
+}

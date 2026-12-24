@@ -13,9 +13,9 @@ namespace AmiriOffroad.Native {
         static float Rand(ref uint a){unchecked{a+=0x6D2B79F5;uint t=(a^(a>>15))*(1|a);t=(t+((t^(t>>7))*(61|t)))^t;return (t^(t>>14))/4294967296f;}}
         static Vector2 Tex(int kind,float u,float v){return new Vector2((kind==4?.5f:0)+u*.5f,(kind==2?0:.5f)+v*.5f);}
         static Vector3 Rotate(Vector3 v,float yaw){float c=Mathf.Cos(yaw),s=Mathf.Sin(yaw);return new Vector3(c*v.x+s*v.z,v.y,-s*v.x+c*v.z);}
-        void V(Vector3 p,Vector3 n,Vector2 uv,float tint){Vertices.Add(p);Normals.Add(n.normalized);UV.Add(uv);Colors.Add(new Color(tint,tint,tint*.95f,1));}
+        void V(Vector3 p,Vector3 n,Vector2 uv,float tint,bool foliage){Vertices.Add(p);Normals.Add(n.normalized);UV.Add(uv);Colors.Add(new Color(tint,foliage?tint*1.04f:tint,foliage?tint*.91f:tint*.95f,foliage?1:0));}
         void Quad(Vector3[] points,Vector3 n,Vector3 p,float scale,float yaw,int k,float tint){
-            int j=Vertices.Count;for(int i=0;i<4;i++)V(p+Rotate(points[i],yaw)*scale,Rotate(n,yaw),Tex(k,i==0||i==3?.14f:.98f,i<2?.02f:.98f),tint);
+            int j=Vertices.Count;for(int i=0;i<4;i++)V(p+Rotate(points[i],yaw)*scale,Rotate(n,yaw),Tex(k,i==0||i==3?.14f:.98f,i<2?.02f:.98f),tint,true);
             Indices.AddRange(new[]{j,j+1,j+2,j,j+2,j+3});
         }
         void Tube(Vector3 start,Vector3 end,float r0,float r1,Vector3 p,float scale,float yaw,int k,float shade){
@@ -23,7 +23,7 @@ namespace AmiriOffroad.Native {
             Vector3 side=Vector3.Cross(axis,Mathf.Abs(axis.y)>.9f?Vector3.right:Vector3.up).normalized,other=Vector3.Cross(axis,side);
             for(int h=0;h<2;h++)for(int i=0;i<=n;i++){
                 float a=i*6.283185f/n;Vector3 norm=side*Mathf.Cos(a)+other*Mathf.Sin(a);Vector3 v=(h==0?start:end)+norm*(h==0?r0:r1);
-                V(p+Rotate(v,yaw)*scale,Rotate(norm,yaw),Tex(k,.01f+.10f*i/n,h==0?.02f:.98f),shade*(h==0?.8f:1));
+                V(p+Rotate(v,yaw)*scale,Rotate(norm,yaw),Tex(k,.01f+.10f*i/n,h==0?.02f:.98f),shade*(h==0?.8f:1),false);
             }
             for(int i=0;i<n;i++){int a=j+i,b=a+n+1;Indices.AddRange(new[]{a,b,a+1,a+1,b,b+1});}
         }
@@ -44,6 +44,7 @@ namespace AmiriOffroad.Native {
         }
         public void Add(Vector3 p,int k,float scale,float yaw,float tint){
             float shade=.85f+tint*.25f;
+            if(k==6){Hero(p,scale,yaw,tint,shade);return;}
             if(k==2){
                 Tube(Vector3.zero,new Vector3(0,8.8f,0),.34f,.05f,p,scale,yaw,k,shade);uint r=51;
                 const int tiers=8;
@@ -65,7 +66,30 @@ namespace AmiriOffroad.Native {
                 Tube(Vector3.zero,new Vector3(0,3.6f,0),.34f,.18f,p,scale,yaw,k,shade);uint r=11;
                 Tube(new Vector3(0,2.7f,0),new Vector3(1.5f,4,.2f),.13f,.05f,p,scale,yaw,k,shade);
                 Tube(new Vector3(0,2.8f,0),new Vector3(-1.4f,4,-.3f),.12f,.05f,p,scale,yaw,k,shade);
-                foreach(var c in Leaf)Crown(c,new Vector3(0,4.3f,0),new Vector3(2.5f,1.9f,2.5f),7,1.55f,ref r,p,scale,yaw,k,shade);
+                // Same alpha-cutout atlas, stronger spreading crown, still cheaper than before.
+                foreach(var c in Leaf)Crown(c,new Vector3(0,4.3f,0),new Vector3(2.5f,1.9f,2.5f),6,1.65f,ref r,p,scale,yaw,k,shade);
+            }
+        }
+        // Tall forked heritage broadleaf: every lobe has its own branch and
+        // differently shaped leaf cards. 196 vertices / 128 triangles total.
+        void Hero(Vector3 p,float scale,float yaw,float tint,float shade){
+            uint r=unchecked((uint)(141+Mathf.RoundToInt(tint*3079)));
+            Vector3 top=new(.18f,6.45f,-.2f);
+            Tube(Vector3.zero,new Vector3(-.12f,3.8f,.14f),.51f,.31f,p,scale,yaw,6,shade*.82f);
+            Tube(new Vector3(-.12f,3.8f,.14f),top,.32f,.11f,p,scale,yaw,6,shade*.90f);
+            for(int j=0;j<4;j++){
+                float a=j*Mathf.PI/2+Rand(ref r)*.55f,len=2.3f+Rand(ref r)*1.1f;
+                Vector3 start=new(-.12f,3.3f+Rand(ref r)*1.25f,.14f),tip=new(Mathf.Cos(a)*len,6.4f+Rand(ref r)*.9f,Mathf.Sin(a)*len);
+                Tube(start,tip,.20f,.045f,p,scale,yaw,6,shade*.86f);
+                Crown(new Vector4(tip.x,tip.y+.30f,tip.z,1.75f),new Vector3(0,6.85f,0),new Vector3(3.8f,2.25f,3.8f),5,2.45f,ref r,p,scale,yaw,6,shade*.95f);
+            }
+            Crown(new Vector4(top.x,7.15f,top.z,2.1f),new Vector3(0,6.85f,0),new Vector3(3.8f,2.25f,3.8f),8,2.65f,ref r,p,scale,yaw,6,shade);
+        }
+        public void AddUnderstory(Vector3 p,float yaw,float tint){
+            for(int j=0;j<3;j++){
+                float a=j*2.39996f,cs=Mathf.Cos(a),sn=Mathf.Sin(a);
+                Vector3 d=new(cs,0,sn),w=new(-sn,0,cs)*.58f,end=d*(1.15f+j*.14f)+Vector3.up*(.86f+j*.15f);
+                Quad(new[]{-w*.14f,w*.14f,end+w,end-w},new Vector3(cs*.3f,.93f,sn*.3f),p,.9f,yaw,6,.68f+tint*.16f);
             }
         }
     }

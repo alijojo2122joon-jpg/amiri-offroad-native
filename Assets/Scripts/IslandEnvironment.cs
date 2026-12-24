@@ -5,8 +5,8 @@ namespace AmiriOffroad.Native {
     public sealed class IslandEnvironment : MonoBehaviour {
         public enum Weather { Auto, Clear, Rain, Snow, Fog, Sand }
         readonly float[] hours={-1,6.3f,10f,17.6f,19.6f,0f};
-        readonly Color nightTop=Hex("#0b1630"),nightMid=Hex("#1a2a48"),nightHor=Hex("#283a55"),dayTop=Hex("#4a8fd0"),dayMid=Hex("#9cc6e4"),dayHor=Hex("#e6e3d2");
-        readonly Color rain=Hex("#7d8790"),snow=Hex("#d9dee3"),sand=Hex("#b8875a"),fog=Hex("#c6cbcf"),dusk=Hex("#f4a96e");
+        readonly Color nightTop=Hex("#0b1630"),nightMid=Hex("#1a2a48"),nightHor=Hex("#283a55"),dayTop=Hex("#286497"),dayMid=Hex("#78b3cd"),dayHor=Hex("#c3d6d3");
+        readonly Color rain=Hex("#7d8790"),snow=Hex("#d9dee3"),sand=Hex("#b8875a"),fog=Hex("#c6cbcf"),dusk=Hex("#f7b478");
         Light sun;Material sky,terrain,road,water;Transform player;Camera viewCamera;ParticleSystem precipitation,widePrecipitation;Material particleMat;
         AudioSource rainAudio,rainRoofAudio,windAudio;public bool Cabin;public float VehicleSpeed;float rainGain,roofGain,windGain;public Weather Current{get;private set;}=Weather.Clear;public float Amount{get;private set;}public float Wet{get;private set;}public float SnowCover{get;private set;}
         public int WeatherChoice {get;set;}public int HourChoice{get;set;}public int Quality{get;set;}=1;
@@ -112,39 +112,44 @@ namespace AmiriOffroad.Native {
             if(Time.unscaledTime>=lightTick){lightTick=Time.unscaledTime+.085f;
                 // Match sky and all custom world shaders to the same continuous lighting model.
                 float a=(Hour/24-.25f)*Mathf.PI*2,el=Mathf.Sin(a);
-                float day=S(-.13f,.19f,el),warm=(1-S(.12f,.62f,el))*S(-.045f,.09f,el);
+                float day=S(-.16f,.16f,el),warm=(1-S(.16f,.62f,el))*S(-.05f,.075f,el);
                 float wa=Mathf.Clamp01(ra+sn),vis=Mathf.Max(sa,fg);
                 float overcast=Mathf.Clamp01(ra*.9f+sn*.65f+vis*.72f);
                 Vector3 solar=new Vector3(Mathf.Cos(a),el,.35f).normalized;
                 Vector3 moon=-solar;float sunWeight=S(-.035f,.12f,el),moonWeight=S(.035f,.22f,-el);
                 Vector3 dir=el>=-.035f?solar:moon;
-                Color directColor=el>=-.035f?Color.Lerp(Hex("#fff4df"),Hex("#ffb56f"),warm):Hex("#acc7ff");
-                float direct=el>=-.035f?sunWeight*Mathf.Lerp(1.02f,.72f,warm)*(1-overcast*.74f):moonWeight*.16f*(1-overcast*.58f);
+                Color directColor=el>=-.035f?Color.Lerp(Hex("#fff4df"),Hex("#ffb663"),warm):Hex("#acc7ff");
+                float direct=el>=-.035f?sunWeight*Mathf.Lerp(1.12f,1.43f,warm)*(1-overcast*.74f):moonWeight*.16f*(1-overcast*.58f);
                 sun.transform.rotation=Quaternion.LookRotation(-dir,Vector3.up);sun.color=directColor;sun.intensity=direct;
-                Color upper=Color.Lerp(new Color(.040f,.055f,.092f),new Color(.37f,.43f,.50f),day);
-                Color lower=Color.Lerp(new Color(.024f,.031f,.048f),new Color(.24f,.22f,.19f),day);
-                upper=Color.Lerp(upper,new Color(.36f,.42f,.47f)*Mathf.Lerp(.30f,1,day),overcast*.60f);
-                lower=Color.Lerp(lower,new Color(.28f,.29f,.30f)*Mathf.Lerp(.28f,1,day),overcast*.40f);
-                Color fill=directColor*(direct*.72f);
+                Color upper=Color.Lerp(new Color(.028f,.055f,.085f),new Color(.34f,.45f,.48f),day);
+                upper=Color.Lerp(upper,new Color(.135f,.255f,.305f),warm*.82f);
+                Color lower=Color.Lerp(new Color(.018f,.030f,.045f),new Color(.205f,.215f,.182f),day);
+                lower=Color.Lerp(lower,new Color(.085f,.14f,.155f),warm*.83f);
+                upper=Color.Lerp(upper,new Color(.27f,.39f,.43f)*Mathf.Lerp(.30f,1,day),overcast*.60f);
+                lower=Color.Lerp(lower,new Color(.195f,.26f,.27f)*Mathf.Lerp(.28f,1,day),overcast*.40f);
+                Color fill=directColor*(direct*.84f);
                 RenderSettings.ambientSkyColor=upper;RenderSettings.ambientEquatorColor=Color.Lerp(upper,lower,.45f);RenderSettings.ambientGroundColor=lower;
                 GlobalRgb("_AmiriAmbientSky",upper);GlobalRgb("_AmiriAmbientGround",lower);GlobalRgb("_AmiriDirectLight",fill);
                 Shader.SetGlobalVector("_AmiriLightDirection",new Vector4(dir.x,dir.y,dir.z,1));
                 Vector3 azimuth=Vector3.Cross(Vector3.up,solar).normalized;
                 Vector3 vertical=Vector3.Cross(solar,azimuth).normalized;
-                float rayStrength=sunWeight*(1-overcast*.85f)*(Quality==0?0:Quality==1?.42f:.68f);
+                float rayStrength=sunWeight*(1-overcast*.78f)*(Quality==0?0:Quality==1?.48f:.80f);
                 Shader.SetGlobalVector("_AmiriSunDirection",new Vector4(solar.x,solar.y,solar.z,rayStrength));
                 Shader.SetGlobalVector("_AmiriSunAzimuth",new Vector4(azimuth.x,azimuth.y,azimuth.z,0));
                 Shader.SetGlobalVector("_AmiriSunVertical",new Vector4(vertical.x,vertical.y,vertical.z,0));
-                float valleyHaze=(.045f+warm*.095f+fg*.06f)*(Quality==0?.45f:1);
-                Shader.SetGlobalVector("_AmiriAtmosphere",new Vector4(valleyHaze,rayStrength*(.055f+warm*.08f),day,overcast));
-                Color haze=Color.Lerp(Hex("#354563"),Hex("#e0e9ed"),day);haze=Color.Lerp(haze,Hex("#ffd1a0"),warm*.52f);
+                float valleyHaze=(.065f+warm*.14f+fg*.105f)*(Quality==0?.45f:1);
+                Shader.SetGlobalVector("_AmiriAtmosphere",new Vector4(valleyHaze,rayStrength*(.055f+warm*.115f),day,overcast));
+                Color haze=Color.Lerp(Hex("#2a4255"),Hex("#8eafb4"),day);haze=Color.Lerp(haze,Hex("#819da8"),warm*.52f);
+                GlobalRgb("_AmiriShaftColor",Color.Lerp(Hex("#d7e6df"),Hex("#ffd29b"),warm));
+                Shader.SetGlobalVector("_AmiriGrade",new Vector4(warm,day,overcast,1));
                 GlobalRgb("_AmiriHazeColor",haze);
-                Color top=Color.Lerp(nightTop,dayTop,day),mid=Color.Lerp(nightMid,dayMid,day),hor=Color.Lerp(Color.Lerp(nightHor,dayHor,day),dusk,warm*.75f);
+                Color top=Color.Lerp(nightTop,dayTop,day),mid=Color.Lerp(nightMid,dayMid,day),hor=Color.Lerp(Color.Lerp(nightHor,dayHor,day),dusk,warm*.82f);
+                top=Color.Lerp(top,Hex("#244e69"),warm*.78f);mid=Color.Lerp(mid,Hex("#85adbb"),warm*.48f);
                 Color tint=Current==Weather.Rain?rain:Current==Weather.Snow?snow:Current==Weather.Sand?sand:fog;
                 tint*=.40f+.60f*day;float amount=Amount*(Current==Weather.Clear?0:1);top=Color.Lerp(top,tint,amount*.65f);mid=Color.Lerp(mid,tint,amount*.80f);hor=Color.Lerp(hor,tint,amount*.9f);
                 UpdateReflection(top,mid,hor,day,wa);
-                if(sky){sky.SetColor("_Top",top);sky.SetColor("_Mid",mid);sky.SetColor("_Horizon",hor);sky.SetVector("_SunDirection",solar);sky.SetFloat("_SunVisible",S(-.02f,.04f,el)*(1-overcast*.94f));sky.SetFloat("_MoonVisible",moonWeight*(1-overcast*.94f));sky.SetColor("_SunTint",Color.Lerp(Hex("#fff7d9"),Hex("#ffb36b"),warm));sky.SetColor("_CloudLight",Color.Lerp(Hex("#3b4a68"),Hex("#f0eee6"),day));sky.SetColor("_CloudShade",Color.Lerp(Hex("#162641"),Hex("#a5bdcf"),day));sky.SetFloat("_CloudCoverage",Mathf.Lerp(.32f,.88f,overcast));sky.SetFloat("_SkyQuality",Quality);}
-                if(water){water.SetColor("_SkyHorizon",hor);water.SetColor("_SkyMid",mid);water.SetFloat("_PhotoQuality",Quality);}RenderSettings.fogColor=hor;float far=Quality==0?430:Quality==1?630:1180;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(Quality==0?190:Quality==1?260:420,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
+                if(sky){sky.SetColor("_Top",top);sky.SetColor("_Mid",mid);sky.SetColor("_Horizon",hor);sky.SetVector("_SunDirection",solar);sky.SetFloat("_SunVisible",S(-.02f,.04f,el)*(1-overcast*.94f));sky.SetFloat("_MoonVisible",moonWeight*(1-overcast*.94f));sky.SetColor("_SunTint",Color.Lerp(Hex("#fff7d9"),Hex("#ffb36b"),warm));sky.SetColor("_CloudLight",Color.Lerp(Color.Lerp(Hex("#3b4a68"),Hex("#f5f2e7"),day),Hex("#ffe0b5"),warm*.80f));sky.SetColor("_CloudShade",Color.Lerp(Hex("#162641"),Hex("#698eaa"),day));sky.SetFloat("_CloudCoverage",Mathf.Lerp(.37f,.91f,overcast));sky.SetFloat("_SkyQuality",Quality);}
+                if(water){water.SetColor("_SkyHorizon",hor);water.SetColor("_SkyMid",mid);water.SetFloat("_PhotoQuality",Quality);water.SetFloat("_WaterRoughness",Mathf.Clamp01(ra*.8f+sa*.5f+sn*.25f));}RenderSettings.fogColor=Color.Lerp(haze,hor,Mathf.Lerp(.68f,.92f,overcast));float far=Quality==0?430:Quality==1?630:1180;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(Quality==0?190:Quality==1?260:420,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
             }
             terrain.SetFloat("_Wet",Wet);terrain.SetFloat("_SnowAmount",SnowCover);terrain.SetFloat("_PhotoQuality",Quality);road.SetFloat("_Wet",Wet);road.SetFloat("_SnowAmount",SnowCover);
             float audioLerp=1-Mathf.Exp(-dt*4);

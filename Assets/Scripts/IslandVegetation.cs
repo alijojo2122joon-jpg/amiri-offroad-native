@@ -36,14 +36,17 @@ namespace AmiriOffroad.Native {
             for(int i=Mathf.FloorToInt((x0+FX)/Tile);i<=Mathf.FloorToInt((x0+tile+FX)/Tile);i++){
                 float sx=i*Tile-FX,sz=j*Tile-FZ;int zone=Zone(sz+Tile/2);uint rand=unchecked((uint)((i*73856093)^(j*19349663)^1337));int target=Mathf.RoundToInt(170*Table(Density,sz+Tile/2)),count=0;
                 for(int a=0;a<target*4&&count<target;a++){
-                    float x=sx+Rand(ref rand)*Tile,z=sz+Rand(ref rand)*Tile;float h=map.Ground(x,z);float dist=999;if(map.NearRoad(x,z,out _,out float q))dist=q;
+                    float x=sx+Rand(ref rand)*Tile,z=sz+Rand(ref rand)*Tile;float h=map.Ground(x,z);float dist=999,roadH=h;if(map.NearRoad(x,z,out float rh,out float q)){dist=q;roadH=rh;}
                     if(dist<5.2f&&Rand(ref rand)>.14f)continue;if(dist<3.6f||NearPoi(x,z,33)||!Dry(map,x,z,h))continue;
                     if(Noise((x+FX)*.008f+40,(z+FZ)*.008f-20)<.38f&&Rand(ref rand)>.2f)continue;
                     if(h>Table(Snow,z)+35||map.GroundNormal(x,z).y<.74f)continue;
                     bool first=Rand(ref rand)<Prob[zone];int kind=first?KindA[zone]:KindB[zone];if(kind==5&&h>25)kind=1;
                     float scale=Mathf.Lerp(first?MinA[zone]:MinB[zone],first?MaxA[zone]:MaxB[zone],Rand(ref rand)),yaw=Rand(ref rand)*6.28f,tint=Rand(ref rand);count++;
-                    if(x<x0||x>=x0+tile||z<z0||z>=z0+tile)continue;var pos=new Vector3(x-x0,h-.2f,z-z0);if(kind==3||kind==5)Tree(v,t,c,pos,kind,scale,yaw,tint);else {woodland.Add(pos,kind,scale,yaw,tint);Tree(pv,pt,pc,pos,kind,scale,yaw,tint);}
-                    obs.Add(new TerrainStream.Obstacle(x,z,(kind==5?.25f:kind==4?.2f:.32f)*scale));
+                    if(x<x0||x>=x0+tile||z<z0||z>=z0+tile)continue;
+                    // Reserve the complete lane plus trunk clearance, even around large original trees.
+                    float trunk=(kind==5?.25f:kind==4?.2f:.32f)*scale;
+                    if(dist<MapData.RoadHalfWidth(roadH,z)+trunk+.65f)continue;var pos=new Vector3(x-x0,h-.2f,z-z0);if(kind==3||kind==5)Tree(v,t,c,pos,kind,scale,yaw,tint);else {woodland.Add(pos,kind,scale,yaw,tint);Tree(pv,pt,pc,pos,kind,scale,yaw,tint);}
+                    obs.Add(new TerrainStream.Obstacle(x,z,trunk));
                 }
                 rand=unchecked((uint)((i*91183)^(j*71993)^4242));float rough=Table(Rough,sz+Tile/2);
                 for(int a=0;a<90*(rough+.3f);a++){
@@ -57,6 +60,53 @@ namespace AmiriOffroad.Native {
                     Rock(v,t,c,new Vector3(x-x0,h-.3f*r,z-z0),new Vector3(rx,ry,rz),yaw,shade,zone==3);
                     if(ry>.28f)obs.Add(new TerrainStream.Obstacle(x,z,Mathf.Max(rx,rz)*1.05f));
                 }
+            }
+            // Optional dense broadleaf forest pockets. A world-space jittered grid
+            // gives coherent groves and guaranteed spacing across streamed tile edges.
+            Grove(map,x0,z0,tile,woodland,pv,pt,pc,obs);
+        }
+        static void Grove(MapData map,float x0,float z0,float tile,WoodlandCards woodland,List<Vector3> pv,List<int> pt,List<Color> pc,List<TerrainStream.Obstacle> obs){
+            const float spacing=24f;
+            int extra=0,understory=0;
+            for(int j=Mathf.FloorToInt(z0/spacing)-1;j<=Mathf.FloorToInt((z0+tile)/spacing)+1;j++)
+            for(int i=Mathf.FloorToInt(x0/spacing)-1;i<=Mathf.FloorToInt((x0+tile)/spacing)+1;i++){
+                uint seed=unchecked((uint)((i*73856093)^(j*19349663)^2791));
+                float x=(i+.5f)*spacing+(Rand(ref seed)-.5f)*10f,z=(j+.5f)*spacing+(Rand(ref seed)-.5f)*10f;
+                if(x<x0||x>=x0+tile||z<z0||z>=z0+tile)continue;
+                float h=map.Ground(x,z);if(h<5||h>215||!Dry(map,x,z,h)||NearPoi(x,z,38))continue;
+                float patch=Smooth(.34f,.75f,Noise(x*.0024f+73,z*.0024f-37))*Smooth(.12f,.58f,Noise(x*.009f+11,z*.009f+61));
+                patch*=1-Smooth(155,215,h);
+                if(Rand(ref seed)>patch*.92f||map.GroundNormal(x,z).y<.76f)continue;
+                float scale=Mathf.Lerp(2.4f,3.8f,Rand(ref seed)),yaw=Rand(ref seed)*6.283f,tint=Rand(ref seed);
+                float radius=.51f*scale;
+                float dist=999,roadH=h;if(map.NearRoad(x,z,out float rh,out float d)){dist=d;roadH=rh;}
+                if(dist<MapData.RoadHalfWidth(roadH,z)+radius+1.6f)continue;
+                // Keep the new root circle clear of existing trunks/rocks in the current tile.
+                bool free=true;foreach(var o in obs){float dx=x-o.Position.x,dz=z-o.Position.y;float clearance=radius+o.Radius+.6f;if(dx*dx+dz*dz<clearance*clearance){free=false;break;}}
+                if(!free||extra>=40)continue;
+                var p=new Vector3(x-x0,h-.3f,z-z0);
+                woodland.Add(p,6,scale,yaw,tint);
+                HeroLOD(pv,pt,pc,p,scale,yaw,tint);
+                obs.Add(new TerrainStream.Obstacle(x,z,radius));extra++;
+                // Ferns and small leaf fans live in the detailed mesh only. No
+                // extra renderer, per-object allocation, collider or distant cost.
+                if(understory<24){
+                    float fx=x+Mathf.Cos(yaw)*4.5f,fz=z+Mathf.Sin(yaw)*4.5f;
+                    if(fx>=x0&&fx<x0+tile&&fz>=z0&&fz<z0+tile&&(!map.NearRoad(fx,fz,out float frh,out float fd)||fd>MapData.RoadHalfWidth(frh,fz)+1.2f)){
+                        float fh=map.Ground(fx,fz);if(Dry(map,fx,fz,fh)&&map.GroundNormal(fx,fz).y>.74f){
+                            woodland.AddUnderstory(new Vector3(fx-x0,fh-.02f,fz-z0),yaw,tint);understory++;
+                        }
+                    }
+                }
+            }
+        }
+        // Three broad crown lobes, cheap distant silhouette (77 triangles).
+        static void HeroLOD(List<Vector3> v,List<int> t,List<Color> c,Vector3 p,float s,float yaw,float tint){
+            Color bark=Tint(new Color(.29f,.22f,.13f),.8f+tint*.25f),leaf=Tint(new Color(.19f,.36f,.16f),.82f+tint*.24f);
+            Tube(v,t,c,p,.51f*s,.12f*s,6.6f*s,yaw,bark);
+            Rock(v,t,c,p+Vector3.up*6.9f*s,new Vector3(3.1f,2.1f,3.1f)*s,yaw,tint,false,leaf);
+            for(int i=0;i<2;i++){float a=yaw+i*Mathf.PI;
+                Rock(v,t,c,p+new Vector3(Mathf.Cos(a)*2.1f,6.05f,Mathf.Sin(a)*2.1f)*s,new Vector3(2.15f,1.65f,2.15f)*s,a,tint,false,leaf);
             }
         }
         static Color Tint(Color a,float f){a.r*=f;a.g*=f;a.b*=f;a.a=0;return a;}

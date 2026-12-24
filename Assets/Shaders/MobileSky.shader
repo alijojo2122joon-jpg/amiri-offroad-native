@@ -22,22 +22,37 @@ Shader "Amiri/MobileSky" {
  V vert(A i){V o;o.pos=TransformObjectToHClip(i.pos.xyz);o.ray=i.pos.xyz;return o;}
  half4 frag(V i):SV_Target{
   float3 p=normalize(i.ray);
-  if(p.y<0)return half4(lerp(_Horizon.rgb,_Horizon.rgb*.60,saturate(-p.y*3)),1);
+  if(p.y<0)return half4(AmiriColorGrade(lerp(_Horizon.rgb,_Horizon.rgb*.60,saturate(-p.y*3))),1);
   half h=saturate(p.y);
   half3 c=lerp(_Horizon.rgb,_Mid.rgb,smoothstep(0,.23,h));c=lerp(c,_Top.rgb,smoothstep(.20,.86,h));
   float s=dot(p,normalize(_SunDirection.xyz));
   // Float precision is deliberate: half cannot distinguish the solar disc threshold near 1.0.
   float disc=smoothstep(.99948,.99987,s);
   half aura=pow(saturate(s),16)*.16+pow(saturate(s),180)*.22;
-  // Existing low-resolution procedural texture, explicit mip smoothing to remove gritty pixels.
-  // Horizontal projection + horizon fade gives depth without a separate cloud mesh.
-  float2 q=p.xz/(p.y+.26)*.55+_Time.y*float2(.0031,.0013);
-  half noise=SAMPLE_TEXTURE2D_LOD(_Detail,sampler_Detail,q,3).b;
-  if(_SkyQuality>.5)noise=noise*.72+SAMPLE_TEXTURE2D_LOD(_Detail,sampler_Detail,q*2.7+float2(.29,.64)-_Time.y*float2(.0006,.0011),2).r*.28;
+  // Large coherent cumulus forms from the existing cloud-noise green channel.
+  // Distinct detail frequency creates lobes; one more directional sample only
+  // on high quality adds a sun-facing silver rim and the cool dense underside.
+  float2 q=p.xz/(p.y+.22)*.19+_Time.y*float2(.00105,.00056);
+  half coarse=SAMPLE_TEXTURE2D_LOD(_Detail,sampler_Detail,q,4).g;
+  half shape=coarse;
+  if(_SkyQuality>.5){
+   half billow=SAMPLE_TEXTURE2D_LOD(_Detail,sampler_Detail,q*2.9+float2(.29,.64)-_Time.y*float2(.0003,.0005),2).r;
+   shape=coarse*.76+billow*.24;
+  }
   half edge=lerp(.60,.34,_CloudCoverage);
-  half cloud=smoothstep(edge-.045,edge+.105,noise)*smoothstep(.015,.15,h);
-  half3 cloudColor=lerp(_CloudShade.rgb,_CloudLight.rgb,smoothstep(edge,edge+.19,noise));
-  cloudColor+=_SunTint.rgb*_SunVisible*smoothstep(.64,.99,s)*.15;
+  half density=smoothstep(edge-.025,edge+.102,shape);
+  half cloud=density*smoothstep(.018,.12,h);
+  half topLight=smoothstep(edge+.04,edge+.22,shape);
+  half lighting=lerp(.22,.96,topLight)*lerp(.50,1,smoothstep(.04,.40,h));
+  float2 sunHorizontal=normalize(_SunDirection.xz+float2(.00001,.00001));
+  if(_SkyQuality>1.5){
+   half shadow=SAMPLE_TEXTURE2D_LOD(_Detail,sampler_Detail,q+sunHorizontal*.027,4).g;
+   lighting=saturate(lighting+(coarse-shadow)*2.1);
+  }
+  half3 cloudColor=lerp(_CloudShade.rgb,_CloudLight.rgb,lighting);
+  half forwardGlint=smoothstep(.74,.999,s)*_SunVisible;
+  half rim=(1-smoothstep(.06,.68,density))*smoothstep(.01,.20,density);
+  cloudColor+=_SunTint.rgb*forwardGlint*(.08+rim*.30);
   c+=_SunTint.rgb*_SunVisible*(disc*.95+aura)*(1-cloud*.96);
   if(_SkyQuality>.5){
    half rays=AmiriRadiantBands(p)*smoothstep(.70,.995,s)*(1-disc)*(1-cloud)*_AmiriSunDirection.w;
@@ -46,7 +61,7 @@ Shader "Amiri/MobileSky" {
   c=lerp(c,cloudColor,cloud*.93);
   float lunar=smoothstep(.9993,.99975,-s);
   c+=half3(.67,.78,.92)*_MoonVisible*lunar*.55*(1-cloud);
-  return half4(c,1);
+  return half4(AmiriColorGrade(c),1);
  }
  ENDHLSL
  }}

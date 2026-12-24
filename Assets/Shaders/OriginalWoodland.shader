@@ -18,9 +18,17 @@ Shader "Amiri/OriginalWoodland" {
  V vert(A i){V o;o.pos=TransformObjectToHClip(i.pos.xyz);o.norm=TransformObjectToWorldNormal(i.norm);o.world=TransformObjectToWorld(i.pos.xyz);o.uv=i.uv;o.color=i.color;o.fog=ComputeFogFactor(o.pos.z);return o;}
  half4 frag(V i):SV_Target {
    half4 leaf=SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,i.uv);clip(leaf.a-_Cutoff);
-   half3 n=normalize(i.norm);half3 col=leaf.rgb*i.color.rgb*AmiriWorldLight(n);
-   // Thin leaf cutouts transmit a little sun on their shaded side.
-   col+=leaf.rgb*i.color.rgb*_AmiriDirectLight.rgb*saturate(-dot(n,_AmiriLightDirection.xyz))*.11;
+   half3 n=normalize(i.norm);
+   half foliage=saturate(i.color.a),sunSide=saturate(dot(n,_AmiriLightDirection.xyz));
+   half3 albedo=leaf.rgb*i.color.rgb;
+   // Deep green cool understory and a warm, backlit upper canopy; bark
+   // gets no leaf translucency. Use the existing atlas, no extra samples.
+   half dapple=smoothstep(.64,1.08,i.color.r);
+   half3 leafTint=lerp(half3(.76,.91,.80),half3(1.05,1.08,.86),sunSide*dapple);
+   albedo*=lerp(half3(1,1,1),leafTint,foliage);
+   half3 col=albedo*AmiriWorldLight(n);
+   half transmission=saturate(-dot(n,_AmiriLightDirection.xyz))*(.08+.13*dapple);
+   col+=albedo*_AmiriDirectLight.rgb*transmission*foliage;
    col+=leaf.rgb*i.color.rgb*AmiriHeadlamps(i.world,normalize(i.norm));
    return half4(AmiriWorldFog(col,i.fog,i.world),1);
  }
