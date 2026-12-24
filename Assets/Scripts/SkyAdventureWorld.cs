@@ -17,7 +17,7 @@ namespace AmiriOffroad.Native {
         static readonly string[] AppearanceKeys={"_PhotoQuality","_Wet","_SnowAmount"};
         readonly Island[] islands=new Island[Count];
         readonly Bridge[] bridges=new Bridge[Count-1];
-        Material terrainSource,roadSource,landMaterial,deckMaterial;
+        Material terrainSource,roadSource,landMaterial,deckMaterial,stoneMaterial;
         bool initialized;
         int bridgePhase,checkpointPhase;
         public int StageCount=>Count;
@@ -78,6 +78,34 @@ namespace AmiriOffroad.Native {
             if(Mathf.Abs(x)<14f&&Mathf.Abs(zz)>72f)edge=Mathf.Max(edge,1.005f);
             return r/edge;
         }
+        // Native, steep karst towers sculpted from the actual island mesh.
+        // All added height is masked out of a generous corridor around the exact road.
+        static float KarstMass(float x,float z,float cx,float cz,float rx,float rz,float height,int seed){
+            float nx=(x-cx)/rx,nz=(z-cz)/rz,r=Mathf.Sqrt(nx*nx+nz*nz);
+            float a=Mathf.Atan2(nz,nx);
+            float ragged=r*(1+.14f*Mathf.Sin(a*5+seed)+.08f*Mathf.Cos(a*9-seed));
+            float core=(1-S(.34f,1.03f,ragged))*height;
+            float skirt=(1-S(.76f,1.83f,r))*height*.18f;
+            float crown=(1-S(.12f,.65f,r))*(3+5*Mathf.Sin(a*3+seed)*Mathf.Min(1,r*2));
+            return Mathf.Max(0,core+skirt+crown);
+        }
+        static float KarstHeight(int i,float x,float zz){
+            float a,b,c;
+            if(i==0){
+                a=KarstMass(x,zz,-44,-22,15,23,53,1);
+                b=KarstMass(x,zz,50,9,19,17,70,3);
+                c=KarstMass(x,zz,-55,46,18,13,46,5);
+            }else if(i==1){
+                a=KarstMass(x,zz,-47,-19,19,26,80,2);
+                b=KarstMass(x,zz,-67,24,16,17,60,4);
+                c=KarstMass(x,zz,73,-52,14,17,52,8);
+            }else{
+                a=KarstMass(x,zz,-59,-11,18,20,82,3);
+                b=KarstMass(x,zz,53,15,21,24,69,7);
+                c=KarstMass(x,zz,-35,54,14,17,50,9);
+            }
+            return Mathf.Max(a,Mathf.Max(b,c))+.24f*(a+b+c-Mathf.Max(a,Mathf.Max(b,c)));
+        }
         static float TopHeight(int i,float x,float z){
             float zz=z-CenterZ(i),phase=i*1.35f;
             float wave=4.8f*Mathf.Sin(x*.060f+phase)*Mathf.Cos(zz*.056f-.5f*phase)
@@ -87,6 +115,8 @@ namespace AmiriOffroad.Native {
             float scenic=Y[i]+wave+hillA*(12f+4f*i)+hillB*(9f+3f*i)-4.5f*S(.76f,1f,RadiusFactor(i,x,z));
             // An unbroken narrow graded road through sculpted high/low surroundings.
             float side=S(RoadWidth[i]+2.9f,RoadWidth[i]+17f,Mathf.Abs(x-RoadX(i,z)));
+            float protectedOffset=Mathf.Abs(x-RoadX(i,z));
+            scenic+=KarstHeight(i,x,zz)*S(RoadWidth[i]+8f,RoadWidth[i]+21f,protectedOffset);
             return Mathf.Lerp(RoadY(i,z),scenic,side);
         }
         public void Init(Material terrain,Material road){
@@ -96,6 +126,7 @@ namespace AmiriOffroad.Native {
             else if(road)landMaterial=new Material(road);
             if(terrain)deckMaterial=new Material(terrain);
             else if(road)deckMaterial=new Material(road);
+            if(deckMaterial){stoneMaterial=new Material(deckMaterial);stoneMaterial.SetFloat("_SkyMasonry",1);}
             initialized=true;
             ResetStage(0);
         }
@@ -186,6 +217,7 @@ namespace AmiriOffroad.Native {
                     float value=terrainSource.GetFloat(k);
                     if(landMaterial.HasProperty(k))landMaterial.SetFloat(k,value);
                     if(deckMaterial&&deckMaterial.HasProperty(k))deckMaterial.SetFloat(k,value);
+                    if(stoneMaterial&&stoneMaterial.HasProperty(k))stoneMaterial.SetFloat(k,value);
                 }
             }
         }
@@ -281,8 +313,8 @@ namespace AmiriOffroad.Native {
                 int ix=j*a.NX+k;a.H[ix]=h;a.V[ix]=r<=1;
                 p.Add(new Vector3(x,h,z));uv.Add(new Vector2(k/(a.NX-1f),j/(a.NZ-1f)));
                 float patch=.5f+.5f*Mathf.Sin(x*.11f+z*.073f+i);
-                Color lush=Color.Lerp(new Color(.115f,.245f,.085f,1),new Color(.31f,.50f,.18f,1),patch);
-                Color stone=new Color(.40f,.38f,.30f,1);float rock=S(.88f,1f,r)*.42f;
+                Color lush=Color.Lerp(new Color(.105f,.18f,.09f,1),new Color(.25f,.34f,.15f,1),patch);
+                Color stone=new Color(.24f,.265f,.27f,1);float rock=Mathf.Max(S(.77f,1f,r)*.75f,S(Y[i]+24f,Y[i]+65f,h)*.82f);
                 if(i==2)rock=Mathf.Max(rock,S(Y[i]+5f,Y[i]+19f,h)*.70f);
                 col.Add(Color.Lerp(lush,stone,rock));
             }
@@ -315,30 +347,67 @@ namespace AmiriOffroad.Native {
             Vector3 center=Center(i);
             float x=top.x-center.x,z=top.z-center.z;
             float a=Mathf.Atan2(z,x);
-            float factor=Mathf.Pow(1-t,1.22f)*(1+.045f*Mathf.Sin(a*5+i)*Mathf.Sin(t*Mathf.PI));
-            float baseTip=Y[i]-96f-2f*i;
-            float yy=Mathf.Lerp(top.y,baseTip,t)+5.2f*Mathf.Sin(a*7+i*.4f)*Mathf.Sin(t*Mathf.PI);
+            // Sheer upper escarpment, fractured horizontal ledges and vertical flutes;
+            // the rock only tapers in the cloud-hidden lower third. Exact seam at t=0.
+            float shaft=1-.075f*S(0,.38f,t)-.13f*S(.34f,.71f,t)-.795f*S(.68f,1,t);
+            float flutes=.045f*Mathf.Sin(a*17+i*2)+.027f*Mathf.Cos(a*31-i);
+            float strata=.035f*Mathf.Sin(t*46+a*2.1f)+.022f*Mathf.Cos(t*81-a*4);
+            float factor=Mathf.Max(0,shaft*(1+(flutes+strata)*Mathf.Sin(t*Mathf.PI)));
+            float baseTip=Y[i]-142f-4f*i;
+            float yy=Mathf.Lerp(top.y,baseTip,t)+4.2f*Mathf.Sin(a*7+i*.4f)*Mathf.Sin(t*Mathf.PI);
             return new Vector3(center.x+x*factor,yy,center.z+z*factor);
         }
         void CreateCliff(Island a,List<Vector3> top,Dictionary<ulong,BoundaryEdge> edges){
             var p=new List<Vector3>();var t=new List<int>();var c=new List<Color>();
-            float[] levels={0,.18f,.39f,.66f,.88f,1};
+            float[] levels={0,.035f,.08f,.14f,.21f,.29f,.38f,.46f,.55f,.64f,.72f,.81f,.90f,1};
             foreach(var pair in edges){
                 BoundaryEdge e=pair.Value;if(e.Count!=1)continue;
                 for(int j=0;j<levels.Length-1;j++){
                     int k=p.Count;float u=levels[j],v=levels[j+1];
                     p.Add(CliffPoint(a.Index,top[e.A],u));p.Add(CliffPoint(a.Index,top[e.B],u));
                     p.Add(CliffPoint(a.Index,top[e.A],v));p.Add(CliffPoint(a.Index,top[e.B],v));
-                    Color moss=new Color(.21f,.31f,.13f,1),rock=new Color(.32f,.31f,.29f,1),dark=new Color(.18f,.20f,.22f,1);
-                    Color color=Color.Lerp(Color.Lerp(moss,rock,S(0,.35f,u)),dark,S(.48f,1,u));
-                    Color color2=Color.Lerp(Color.Lerp(moss,rock,S(0,.35f,v)),dark,S(.48f,1,v));
+                    Color moss=new Color(.145f,.23f,.105f,1),rock=new Color(.21f,.235f,.25f,1),dark=new Color(.115f,.145f,.16f,1);
+                    float band=.87f+.13f*Mathf.Sin(j*2.17f+top[e.A].x*.031f);
+                    Color color=Color.Lerp(Color.Lerp(moss,rock,S(0,.11f,u)),dark,S(.48f,1,u))*band;
+                    Color color2=Color.Lerp(Color.Lerp(moss,rock,S(0,.11f,v)),dark,S(.48f,1,v))*band;
+                    color.a=color2.a=1;
                     c.Add(color);c.Add(color);c.Add(color2);c.Add(color2);
                     // Opposite winding to the cap boundary: outside-facing rock.
                     t.Add(k);t.Add(k+2);t.Add(k+1);
                     if(v<.999f){t.Add(k+1);t.Add(k+2);t.Add(k+3);}
                 }
             }
-            if(p.Count>0)MakeMesh(a.Root.transform,"Hanging rock taper",landMaterial,p,t,c,null,a.Meshes);
+            // Three separate tall basalt/karst needles, entirely outside the driving
+            // cap. Geometry is part of this streamed mesh, not an additional world.
+            AddNeedle(p,t,c,a.Index,-RX[a.Index]-29,CenterZ(a.Index)-35,14,51,1);
+            AddNeedle(p,t,c,a.Index,RX[a.Index]+35,CenterZ(a.Index)+22,19,76,4);
+            AddNeedle(p,t,c,a.Index,-RX[a.Index]-57,CenterZ(a.Index)+57,12,39,8);
+            if(p.Count>0)MakeMesh(a.Root.transform,"Fractured vertical cliffs and hanging rock towers",landMaterial,p,t,c,null,a.Meshes);
+        }
+        static void AddNeedle(List<Vector3> p,List<int> t,List<Color> c,int stage,float x,float z,float radius,float above,int seed){
+            const int around=14,levels=13;int first=p.Count;
+            for(int row=0;row<levels;row++){
+                float u=row/(levels-1f);
+                float y=Mathf.Lerp(Y[stage]-104,Y[stage]+above,u);
+                float profile=Mathf.Lerp(.22f,1,S(0,.28f,u))*(1-.34f*S(.52f,.86f,u)-.61f*S(.83f,1,u));
+                for(int k=0;k<around;k++){
+                    float a=2*Mathf.PI*k/around;
+                    float ridge=1+.17f*Mathf.Sin(a*5+seed)+.08f*Mathf.Cos(a*9+seed)+.10f*Mathf.Sin(row*2.09f+a*3);
+                    p.Add(new Vector3(x+Mathf.Cos(a)*radius*profile*ridge+u*2.6f*Mathf.Sin(seed),
+                        y+2.8f*Mathf.Sin(a*3+seed)*Mathf.Sin(u*Mathf.PI),
+                        z+Mathf.Sin(a)*radius*profile*ridge+u*3.4f*Mathf.Cos(seed)));
+                    Color stone=Color.Lerp(new Color(.14f,.17f,.19f,1),new Color(.27f,.30f,.31f,1),.5f+.35f*Mathf.Sin(row*1.84f+seed));
+                    Color moss=new Color(.18f,.25f,.13f,1);
+                    c.Add(Color.Lerp(stone,moss,S(.83f,1,u)*.6f));
+                }
+            }
+            for(int row=0;row<levels-1;row++)for(int k=0;k<around;k++){
+                int a=first+row*around+k,b=first+row*around+(k+1)%around,e=a+around,f=b+around;
+                t.AddRange(new[]{a,e,b,b,e,f});
+            }
+            int tip=p.Count;p.Add(new Vector3(x+2.6f*Mathf.Sin(seed),Y[stage]+above+1,z+3.4f*Mathf.Cos(seed)));
+            c.Add(new Color(.19f,.25f,.15f,1));
+            for(int k=0;k<around;k++)t.AddRange(new[]{first+(levels-1)*around+k,tip,first+(levels-1)*around+(k+1)%around});
         }
         void CreateForest(Island a){
             Material woodland=Resources.Load<Material>("Materials/OriginalWoodland");
@@ -415,7 +484,7 @@ namespace AmiriOffroad.Native {
                 p.Add(new Vector3(x0-w,h0,z0));p.Add(new Vector3(x0+w,h0,z0));
                 p.Add(new Vector3(x1-w,h1,z1));p.Add(new Vector3(x1+w,h1,z1));
                 float tone=j%3==0?.91f:j%3==1?1:.96f;
-                Color deck=new Color(.52f*tone,.36f*tone,.23f*tone,0);
+                Color deck=i==0?new Color(.245f*tone,.235f*tone,.211f*tone,0):new Color(.235f*tone,.26f*tone,.27f*tone,0);
                 c.Add(deck);c.Add(deck);c.Add(deck);c.Add(deck);
                 t.AddRange(new[]{k,k+2,k+1,k+1,k+2,k+3});
                 // Thin hanging deck body and cable supports, not invisible ground.
@@ -423,15 +492,16 @@ namespace AmiriOffroad.Native {
                     int q=p.Count;float s=side*w;
                     p.Add(new Vector3(x0+s,h0,z0));p.Add(new Vector3(x1+s,h1,z1));
                     p.Add(new Vector3(x0+s,h0-.65f,z0));p.Add(new Vector3(x1+s,h1-.65f,z1));
-                    Color edge=new Color(.26f,.20f,.13f,0);for(int m=0;m<4;m++)c.Add(edge);
+                    Color edge=new Color(.14f,.16f,.17f,0);for(int m=0;m<4;m++)c.Add(edge);
                     if(side<0)t.AddRange(new[]{q,q+2,q+1,q+1,q+2,q+3});
                     else t.AddRange(new[]{q,q+1,q+2,q+1,q+3,q+2});
                 }
             }
-            // Twin suspended cables and hangers below the real driveable
-            // surface. Sparse segmented geometry keeps the void visible.
-            Color rope=new Color(.19f,.17f,.13f,0);
-            for(int side=-1;side<=1;side+=2){
+            // Island 2 to 3 is a weathered masonry arch. The existing exactly sampled
+            // deck triangles remain unchanged; only a scenic solid arch under it changes.
+            if(i==1)AddStoneArch(b,p,t,c);
+            Color rope=new Color(.12f,.14f,.15f,0);
+            if(i==0)for(int side=-1;side<=1;side+=2){
                 for(int j=0;j<rows-1;j+=3){
                     int next=Mathf.Min(rows-1,j+3);
                     Vector3 a=CablePoint(b,j,side),z=CablePoint(b,next,side);
@@ -442,7 +512,29 @@ namespace AmiriOffroad.Native {
                     }
                 }
             }
-            MakeMesh(b.Root.transform,"Weathered narrow plank deck",deckMaterial,p,t,c,null,b.Meshes);
+            MakeMesh(b.Root.transform,i==0?"Weathered narrow plank deck":"Ancient stone arch bridge",i==1&&stoneMaterial?stoneMaterial:deckMaterial,p,t,c,null,b.Meshes);
+        }
+        static void AddStoneArch(Bridge b,List<Vector3> p,List<int> t,List<Color> c){
+            for(int j=0;j<b.X.Length-1;j++){
+                float u=j/(b.X.Length-1f),v=(j+1)/(b.X.Length-1f);
+                float h0=b.H[j]-.65f,h1=b.H[j+1]-.65f;
+                float z0=b.Start+j*b.Step,z1=b.Start+(j+1)*b.Step;
+                float low0=h0-4.5f-36f*(1-Mathf.Sin(u*Mathf.PI));
+                float low1=h1-4.5f-36f*(1-Mathf.Sin(v*Mathf.PI));
+                for(int side=-1;side<=1;side+=2){
+                    int k=p.Count;float x0=b.X[j]+side*b.HalfWidth,x1=b.X[j+1]+side*b.HalfWidth;
+                    p.Add(new Vector3(x0,h0,z0));p.Add(new Vector3(x1,h1,z1));p.Add(new Vector3(x0,low0,z0));p.Add(new Vector3(x1,low1,z1));
+                    float tone=.82f+.17f*Mathf.Sin(j*1.81f);
+                    Color stone=new Color(.19f*tone,.215f*tone,.225f*tone,0);
+                    for(int m=0;m<4;m++)c.Add(stone);
+                    if(side<0)t.AddRange(new[]{k,k+2,k+1,k+1,k+2,k+3});else t.AddRange(new[]{k,k+1,k+2,k+1,k+3,k+2});
+                }
+                int q=p.Count;
+                p.Add(new Vector3(b.X[j]-b.HalfWidth,low0,z0));p.Add(new Vector3(b.X[j]+b.HalfWidth,low0,z0));
+                p.Add(new Vector3(b.X[j+1]-b.HalfWidth,low1,z1));p.Add(new Vector3(b.X[j+1]+b.HalfWidth,low1,z1));
+                for(int m=0;m<4;m++)c.Add(new Color(.12f,.14f,.15f,0));
+                t.AddRange(new[]{q,q+1,q+2,q+1,q+3,q+2});
+            }
         }
         static Vector3 CablePoint(Bridge b,int row,int side){
             float u=row/(b.H.Length-1f),sag=Mathf.Sin(Mathf.PI*u);
@@ -464,6 +556,7 @@ namespace AmiriOffroad.Native {
             foreach(var b in bridges)if(b!=null)b.Dispose();
             if(landMaterial)Destroy(landMaterial);
             if(deckMaterial)Destroy(deckMaterial);
+            if(stoneMaterial)Destroy(stoneMaterial);
         }
     }
 }

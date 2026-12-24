@@ -72,7 +72,7 @@ namespace AmiriOffroad.Native {
         }
         void AddBanks(int centerI,int centerJ,int quality){
             banks.Clear();
-            int half=quality==2?5:4,limit=quality==2?18:8;
+            int half=quality==2?5:4,limit=quality==2?18:quality==1?12:5;
             float ax=centerI*BankCell,az=centerJ*BankCell;
             for(int j=centerJ-half;j<=centerJ+half;j++)for(int i=centerI-half;i<=centerI+half;i++){
                 float seed=Hash(i*17+97,j*23+211);if(seed<.34f)continue;
@@ -84,7 +84,7 @@ namespace AmiriOffroad.Native {
             banks.Sort((a,b)=>a.score.CompareTo(b.score));
             int count=Mathf.Min(limit,banks.Count);
             for(int i=0;i<count;i++){
-                Bank bank=banks[i];float width=Mathf.Lerp(110,215,bank.seed),height=Mathf.Lerp(9,15,bank.seed);
+                Bank bank=banks[i];float width=Mathf.Lerp(125,235,bank.seed),height=Mathf.Lerp(21,53,bank.seed);
                 Vector3 center=new Vector3(bank.x-ax,0,bank.z-az);
                 // The upper mesh origin is seaHeight+8. Bank bottom may enter
                 // the opaque ocean; scene ZTest hides hidden portions.
@@ -103,7 +103,7 @@ namespace AmiriOffroad.Native {
             mesh.Clear(false);mesh.SetVertices(vertices);mesh.SetUVs(0,uv);mesh.SetUVs(1,meta);mesh.SetTriangles(triangles,0,false);
             // Shader displaces the mesh upward, with bounded height. Include
             // that range so culling never reveals a missing patch.
-            mesh.bounds=new Bounds(new Vector3(0,8,0),new Vector3(8500,50,8500));
+            mesh.bounds=new Bounds(new Vector3(0,24,0),new Vector3(8500,110,8500));
         }
         void Refresh(bool force){
             if(!initialized)return;
@@ -117,8 +117,8 @@ namespace AmiriOffroad.Native {
                 baseTransform.position=new Vector3(i*BankCell,seaHeight,j*BankCell);
                 upperTransform.position=new Vector3(i*BankCell,seaHeight+8,j*BankCell);
                 baseMaterial.SetFloat("_CloudQuality",quality);upperMaterial.SetFloat("_CloudQuality",quality);
-                if(quality>0){BuildDisc();AddBanks(i,j,quality);Upload(upperMesh);}
-                baseRenderer.enabled=true;upperRenderer.enabled=quality>0;
+                BuildDisc();AddBanks(i,j,quality);Upload(upperMesh);
+                baseRenderer.enabled=true;upperRenderer.enabled=true;
             }
             if(force||Time.unscaledTime>=nextTint){
                 nextTint=Time.unscaledTime+.15f;

@@ -3,7 +3,7 @@ Shader "Amiri/MobileVertexColor" {
   _Tint("Tint",Color)=(1,1,1,1) _Detail("Macro detail",2D)="gray" {}
   _Grass("Original grass",2D)="gray" {} _Soil("Original soil",2D)="gray" {} _Gravel("Original gravel",2D)="gray" {} _Rock("Original rock",2D)="gray" {} _Snow("Original snow",2D)="gray" {}
   _NGrass("Original grass normal",2D)="bump" {} _NSoil("Original soil normal",2D)="bump" {} _NGravel("Original gravel normal",2D)="bump" {} _NRock("Original rock normal",2D)="bump" {}
-  _RoadMask("Road mask",2D)="black"{} _PhotoQuality("Photo detail level",Range(0,2))=1 _Wet("Wetness",Range(0,1))=0 _SnowAmount("Snow cover",Range(0,1))=0
+  _RoadMask("Road mask",2D)="black"{} _PhotoQuality("Photo detail level",Range(0,2))=1 _Wet("Wetness",Range(0,1))=0 _SnowAmount("Snow cover",Range(0,1))=0 _SkyMasonry("Sky bridge stone",Float)=0
  }
  SubShader {Tags {"RenderType"="Opaque" "RenderPipeline"="UniversalPipeline"} Pass {
   Tags {"LightMode"="UniversalForward"} HLSLPROGRAM
@@ -25,7 +25,7 @@ Shader "Amiri/MobileVertexColor" {
   TEXTURE2D(_NGravel);SAMPLER(sampler_NGravel);
   TEXTURE2D(_NRock);SAMPLER(sampler_NRock);
   CBUFFER_START(UnityPerMaterial)
-   half4 _Tint;half _PhotoQuality;half _Wet;half _SnowAmount;
+   half4 _Tint;half _PhotoQuality;half _Wet;half _SnowAmount;half _SkyMasonry;
   CBUFFER_END
   struct A{float4 pos:POSITION;float3 normal:NORMAL;float4 color:COLOR;float2 uv:TEXCOORD0;};
   struct V{float4 pos:SV_POSITION;half4 color:COLOR;half3 norm:TEXCOORD0;half fog:TEXCOORD1;float3 world:TEXCOORD2;float2 uv:TEXCOORD3;};
@@ -116,6 +116,27 @@ Shader "Amiri/MobileVertexColor" {
       half3 roadColor=lerp(half3(.48,.39,.28),half3(.74,.77,.80),_SnowAmount*(1-.55*rut));
       dc=lerp(dc,roadColor,roadMix);rel=lerp(rel,roadTex*(1-.15*rut),roadMix);
     }
+    if(_AmiriSkyMist.w>.5){
+      half layer=.83+.17*sin(i.world.y*2.1+macro.g*5.4);
+      half3 slate=lerp(half3(.15,.17,.18),half3(.34,.365,.38),macro.r)*layer;
+      dc=lerp(dc,slate,wr*.92);
+      half rockLuma=dot(rel,half3(.22,.68,.10));rel=lerp(rel,rockLuma.xxx,wr*.72);
+      // Damp dark gravel and broken rock, only in the sky campaign.
+      half glint=pow(saturate(dot(reflect(-normalize(_AmiriLightDirection.xyz),n),normalize(_WorldSpaceCameraPos.xyz-i.world))),12);
+      half3 wetTrail=half3(.205,.227,.235)*(.83+.17*macro.g)+glint*.06;
+      dc=lerp(dc,wetTrail,roadMix*(1-_SnowAmount));
+    }
+   }
+   if(_SkyMasonry>.5){
+     // Staggered mortar joints follow top or vertical projection. Existing rock
+     // photograph supplies grain; the actual bridge arch is a separate mesh.
+     float2 rockuv=abs(n.y)>.65?i.world.xz:(abs(n.x)>abs(n.z)?i.world.zy:i.world.xy);
+     float2 tile=rockuv*float2(.80,1.85);
+     tile.x+=floor(tile.y)*.5;
+     float2 brick=frac(tile);
+     half joint=smoothstep(.018,.075,min(min(brick.x,1-brick.x),min(brick.y,1-brick.y)));
+     half mottled=SAMPLE_TEXTURE2D(_Rock,sampler_Rock,rockuv*.23).g;
+     dc=lerp(half3(.095,.115,.122),dc*(.75+.68*mottled),joint);
    }
    half3 col=dc*rel*_Tint.rgb*AmiriWorldLight(n)*(1-.30*_Wet*i.color.a);
    col+=dc*rel*_Tint.rgb*AmiriHeadlamps(i.world,n);

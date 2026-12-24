@@ -4,6 +4,7 @@
 // No post-process target, LUT or extra texture. HUD and controller art are untouched.
 float4 _AmiriAmbientSky,_AmiriAmbientGround,_AmiriDirectLight,_AmiriLightDirection;
 float4 _AmiriSunDirection,_AmiriSunAzimuth,_AmiriSunVertical,_AmiriAtmosphere,_AmiriHazeColor,_AmiriShaftColor,_AmiriGrade;
+float4 _AmiriSkyMist; // rgb cold atmospheric scattering, w sky-only switch
 half3 AmiriWorldLight(half3 normalWS){
     half hemisphere=saturate(normalWS.y*.5+.5);
     half3 ambient=lerp(_AmiriAmbientGround.rgb,_AmiriAmbientSky.rgb,hemisphere);
@@ -35,6 +36,17 @@ half AmiriRadiantBands(float3 d){
 }
 half3 AmiriWorldFog(half3 col,half fogFactor,float3 world){
     half3 base=MixFog(col,fogFactor);
+    if(_AmiriSkyMist.w>.5){
+        // Bounded analytic height fog: distant cliffs and low ravines disappear,
+        // while the immediate road remains readable. No marching or postprocess.
+        float distanceToCamera=length(world-_WorldSpaceCameraPos.xyz);
+        half low=1-smoothstep(139,208,world.y);
+        half bands=.5+.5*sin(world.x*.027+world.z*.018+world.y*.047+_Time.y*.09);
+        half density=.0028+low*(.012+.007*bands);
+        half veil=1-exp(-max(0,distanceToCamera-8)*density);
+        base=lerp(base,_AmiriSkyMist.rgb,veil);
+        return AmiriColorGrade(base);
+    }
     if(_AmiriAtmosphere.x<=.001)return AmiriColorGrade(base);
     float3 ray=world-_WorldSpaceCameraPos.xyz;
     float dist=length(ray);

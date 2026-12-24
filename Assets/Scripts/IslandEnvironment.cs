@@ -9,7 +9,7 @@ namespace AmiriOffroad.Native {
         readonly Color rain=Hex("#7d8790"),snow=Hex("#d9dee3"),sand=Hex("#b8875a"),fog=Hex("#c6cbcf"),dusk=Hex("#f7b478");
         Light sun;Material sky,terrain,road,water;Transform player;Camera viewCamera;ParticleSystem precipitation,widePrecipitation;Material particleMat;
         AudioSource rainAudio,rainRoofAudio,windAudio;public bool Cabin;public float VehicleSpeed;float rainGain,roofGain,windGain;public Weather Current{get;private set;}=Weather.Clear;public float Amount{get;private set;}public float Wet{get;private set;}public float SnowCover{get;private set;}
-        public int WeatherChoice {get;set;}public int HourChoice{get;set;}public int Quality{get;set;}=1;
+        public int WeatherChoice {get;set;}public int HourChoice{get;set;}public int Quality{get;set;}=1;public bool SkyCampaign{get;set;}
         public float Hour{get;private set;}
         float snowThreshold;float tick,lightTick;bool blocked;float reflectionAt;Cubemap reflection;Color[] reflectionPixels;Color lastReflectionTop,lastReflectionHorizon;
         static void GlobalRgb(string id,Color c)=>Shader.SetGlobalVector(id,new Vector4(c.r,c.g,c.b,1));
@@ -115,6 +115,7 @@ namespace AmiriOffroad.Native {
                 float day=S(-.16f,.16f,el),warm=(1-S(.16f,.62f,el))*S(-.05f,.075f,el);
                 float wa=Mathf.Clamp01(ra+sn),vis=Mathf.Max(sa,fg);
                 float overcast=Mathf.Clamp01(ra*.9f+sn*.65f+vis*.72f);
+                if(SkyCampaign){overcast=Mathf.Max(.86f,overcast);warm*=.14f;}
                 Vector3 solar=new Vector3(Mathf.Cos(a),el,.35f).normalized;
                 Vector3 moon=-solar;float sunWeight=S(-.035f,.12f,el),moonWeight=S(.035f,.22f,-el);
                 Vector3 dir=el>=-.035f?solar:moon;
@@ -127,6 +128,7 @@ namespace AmiriOffroad.Native {
                 lower=Color.Lerp(lower,new Color(.085f,.14f,.155f),warm*.83f);
                 upper=Color.Lerp(upper,new Color(.27f,.39f,.43f)*Mathf.Lerp(.30f,1,day),overcast*.60f);
                 lower=Color.Lerp(lower,new Color(.195f,.26f,.27f)*Mathf.Lerp(.28f,1,day),overcast*.40f);
+                if(SkyCampaign){upper=Color.Lerp(upper,new Color(.29f,.355f,.39f)*Mathf.Lerp(.3f,1,day),.52f);lower=Color.Lerp(lower,new Color(.16f,.19f,.20f)*Mathf.Lerp(.3f,1,day),.55f);directColor=Color.Lerp(directColor,Hex("#c2d4dc"),.73f);sun.color=directColor;}
                 Color fill=directColor*(direct*.84f);
                 RenderSettings.ambientSkyColor=upper;RenderSettings.ambientEquatorColor=Color.Lerp(upper,lower,.45f);RenderSettings.ambientGroundColor=lower;
                 GlobalRgb("_AmiriAmbientSky",upper);GlobalRgb("_AmiriAmbientGround",lower);GlobalRgb("_AmiriDirectLight",fill);
@@ -147,9 +149,16 @@ namespace AmiriOffroad.Native {
                 top=Color.Lerp(top,Hex("#244e69"),warm*.78f);mid=Color.Lerp(mid,Hex("#85adbb"),warm*.48f);
                 Color tint=Current==Weather.Rain?rain:Current==Weather.Snow?snow:Current==Weather.Sand?sand:fog;
                 tint*=.40f+.60f*day;float amount=Amount*(Current==Weather.Clear?0:1);top=Color.Lerp(top,tint,amount*.65f);mid=Color.Lerp(mid,tint,amount*.80f);hor=Color.Lerp(hor,tint,amount*.9f);
+                if(SkyCampaign){top=Color.Lerp(top,Color.Lerp(Hex("#283642"),Hex("#697b86"),day),.87f);mid=Color.Lerp(mid,Color.Lerp(Hex("#3e4f5a"),Hex("#a4b0b7"),day),.92f);hor=Color.Lerp(hor,Color.Lerp(Hex("#4b5e68"),Hex("#bfc7ca"),day),.94f);}
                 UpdateReflection(top,mid,hor,day,wa);
-                if(sky){sky.SetColor("_Top",top);sky.SetColor("_Mid",mid);sky.SetColor("_Horizon",hor);sky.SetVector("_SunDirection",solar);sky.SetFloat("_SunVisible",S(-.02f,.04f,el)*(1-overcast*.94f));sky.SetFloat("_MoonVisible",moonWeight*(1-overcast*.94f));sky.SetColor("_SunTint",Color.Lerp(Hex("#fff7d9"),Hex("#ffb36b"),warm));sky.SetColor("_CloudLight",Color.Lerp(Color.Lerp(Hex("#3b4a68"),Hex("#f5f2e7"),day),Hex("#ffe0b5"),warm*.80f));sky.SetColor("_CloudShade",Color.Lerp(Hex("#162641"),Hex("#698eaa"),day));sky.SetFloat("_CloudCoverage",Mathf.Lerp(.37f,.91f,overcast));sky.SetFloat("_SkyQuality",Quality);}
+                if(sky){sky.SetColor("_Top",top);sky.SetColor("_Mid",mid);sky.SetColor("_Horizon",hor);sky.SetVector("_SunDirection",solar);sky.SetFloat("_SunVisible",S(-.02f,.04f,el)*(1-overcast*.94f));sky.SetFloat("_MoonVisible",moonWeight*(1-overcast*.94f));sky.SetColor("_SunTint",Color.Lerp(Hex("#fff7d9"),Hex("#ffb36b"),warm));sky.SetColor("_CloudLight",Color.Lerp(Color.Lerp(Hex("#3b4a68"),Hex("#f5f2e7"),day),Hex("#ffe0b5"),warm*.80f));sky.SetColor("_CloudShade",SkyCampaign?Color.Lerp(Hex("#263541"),Hex("#667982"),day):Color.Lerp(Hex("#162641"),Hex("#698eaa"),day));sky.SetFloat("_CloudCoverage",Mathf.Lerp(.37f,.91f,overcast));sky.SetFloat("_SkyQuality",Quality);}
                 if(water){water.SetColor("_SkyHorizon",hor);water.SetColor("_SkyMid",mid);water.SetFloat("_PhotoQuality",Quality);water.SetFloat("_WaterRoughness",Mathf.Clamp01(ra*.8f+sa*.5f+sn*.25f));}RenderSettings.fogColor=Color.Lerp(haze,hor,Mathf.Lerp(.68f,.92f,overcast));float far=Quality==0?430:Quality==1?630:1180;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(Quality==0?190:Quality==1?260:420,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
+                if(SkyCampaign){
+                    Color mist=Color.Lerp(Hex("#485d68"),Hex("#aebbc0"),day);
+                    RenderSettings.fogColor=mist;RenderSettings.fogMode=FogMode.Linear;RenderSettings.fog=true;
+                    RenderSettings.fogStartDistance=12;RenderSettings.fogEndDistance=Mathf.Lerp(185,104,Mathf.Max(ra,fg)*.85f);
+                    Shader.SetGlobalVector("_AmiriSkyMist",new Vector4(mist.r,mist.g,mist.b,1));
+                }else Shader.SetGlobalVector("_AmiriSkyMist",Vector4.zero);
             }
             terrain.SetFloat("_Wet",Wet);terrain.SetFloat("_SnowAmount",SnowCover);terrain.SetFloat("_PhotoQuality",Quality);road.SetFloat("_Wet",Wet);road.SetFloat("_SnowAmount",SnowCover);
             float audioLerp=1-Mathf.Exp(-dt*4);
@@ -167,6 +176,6 @@ namespace AmiriOffroad.Native {
             UpdateEmitter(precipitation,false,cp,fw,ra,sn,sa,refresh);
             UpdateEmitter(widePrecipitation,true,cp,fw,ra,sn,sa,refresh);
         }
-        void OnDestroy(){Shader.SetGlobalFloat("_AmiriCabinClip",0);if(particleMat)Destroy(particleMat);if(reflection){RenderSettings.defaultReflectionMode=UnityEngine.Rendering.DefaultReflectionMode.Skybox;Destroy(reflection);}}
+        void OnDestroy(){if(SkyCampaign)Shader.SetGlobalVector("_AmiriSkyMist",Vector4.zero);Shader.SetGlobalFloat("_AmiriCabinClip",0);if(particleMat)Destroy(particleMat);if(reflection){RenderSettings.defaultReflectionMode=UnityEngine.Rendering.DefaultReflectionMode.Skybox;Destroy(reflection);}}
     }
 }

@@ -61,6 +61,8 @@ Shader "Amiri/CloudOcean" {
    shade=lerp(shade,half3(.38,.57,.67),warm*.75);
    top=lerp(top,half3(1,.87,.69),warm*.70);
    top*=1-overcast*.16;
+   shade=lerp(shade,_AmiriSkyMist.rgb*.84,_AmiriSkyMist.w*.9);
+   top=lerp(top,_AmiriSkyMist.rgb*1.13,_AmiriSkyMist.w*.9);
    half3 col=lerp(shade,top,illumination)*_CloudTint.rgb;
    // Aerial scattering at the bright sun edge: no extra light or raymarch.
    float3 look=normalize(i.world-_WorldSpaceCameraPos.xyz+float3(.0001,.0001,.0001));
@@ -75,14 +77,14 @@ Shader "Amiri/CloudOcean" {
          // actual depth cues above the rolling opaque layer.
          half2 p=(i.uv-.5)*2;
          half shape=1-smoothstep(.26,1,length(p));
-         alpha=shape*(.25+.75*density)*fade*.46;
+         alpha=shape*(.38+.62*density)*fade*.58;
          half topLit=smoothstep(.26,.92,i.uv.y);
          col=lerp(shade,top,illumination*.55+topLit*.42)*_CloudTint.rgb;
       }else{
-         alpha=density*fade*.34;
+         alpha=density*fade*.40;
          col=lerp(col,top,.26);
       }
-      alpha*=smoothstep(3,14,dist);
+      alpha*=smoothstep(8,24,dist);
       clip(alpha-.004);
    }
    // The base is deliberately never clipped or transparent. The visible sea
