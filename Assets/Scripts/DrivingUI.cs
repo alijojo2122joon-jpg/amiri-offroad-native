@@ -10,8 +10,9 @@ namespace AmiriOffroad.Native {
         public float Volume=Mathf.Clamp01(PlayerPrefs.GetFloat(Prefix+"volume",1));
         public float Sensitivity=Mathf.Clamp(PlayerPrefs.GetFloat(Prefix+"steering",1),.6f,1.6f);
         public bool Sound=PlayerPrefs.GetInt(Prefix+"sound",1)!=0,Fps=PlayerPrefs.GetInt(Prefix+"fps",1)!=0,Mph=PlayerPrefs.GetInt(Prefix+"mph",0)!=0;
+        public int Weather=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"weather",0),0,5),Hour=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"hour",0),0,5);
         public int Quality=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"quality",-1),-1,2);
-        public enum Panel {Drive,Pause,Settings,Layout}
+        public enum Panel {Drive,Pause,Settings,Layout,Environment}
         public Panel Page;
         readonly Dictionary<string,Vector2> centers=new();
         readonly Dictionary<string,Rect> rectangles=new();
@@ -19,7 +20,7 @@ namespace AmiriOffroad.Native {
         public bool IsBlocking=>Page!=Panel.Drive;
         public void Save(){
             PlayerPrefs.SetFloat(Prefix+"volume",Volume);PlayerPrefs.SetFloat(Prefix+"steering",Sensitivity);
-            PlayerPrefs.SetInt(Prefix+"sound",Sound?1:0);PlayerPrefs.SetInt(Prefix+"fps",Fps?1:0);PlayerPrefs.SetInt(Prefix+"mph",Mph?1:0);PlayerPrefs.SetInt(Prefix+"quality",Quality);
+            PlayerPrefs.SetInt(Prefix+"sound",Sound?1:0);PlayerPrefs.SetInt(Prefix+"fps",Fps?1:0);PlayerPrefs.SetInt(Prefix+"mph",Mph?1:0);PlayerPrefs.SetInt(Prefix+"quality",Quality);PlayerPrefs.SetInt(Prefix+"weather",Weather);PlayerPrefs.SetInt(Prefix+"hour",Hour);
             foreach(var p in centers){PlayerPrefs.SetFloat(Prefix+"layout."+p.Key+".x",p.Value.x);PlayerPrefs.SetFloat(Prefix+"layout."+p.Key+".y",p.Value.y);}PlayerPrefs.Save();
         }
         public Rect Control(string id,Rect def){
@@ -31,7 +32,7 @@ namespace AmiriOffroad.Native {
         }
         public void ResetLayout(){foreach(string k in rectangles.Keys){PlayerPrefs.DeleteKey(Prefix+"layout."+k+".x");PlayerPrefs.DeleteKey(Prefix+"layout."+k+".y");}centers.Clear();PlayerPrefs.Save();}
         public void Label(Rect r,int i,string fallback){
-            if(labels){int col=i%5,row=i/5;GUI.DrawTextureWithTexCoords(r,labels,new Rect(col/5f,1-(row+1)/6f,.2f,1/6f),true);}
+            if(labels){int col=i%5,row=i/5;GUI.DrawTextureWithTexCoords(r,labels,new Rect(col/5f,1-(row+1)/9f,.2f,1/9f),true);}
             else GUI.Label(r,fallback);
         }
         public bool Button(Rect r,int i,string fallback,GUIStyle style=null){
@@ -63,7 +64,17 @@ namespace AmiriOffroad.Native {
             Label(new Rect(x,y,lw,bh),12,"Speed units");if(GUI.Button(new Rect(r,y,w*.26f,bh),Mph?"mph":"km/h"))Mph=!Mph;y+=bh;
             Label(new Rect(x,y,lw,bh),13,"FPS");if(Button(new Rect(r,y,w*.26f,bh),Fps?14:15,Fps?"On":"Off"))Fps=!Fps;y+=bh;
             if(Button(new Rect(x,y,w*.33f,bh),6,"Move controls"))Page=Panel.Layout;
+            if(Button(new Rect(w*.41f,h*.89f,w*.20f,h*.09f),28,"Weather & time"))Page=Panel.Environment;
             if(Button(new Rect(r,y,w*.26f,bh),20,"Save & close")){Save();apply();Page=Panel.Pause;}
+        }
+        public void EnvironmentMenu(Action apply){
+            float w=Screen.width,h=Screen.height;GUI.Box(new Rect(0,0,w,h),"");
+            Label(new Rect(w*.30f,h*.025f,w*.40f,h*.12f),28,"Weather and time");
+            Label(new Rect(w*.13f,h*.19f,w*.34f,h*.16f),29,"Weather");
+            string[] wx={"Auto","Clear","Rain","Snow","Fog","Sand"};if(Button(new Rect(w*.54f,h*.19f,w*.32f,h*.16f),Weather==0?19:29+Weather,wx[Weather])){Weather=(Weather+1)%6;apply();}
+            Label(new Rect(w*.13f,h*.41f,w*.34f,h*.16f),35,"Time");
+            string[] time={"Auto","Sunrise","Day","Sunset","Dusk","Midnight"};if(Button(new Rect(w*.54f,h*.41f,w*.32f,h*.16f),Hour==0?19:35+Hour,time[Hour])){Hour=(Hour+1)%6;apply();}
+            if(Button(new Rect(w*.33f,h*.73f,w*.34f,h*.13f),20,"Save & close")){Save();Page=Panel.Settings;}
         }
         void Drag(int id,Vector2 p,bool start,bool end){
             if(end){if(id==finger){finger=-1;moving=null;}return;}

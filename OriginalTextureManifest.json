@@ -1,0 +1,38 @@
+{
+  "grass.jpg": {
+    "bytes": 366830,
+    "sha256": "6024bbf688f9c394091fee875b73077a91315e7501f27aa2129f3df304344e81"
+  },
+  "soil.jpg": {
+    "bytes": 255606,
+    "sha256": "8d711b1f97c757e987dbd4107b4a9c129d8d5d6e8a56e64a27967e591a4844ec"
+  },
+  "grav.jpg": {
+    "bytes": 450044,
+    "sha256": "51c7cf60bfc199530d2f1d8573a8b559b6d7e20870efbd2e1bdae7ea9a45ed22"
+  },
+  "rock.jpg": {
+    "bytes": 199403,
+    "sha256": "8a3e2905151350f54416d2c63adf4b51a98f21ce758255fb7d28b86568096267"
+  },
+  "snow.jpg": {
+    "bytes": 51464,
+    "sha256": "d748b93cd45befcd7a80fd5517130bfcebfa9fe273abda2eefd769b146f87ca2"
+  },
+  "n_grass.jpg": {
+    "bytes": 478533,
+    "sha256": "591da80cb2626c5514990909ef040d27971498f6d7cfec51033aa34c6864dba1"
+  },
+  "n_soil.jpg": {
+    "bytes": 291003,
+    "sha256": "13156519e6e4f7f12c407ff85e3deb99e1798f54a344ac89190663f6b52e8b5b"
+  },
+  "n_grav.jpg": {
+    "bytes": 521184,
+    "sha256": "2db32f31009b39a4a777a185a238d77f9c8056d76fd3fb9b18d68734156101ae"
+  },
+  "n_rock.jpg": {
+    "bytes": 268592,
+    "sha256": "519de817b6ef1328cf83cbe8af8ae96646be77911b59a090b25005846cb5bdd1"
+  }
+}
