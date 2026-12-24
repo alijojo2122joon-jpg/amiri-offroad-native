@@ -48,7 +48,7 @@ namespace AmiriOffroad.Native {
             for(int i=0;i<n;i++){float phi=i*2*Mathf.PI/n,u=Mathf.Cos(phi)*a,w=Mathf.Sin(phi)*b;v[i+1]=new Vector3(u*c+w*s,0,-u*s+w*c);t[3*i]=0;t[3*i+1]=(i+1)%n+1;t[3*i+2]=i+1;}
             mesh.vertices=v;mesh.triangles=t;mesh.RecalculateNormals();o.AddComponent<MeshFilter>().sharedMesh=mesh;o.AddComponent<MeshRenderer>().sharedMaterial=water;
         }
-        void ApplyQuality(int q){qualityLevel=q;if(environment)environment.Quality=q;motor.SetLowDetail(q==0&&camMode==1);int radius=q==0?2:3;if(stream.Radius!=radius){stream.Radius=radius;stream.ForceRefresh();}cam.farClipPlane=q==0?490:700;
+        void ApplyQuality(int q){qualityLevel=q;motor.EffectsQuality=q;if(environment)environment.Quality=q;motor.SetLowDetail(q==0&&camMode==1);int radius=q==0?2:3;if(stream.Radius!=radius){stream.Radius=radius;stream.ForceRefresh();}cam.farClipPlane=q==0?490:700;
             RenderSettings.fogStartDistance=q==0?190:260;RenderSettings.fogEndDistance=q==0?430:630;
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp){urp.renderScale=q==0?.72f:q==1?.84f:1f;}}
         void ApplySettings(){AudioListener.volume=ui.Sound?ui.Volume:0;if(Application.targetFrameRate!=ui.FrameCap){Application.targetFrameRate=ui.FrameCap;fastWindows=0;autoAt=Time.unscaledTime+8;frameAverage=1f/ui.FrameCap;}if(environment){environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;}}

@@ -17,11 +17,11 @@ namespace AmiriOffroad.Native {
         public int GroundedWheels { get; private set; }
         public string SurfaceName { get; private set; }="Gravel";
         readonly List<Wheel> wheels=new();readonly List<VisualWheel> visuals=new();
-        sealed class Wheel {public string key;public Vector3 at;public float radius,compression,spin;}
+        sealed class Wheel {public string key;public Vector3 at;public float radius,compression,spin,sprayBudget;}
         sealed class VisualWheel {public Wheel wheel; public Transform steer,roll;public Vector3 neutralAt;public Quaternion neutral;public bool front;}
         public Vector3 DriverCamera{get;private set;}=new Vector3(-.40f,1.52f,.05f);public Vector3 HoodCamera{get;private set;}=new Vector3(0,1.38f,1.10f);
-        public float WeatherGrip=1;public float BodyWetness;public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
-        Light[] headlights;AudioSource effects;Transform cabinSteering;
+        public float WeatherGrip=1;public float BodyWetness;public int EffectsQuality=1;public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
+        Light[] headlights;AudioSource effects;Transform cabinSteering;ParticleSystem tireSpray;uint sprayRandom=7319;
         readonly List<LampSurface> lamps=new();readonly List<LampSurface> paintedSurfaces=new();MaterialPropertyBlock lampBlock;int lampState=-1,wetnessStep=-1;
         sealed class LampSurface{public Renderer Renderer;public int Slot,Kind;}
         static readonly int BeamLeft=Shader.PropertyToID("_AmiriHeadlampLeft"),BeamRight=Shader.PropertyToID("_AmiriHeadlampRight"),BeamDir=Shader.PropertyToID("_AmiriHeadlampDirection");
@@ -41,7 +41,7 @@ namespace AmiriOffroad.Native {
             foreach(string k in Keys)if(!wheels.Exists(w=>w.key==k))wheels.Add(new Wheel{key=k,at=new Vector3(k.EndsWith("r")?-.88f:.88f,.43f,k.Contains("_f")?1.45f:-1.35f),radius=.43f});
             if(low){var detail=Instantiate(low,transform);detail.name="Cruiser low detail";OrientAndWheels(detail,false);detailGroup=gameObject.AddComponent<LODGroup>();detailGroup.SetLODs(new[]{new LOD(.035f,renderers),new LOD(.001f,detail.GetComponentsInChildren<Renderer>())});detailGroup.RecalculateBounds();}
             idle=Loop("r_idle",.15f);engine=Loop("r_fast",0);gravel=Loop("gravel",0);
-            effects=gameObject.AddComponent<AudioSource>();effects.spatialBlend=0;effects.playOnAwake=false;
+            effects=gameObject.AddComponent<AudioSource>();effects.spatialBlend=0;effects.playOnAwake=false;CreateTireSpray();
             headlights=new Light[2];for(int i=0;i<2;i++){var go=new GameObject("Cruiser headlight");go.transform.SetParent(transform,false);go.transform.localPosition=new Vector3(i==0?-.78f:.78f,.88f,2.35f);go.transform.localRotation=Quaternion.Euler(4,0,0);var light=go.AddComponent<Light>();light.type=LightType.Spot;light.range=38;light.spotAngle=52;light.intensity=2.5f;light.color=new Color(1,.92f,.77f);light.shadows=LightShadows.None;light.enabled=false;headlights[i]=light;}
             CacheLamps();CachePaint();UpdateLamps();
 
@@ -102,6 +102,37 @@ namespace AmiriOffroad.Native {
         public void ToggleEngine(){EngineOn=!EngineOn;autoReverse=false;reverseHold=0;if(EngineOn)PlayEffect("r_start",.8f);}
         public void Horn(){PlayEffect("horn",.85f);}
         void PlayEffect(string name,float volume){if(!effects||NativeUpdateGate.IsBlocked)return;var clip=Resources.Load<AudioClip>("Audio/"+name);if(clip)effects.PlayOneShot(clip,volume);}
+        void CreateTireSpray(){
+            var mat=Resources.Load<Material>("Materials/WeatherParticle");if(!mat)return;
+            var go=new GameObject("Cruiser tire dust and powder");go.transform.SetParent(transform,false);
+            tireSpray=go.AddComponent<ParticleSystem>();tireSpray.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            var m=tireSpray.main;m.loop=true;m.playOnAwake=false;m.maxParticles=150;m.startLifetime=.8f;m.startSpeed=0;m.startSize=.24f;m.simulationSpace=ParticleSystemSimulationSpace.World;m.gravityModifier=-.11f;
+            var e=tireSpray.emission;e.enabled=false;var sh=tireSpray.shape;sh.enabled=false;
+            var color=tireSpray.colorOverLifetime;color.enabled=true;var gradient=new Gradient();
+            gradient.SetKeys(new[]{new GradientColorKey(Color.white,0),new GradientColorKey(Color.white,1)},new[]{new GradientAlphaKey(.8f,0),new GradientAlphaKey(.55f,.35f),new GradientAlphaKey(0,1)});
+            color.color=new ParticleSystem.MinMaxGradient(gradient);
+            var size=tireSpray.sizeOverLifetime;size.enabled=true;size.size=new ParticleSystem.MinMaxCurve(1,AnimationCurve.Linear(0,.6f,1,1.5f));
+            var renderer=go.GetComponent<ParticleSystemRenderer>();renderer.sharedMaterial=mat;renderer.renderMode=ParticleSystemRenderMode.Billboard;renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            tireSpray.Play();
+        }
+        float SprayRand(){unchecked{sprayRandom=1664525u*sprayRandom+1013904223u;return (sprayRandom>>8)/16777216f;}}
+        void EmitSurface(Wheel w,Vector3 contact,Vector3 forward,Vector3 side,float speed,float lateral,IslandTerrainPhysics.Surface surface,float gas,float dt){
+            if(!tireSpray||EffectsQuality==0||InputSuspended||Mathf.Abs(speed)<1)return;
+            bool powder=surface==IslandTerrainPhysics.Surface.Snow,wet=surface==IslandTerrainPhysics.Surface.Water||BodyWetness>.63f;
+            float rate=surface==IslandTerrainPhysics.Surface.Gravel||surface==IslandTerrainPhysics.Surface.Sand?1:powder?1:surface==IslandTerrainPhysics.Surface.Grass?.35f:wet?.5f:0;
+            if(rate<=0)return;
+            float intensity=Mathf.Clamp01(Mathf.Abs(speed)/14+Mathf.Abs(lateral)*.16f+gas*.18f);
+            w.sprayBudget+=rate*intensity*(EffectsQuality==2?10f:7f)*dt;
+            if(w.sprayBudget<1)return;w.sprayBudget-=1;
+            Color c=powder?new Color(.90f,.94f,.97f,.43f):wet?new Color(.52f,.65f,.70f,.34f):surface==IslandTerrainPhysics.Surface.Grass?new Color(.45f,.45f,.26f,.25f):new Color(.67f,.55f,.38f,.34f);
+            float jitter=(SprayRand()-.5f);
+            var emit=new ParticleSystem.EmitParams{
+                position=contact+Vector3.up*.07f+side*jitter*.16f,
+                velocity=-forward*Mathf.Sign(speed)*(1.1f+intensity*2.0f)+Vector3.up*(.35f+SprayRand()*.4f)+side*jitter*.9f,
+                startColor=c,startLifetime=.4f+SprayRand()*.48f,startSize=(powder?.15f:.20f)+intensity*.22f
+            };
+            tireSpray.Emit(emit,1);
+        }
         void CacheLamps(){
             lampBlock=new MaterialPropertyBlock();
             foreach(var r in GetComponentsInChildren<Renderer>(true)){
@@ -207,7 +238,7 @@ namespace AmiriOffroad.Native {
                 }
                 float fy=-side*body.mass*(loose>0?4.2f:5.5f)/count-Mathf.Clamp(side*body.mass*12/count,-staticLoad*.5f,staticLoad*.5f);
                 var f=IslandTerrainPhysics.FrictionCircle(fx,fy,load*IslandTerrainPhysics.Grip(surface)*WeatherGrip*(Tuning!=null?Tuning.Grip:1.15f)*(loose>0?1+(1-pressure)*.7f:1-(1-pressure)*.1f));body.AddForceAtPosition(f.x*fw+f.y*rt,contact,ForceMode.Force);
-                w.spin=(w.spin+fwd*dt/Mathf.Max(.3f,w.radius)*Mathf.Rad2Deg)%360;
+                w.spin=(w.spin+fwd*dt/Mathf.Max(.3f,w.radius)*Mathf.Rad2Deg)%360;EmitSurface(w,contact,fw,rt,fwd,side,surface,gas,dt);
             }
             // Sample body corners to prevent nose/roof tunnelling without building a vast collider world.
             foreach(Vector3 q in Hull){
