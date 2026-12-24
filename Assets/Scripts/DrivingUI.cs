@@ -35,7 +35,7 @@ namespace AmiriOffroad.Native {
         }
         public void ResetLayout(){foreach(string k in rectangles.Keys){PlayerPrefs.DeleteKey(Prefix+"layout."+k+".x");PlayerPrefs.DeleteKey(Prefix+"layout."+k+".y");}centers.Clear();PlayerPrefs.Save();}
         public void Label(Rect r,int i,string fallback){
-            if(labels){int col=i%5,row=i/5;float cellAspect=(labels.width/5f)/(labels.height/9f);float rw=Mathf.Min(r.width,r.height*cellAspect),rh=rw/cellAspect;r=new Rect(r.center.x-rw*.5f,r.center.y-rh*.5f,rw,rh);GUI.DrawTextureWithTexCoords(r,labels,new Rect(col/5f,1-(row+1)/9f,.2f,1/9f),true);}
+            if(labels)AtlasLabelBounds.Draw(labels,r,i,true);
             else GUI.Label(r,fallback);
         }
         public bool Button(Rect r,int i,string fallback,GUIStyle style=null){
@@ -76,7 +76,7 @@ namespace AmiriOffroad.Native {
             if(Button(new Rect(left+m*.6f,top+4*row,pw-1.2f*m,row*.82f),6,"Move controls"))Page=Panel.Layout;
             Label(R(0),11,"Graphics quality");if(Button(RC(0),Quality<0?19:16+Quality,Quality<0?"Auto":Quality==0?"Low":Quality==1?"Medium":"High")){Quality=Quality>=2?-1:Quality+1;quality(Quality);}
             Label(R(1),13,"FPS display");if(Button(RC(1),Fps?14:15,Fps?"On":"Off"))Fps=!Fps;
-            GUI.Label(R(2),"FPS LIMIT",menuSub);if(GUI.Button(RC(2),FrameCap+" FPS",menuAction)){FrameCap=FrameCap==60?30:60;apply();}
+            Label(R(2),44,"FPS limit");if(GUI.Button(RC(2),FrameCap+" FPS",menuAction)){FrameCap=FrameCap==60?30:60;apply();}
             if(Button(new Rect(right+m*.6f,top+3*row,pw-1.2f*m,row*.82f),28,"Weather & time"))Page=Panel.Environment;
             if(Button(new Rect(right+m*.6f,top+4*row,pw-1.2f*m,row*.82f),22,"Reset controls"))ResetLayout();
             if(Button(new Rect(safe.center.x-w*.19f,safe.y+h*.865f,w*.38f,h*.105f),20,"Save & close")){Save();apply();Page=settingsBack;}
