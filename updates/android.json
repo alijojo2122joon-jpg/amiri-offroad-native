@@ -1,10 +1,10 @@
 {
   "enabled": true,
   "packageId": "com.amiri.offroadnative",
-  "versionCode": 10,
-  "versionName": "1.0 · Build 10",
-  "sizeBytes": 31009545,
-  "sha256": "03fddb73ad9e33f3ee0b8e2853b2b75d8ad2ce5f247da9affa8e6c08621ec99a",
-  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-10/amiri-offroad-v10.apk",
-  "notes": "Build 10: island minimap and full map, original driving controls, settings, garage and tuning, trees and rocks, adaptive performance."
+  "versionCode": 11,
+  "versionName": "1.0 · Build 11",
+  "sizeBytes": 39511898,
+  "sha256": "fb663208d0b116aa3248287a481327b78f53e062cd9afcc0ba3ca98adfad794d",
+  "downloadUrl": "https://github.com/alijojo2122joon-jpg/amiri-offroad-native/releases/download/test-build-11/amiri-offroad-v11.apk",
+  "notes": "Build 11: original Cruiser and terrain textures, main menu, five cameras, weather, vegetation, animated water and island details."
 }
