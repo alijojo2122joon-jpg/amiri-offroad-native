@@ -10,7 +10,7 @@ namespace AmiriOffroad.Native {
         [Serializable] public class Places {public Place[] places;public Lake[] lakes;}
         MapData map; Places data; TerrainStream stream; VehicleMotor motor; Camera cam; Material water;
         Vector3 spawn; float camYaw; int camMode,found,coins; IslandLandmarks landmarks; IslandNavigation navigation;GaragePanel garage; float saveAt,odometer;Vector3 lastSavePoint; float fps,frameAverage=1f/60f; bool[] discovered;
-        IslandEnvironment environment;NativeWipers wipers;float orbit;DrivingUI ui;CameraGestures gestures;bool mainGarage;Rect keyButton,lightButton,hornButton,wiperButton,pauseButton;
+        IslandEnvironment environment;NativeWipers wipers;DistantIsland distant;float orbit;DrivingUI ui;CameraGestures gestures;bool mainGarage;Rect keyButton,lightButton,hornButton,wiperButton,pauseButton;
         Rect wheelRect,gas,brake,gear,view,reset,quality,garageButton;Texture2D wheelImage;float wheelAngle,lastAngle,pedalGas,pedalBrake;int wheelFinger=-1,gasFinger=-1,brakeFinger=-1;const float WheelLock=390f; int qualityLevel=1; bool autoQuality=true; float autoAt=8;int fastWindows;
         string status=""; float statusUntil; GUIStyle button, label,speedStyle,hudSmall,hudGear,gearSkin;
         Material terrainMat,roadMat;
@@ -36,6 +36,7 @@ namespace AmiriOffroad.Native {
             cam.transform.position=motor.transform.position+new Vector3(0,4,-9);cam.transform.LookAt(motor.transform.position+Vector3.up);
             MakeWater(0,0,8000,8000,0,0,"Sea");
             foreach(var l in data.lakes)MakeWater(l.x,l.z,l.a*1.06f,l.b*1.06f,l.angle,l.level,"Lake");
+            distant=new GameObject("Optional island horizon").AddComponent<DistantIsland>();distant.Init(map,motor.transform,terrainMat);
             environment=new GameObject("Original day-night and weather").AddComponent<IslandEnvironment>();environment.Init(sun,sky,terrainMat,roadMat,water,motor.transform,cam);wipers=motor.gameObject.AddComponent<NativeWipers>();wipers.Init(motor.transform,environment);SetQuality(ui.Quality);ApplySettings();
             landmarks=new GameObject("Island landmarks").AddComponent<IslandLandmarks>();landmarks.Init(data.places,map,motor.transform,discovered,roadMat);navigation=new GameObject("Island navigation").AddComponent<IslandNavigation>();navigation.Init(data.places,motor.transform,discovered,FastTravel);lastSavePoint=motor.transform.position;garage=new GameObject("Island garage").AddComponent<GaragePanel>();garage.Init(motor);
         }
@@ -48,8 +49,8 @@ namespace AmiriOffroad.Native {
             for(int i=0;i<n;i++){float phi=i*2*Mathf.PI/n,u=Mathf.Cos(phi)*a,w=Mathf.Sin(phi)*b;v[i+1]=new Vector3(u*c+w*s,0,-u*s+w*c);t[3*i]=0;t[3*i+1]=(i+1)%n+1;t[3*i+2]=i+1;}
             mesh.vertices=v;mesh.triangles=t;mesh.RecalculateNormals();o.AddComponent<MeshFilter>().sharedMesh=mesh;o.AddComponent<MeshRenderer>().sharedMaterial=water;
         }
-        void ApplyQuality(int q){qualityLevel=q;motor.EffectsQuality=q;if(environment)environment.Quality=q;motor.SetLowDetail(q==0&&camMode==1);int radius=q==0?2:3;if(stream.Radius!=radius){stream.Radius=radius;stream.ForceRefresh();}cam.farClipPlane=q==0?490:700;
-            RenderSettings.fogStartDistance=q==0?190:260;RenderSettings.fogEndDistance=q==0?430:630;
+        void ApplyQuality(int q){qualityLevel=q;motor.EffectsQuality=q;if(environment)environment.Quality=q;motor.SetLowDetail(q==0&&camMode==1);int radius=q==0?2:3;if(stream.Radius!=radius){stream.Radius=radius;stream.ForceRefresh();}cam.farClipPlane=q==0?490:q==1?700:1340;if(distant)distant.SetVisible(q==2);
+            RenderSettings.fogStartDistance=q==0?190:q==1?260:420;RenderSettings.fogEndDistance=q==0?430:q==1?630:1180;
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp){urp.renderScale=q==0?.72f:q==1?.84f:1f;}}
         void ApplySettings(){AudioListener.volume=ui.Sound?ui.Volume:0;if(Application.targetFrameRate!=ui.FrameCap){Application.targetFrameRate=ui.FrameCap;fastWindows=0;autoAt=Time.unscaledTime+8;frameAverage=1f/ui.FrameCap;}if(environment){environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;}}
         void SetQuality(int q){autoQuality=q<0;fastWindows=0;autoAt=Time.unscaledTime+8;ApplyQuality(q<0?1:q);}
