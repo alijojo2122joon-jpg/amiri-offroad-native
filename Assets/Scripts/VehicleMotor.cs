@@ -20,7 +20,7 @@ namespace AmiriOffroad.Native {
         sealed class VisualWheel {public Wheel wheel; public Transform steer,roll;public Vector3 neutralAt;public Quaternion neutral;public bool front;}
         public Vector3 DriverCamera{get;private set;}=new Vector3(-.40f,1.52f,.05f);public Vector3 HoodCamera{get;private set;}=new Vector3(0,1.38f,1.10f);
         public float WeatherGrip=1;public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
-        Light[] headlights;AudioSource effects;
+        Light[] headlights;AudioSource effects;Transform cabinSteering;
         Rigidbody body;LODGroup detailGroup;AudioSource idle,engine,gravel;float steer,steeringDemand;int forcedLOD=-2;
         static readonly string[] Keys={"wheel_fr","wheel_fl","wheel_rr","wheel_rl"};
         static readonly Vector3[] Hull={new(-.92f,.25f,-2.2f),new(.92f,.25f,-2.2f),new(-.92f,.25f,2.2f),new(.92f,.25f,2.2f),new(-.94f,1.35f,-1.2f),new(.94f,1.35f,-1.2f),new(-.94f,1.5f,1.2f),new(.94f,1.5f,1.2f)};
@@ -32,7 +32,7 @@ namespace AmiriOffroad.Native {
             body=gameObject.AddComponent<Rigidbody>();body.mass=2200;body.centerOfMass=new Vector3(0,.55f,0);body.automaticInertiaTensor=false;body.inertiaTensorRotation=Quaternion.identity;
             // A colliderless Rigidbody otherwise uses (1,1,1) kg*m². Match original vehicle's normalized inertia, scaled by mass.
             body.inertiaTensor=new Vector3(4780,4525,1760);body.isKinematic=true;body.useGravity=false;body.interpolation=RigidbodyInterpolation.Interpolate;body.linearDamping=.025f;body.angularDamping=.22f;body.maxAngularVelocity=3.5f;
-            var visual=Instantiate(model,transform);visual.name="Cruiser original model";OrientAndWheels(visual,true);MeasureCamera(visual);var renderers=visual.GetComponentsInChildren<Renderer>();
+            var visual=Instantiate(model,transform);visual.name="Cruiser original model";OrientAndWheels(visual,true);MeasureCamera(visual);var renderers=visual.GetComponentsInChildren<Renderer>();BuildCabinSteering(visual);
             foreach(string k in Keys)if(!wheels.Exists(w=>w.key==k))wheels.Add(new Wheel{key=k,at=new Vector3(k.EndsWith("r")?-.88f:.88f,.43f,k.Contains("_f")?1.45f:-1.35f),radius=.43f});
             if(low){var detail=Instantiate(low,transform);detail.name="Cruiser low detail";OrientAndWheels(detail,false);detailGroup=gameObject.AddComponent<LODGroup>();detailGroup.SetLODs(new[]{new LOD(.035f,renderers),new LOD(.001f,detail.GetComponentsInChildren<Renderer>())});detailGroup.RecalculateBounds();}
             idle=Loop("r_idle",.15f);engine=Loop("r_fast",0);gravel=Loop("gravel",0);
@@ -59,6 +59,19 @@ namespace AmiriOffroad.Native {
             }
             if(hasWheel)DriverCamera=transform.InverseTransformPoint(wheelBounds.center)+new Vector3(0,.30f,-.45f);
             if(hasCar){float roof=transform.InverseTransformPoint(carBounds.max).y,front=transform.InverseTransformPoint(carBounds.center+Vector3.forward*carBounds.extents.z).z;HoodCamera=new Vector3(0,roof*.72f,Mathf.Abs(front)*.45f);}
+        }
+        void BuildCabinSteering(GameObject visual){
+            // The original GLB has three independent steering-wheel meshes, with
+            // baked origins at the model origin, not the wheel centre.
+            var parts=new List<Transform>();Bounds wheelBounds=default;bool first=true;
+            foreach(var renderer in visual.GetComponentsInChildren<Renderer>(true)){
+                if(renderer.name.IndexOf("steeringwheel",StringComparison.OrdinalIgnoreCase)<0)continue;
+                parts.Add(renderer.transform);if(first){wheelBounds=renderer.bounds;first=false;}else wheelBounds.Encapsulate(renderer.bounds);
+            }
+            if(parts.Count==0)return;
+            cabinSteering=new GameObject("Cabin steering pivot").transform;
+            cabinSteering.SetParent(transform,false);cabinSteering.localPosition=transform.InverseTransformPoint(wheelBounds.center);
+            foreach(var part in parts)part.SetParent(cabinSteering,true);
         }
         void OrientAndWheels(GameObject visual,bool primary){
             Renderer fr=null,rr=null;foreach(var r in visual.GetComponentsInChildren<Renderer>()){string n=r.name.ToLowerInvariant();if(n.Contains("wheel_fr"))fr=r;if(n.Contains("wheel_rr"))rr=r;}
@@ -152,6 +165,7 @@ namespace AmiriOffroad.Native {
             body.AddForce(-forward*body.mass*.0032f*Speed*Mathf.Abs(Speed),ForceMode.Force);
             body.AddForce(Stream.ObstacleForce(p,forward,body.linearVelocity,body.mass),ForceMode.Force);
             if(GroundedWheels>0){Vector3 spin=body.angularVelocity;body.AddTorque(-right*Vector3.Dot(spin,right)*4780*.85f-forward*Vector3.Dot(spin,forward)*1760*.85f-up*Vector3.Dot(spin,up)*4525*.35f,ForceMode.Force);}
+            if(cabinSteering)cabinSteering.localRotation=Quaternion.AngleAxis(-steer*390f,new Vector3(0,-.408f,.913f).normalized);
             foreach(var w in visuals){w.steer.localPosition=w.neutralAt+Vector3.up*w.wheel.compression;if(w.front)w.steer.localRotation=w.neutral*Quaternion.Euler(0,WheelSteer(w.wheel)*Mathf.Rad2Deg,0);w.roll.localRotation=Quaternion.Euler(w.wheel.spin,0,0);}
             if(idle){idle.pitch=Mathf.Lerp(idle.pitch,1+Mathf.Abs(Speed)*.02f+gas*.13f,dt*6);idle.volume=Mathf.Lerp(idle.volume,.19f*(1-Mathf.Clamp01(Mathf.Abs(Speed)/17)),dt*6);}
             if(engine){engine.volume=Mathf.Lerp(engine.volume,.22f*Mathf.Clamp01(Mathf.Abs(Speed)/12+gas*.25f),dt*6);engine.pitch=Mathf.Lerp(engine.pitch,.65f+Mathf.Abs(Speed)*.025f+gas*.18f,dt*6);}

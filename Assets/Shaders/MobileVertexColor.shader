@@ -42,7 +42,7 @@ Shader "Amiri/MobileVertexColor" {
    half3 macro=SAMPLE_TEXTURE2D(_Detail,sampler_Detail,i.world.xz*.019).rgb;
    half nearWeight=1-smoothstep(30,170,distance(i.world,_WorldSpaceCameraPos.xyz));
    half green=saturate((dc.g-(dc.r+dc.b)*.5)*14);
-   half rock=saturate((.86-n.y)/.26);
+   half rock=smoothstep(.18,.69,1-n.y);
    half hi=max(dc.r,max(dc.g,dc.b)),lo=min(dc.r,min(dc.g,dc.b));
    half snow=saturate(smoothstep(.45,.7,hi)*(1-smoothstep(.05,.14,hi-lo))*(1-green)+_SnowAmount*smoothstep(.55,.88,n.y));
    half wr=rock,ws=snow*(1-wr),wg=green*(1-wr)*(1-ws),wv=smoothstep(.42,.66,macro.b)*(1-wr)*(1-ws)*(1-wg)*.85;
@@ -50,22 +50,32 @@ Shader "Amiri/MobileVertexColor" {
    half3 rel=half3(1,1,1);
    if(i.color.a>.5){
     // Low-quality keeps original coarse photo; near detail uses original scale as well.
-    float2 uv=lerp(b,a,nearWeight*step(.5,_PhotoQuality));
+    float2 uv=_PhotoQuality<.5?b:a;
     rel=0;
     if(wg>.01)rel+=wg*calibrated(SAMPLE_TEXTURE2D(_Grass,sampler_Grass,uv).rgb,half3(.365,.339,.238),half3(.125,.107,.059));
     if(wo>.01)rel+=wo*calibrated(SAMPLE_TEXTURE2D(_Soil,sampler_Soil,uv).rgb,half3(.492,.432,.345),half3(.212,.161,.102));
     if(wv>.01)rel+=wv*calibrated(SAMPLE_TEXTURE2D(_Gravel,sampler_Gravel,uv*1.3).rgb,half3(.532,.519,.486),half3(.277,.263,.231));
     if(ws>.01)rel+=ws*calibrated(SAMPLE_TEXTURE2D(_Snow,sampler_Snow,uv*.7).rgb,half3(.452,.452,.454),half3(.173,.173,.174));
-    if(wr>.01){float2 ruv=(abs(n.x)>abs(n.z)?i.world.zy:i.world.xy)*lerp(.028,.11,nearWeight);rel+=wr*calibrated(SAMPLE_TEXTURE2D(_Rock,sampler_Rock,ruv).rgb,half3(.475,.316,.189),half3(.204,.088,.033));}
+    if(wr>.01){
+     // Triplanar blend: no hard X/Z seam, stretched vertical cliffs, or camera-dependent UV swimming.
+     half3 axis=abs(n);axis=axis*axis;axis=axis*axis;axis/=max(dot(axis,half3(1,1,1)),.001);
+     float3 q=i.world*.115;half3 sampleRock=0;
+     if(axis.x>.015)sampleRock+=axis.x*SAMPLE_TEXTURE2D(_Rock,sampler_Rock,q.zy).rgb;
+     if(axis.y>.015)sampleRock+=axis.y*SAMPLE_TEXTURE2D(_Rock,sampler_Rock,q.xz).rgb;
+     if(axis.z>.015)sampleRock+=axis.z*SAMPLE_TEXTURE2D(_Rock,sampler_Rock,q.xy).rgb;
+     sampleRock/=max(dot(axis,step(.015,axis)),.001);
+     rel+=wr*calibrated(sampleRock,half3(.475,.316,.189),half3(.204,.088,.033));
+     dc=lerp(dc,lerp(half3(.36,.32,.27),half3(.55,.50,.43),macro.r),wr*.75);
+    }
     if(_PhotoQuality>1.5&&nearWeight>.05){
      half3 bump=0;
      if(wg>.025)bump+=wg*(SAMPLE_TEXTURE2D(_NGrass,sampler_NGrass,a).rgb*2-1);
      if(wo>.025)bump+=wo*(SAMPLE_TEXTURE2D(_NSoil,sampler_NSoil,a).rgb*2-1);
      if(wv>.025)bump+=wv*(SAMPLE_TEXTURE2D(_NGravel,sampler_NGravel,a*1.3).rgb*2-1);
-     if(wr>.025)bump+=wr*(SAMPLE_TEXTURE2D(_NRock,sampler_NRock,i.world.xz*.11).rgb*2-1);
-     n=normalize(n+half3(bump.x,0,bump.y)*.26*nearWeight);
+     // The rock normal must not use top projection on steep slopes; keep geometric lighting there.
+     n=normalize(n+half3(bump.x,0,bump.y)*.26*nearWeight*(1-wr));
     }
-    dc=lerp(dc,half3(.78,.83,.86),_SnowAmount*smoothstep(.55,.88,n.y));
+    rel=lerp(half3(1,1,1),rel,lerp(.48,1,nearWeight));dc=lerp(dc,half3(.78,.83,.86),_SnowAmount*smoothstep(.55,.88,n.y));
    }
    Light sun=GetMainLight();half l=.43+.57*saturate(dot(n,sun.direction));half3 lit=lerp(half3(.24,.29,.39),sun.color,saturate(l));
    half3 col=dc*rel*_Tint.rgb*(.8*l+.20)*max(lit,.21)*(1-.30*_Wet*i.color.a);

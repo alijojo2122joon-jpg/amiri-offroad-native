@@ -7,7 +7,7 @@ namespace AmiriOffroad.Native {
         readonly float[] hours={-1,6.3f,10f,17.6f,19.6f,0f};
         readonly Color nightTop=Hex("#0b1630"),nightMid=Hex("#1a2a48"),nightHor=Hex("#283a55"),dayTop=Hex("#4a8fd0"),dayMid=Hex("#9cc6e4"),dayHor=Hex("#e6e3d2");
         readonly Color rain=Hex("#7d8790"),snow=Hex("#d9dee3"),sand=Hex("#b8875a"),fog=Hex("#c6cbcf"),dusk=Hex("#f4a96e");
-        Light sun;Material sky,terrain,road,water;Transform player;Camera camera;ParticleSystem precipitation;Material particleMat;
+        Light sun;Material sky,terrain,road,water;Transform player;Camera viewCamera;ParticleSystem precipitation,widePrecipitation;Material particleMat;
         AudioSource rainAudio,windAudio;public Weather Current{get;private set;}=Weather.Clear;public float Amount{get;private set;}public float Wet{get;private set;}public float SnowCover{get;private set;}
         public int WeatherChoice {get;set;}public int HourChoice{get;set;}public int Quality{get;set;}=1;
         public float Hour{get;private set;}
@@ -19,14 +19,42 @@ namespace AmiriOffroad.Native {
         static float Hash(int i,int j){unchecked{uint h=(uint)(i*374761393+j*668265263+1337);h=(h^(h>>13))*1274126177;h^=h>>16;return h/4294967296f;}}
         static float Noise(float x,float z){int i=Mathf.FloorToInt(x),j=Mathf.FloorToInt(z);float u=S(0,1,x-i),v=S(0,1,z-j);return Mathf.Lerp(Mathf.Lerp(Hash(i,j),Hash(i+1,j),u),Mathf.Lerp(Hash(i,j+1),Hash(i+1,j+1),u),v);}
         public void Init(Light l,Material skyMat,Material t,Material r,Material w,Transform view,Camera cam){
-            sun=l;sky=skyMat;terrain=t;road=r;water=w;player=view;camera=cam;
+            sun=l;sky=skyMat;terrain=t;road=r;water=w;player=view;viewCamera=cam;
             uint seed=901;float[] a=new float[500];for(int i=0;i<a.Length;i++){float angle=Rand(ref seed)*6.283f,rad=Mathf.Sqrt(Rand(ref seed))*2600;a[i]=Noise((40000+Mathf.Cos(angle)*rad)*.0007f,(-20000+Mathf.Sin(angle)*rad)*.0007f);}Array.Sort(a);snowThreshold=a[150];
             rainAudio=Loop("rain");windAudio=Loop("r_windin");
-            var go=new GameObject("Local weather particles");go.transform.SetParent(transform,false);precipitation=go.AddComponent<ParticleSystem>();precipitation.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
-            var main=precipitation.main;main.loop=true;main.playOnAwake=false;main.maxParticles=1000;main.simulationSpace=ParticleSystemSimulationSpace.World;main.startLifetime=1.7f;main.startSpeed=12;main.startSize=.035f;
-            var shape=precipitation.shape;shape.shapeType=ParticleSystemShapeType.Box;shape.scale=new Vector3(24,2,24);shape.rotation=new Vector3(90,0,0);
-            var pr=go.GetComponent<ParticleSystemRenderer>();var template=Resources.Load<Material>("Materials/WeatherParticle");if(template){particleMat=new Material(template);pr.sharedMaterial=particleMat;}pr.renderMode=ParticleSystemRenderMode.Stretch;pr.lengthScale=2.4f;pr.velocityScale=.4f;pr.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
-            precipitation.Play();Apply(0);
+            var template=Resources.Load<Material>("Materials/WeatherParticle");
+            if(template)particleMat=new Material(template);
+            precipitation=CreateEmitter("Near weather",40,8,800);
+            widePrecipitation=CreateEmitter("Wide weather curtain",108,20,900);
+            Apply(0);
+        }
+        ParticleSystem CreateEmitter(string name,float width,float depth,int max){
+            var go=new GameObject(name);go.transform.SetParent(transform,false);
+            // ParticleSystem emits along local +Z; rotate the entire horizontal
+            // emission box so flakes start across a sky plane and fall downward.
+            go.transform.rotation=Quaternion.Euler(90,0,0);
+            var ps=go.AddComponent<ParticleSystem>();ps.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            var m=ps.main;m.loop=true;m.playOnAwake=false;m.maxParticles=max;m.simulationSpace=ParticleSystemSimulationSpace.World;m.startLifetime=4;m.startSpeed=3;m.startSize=.07f;
+            var sh=ps.shape;sh.shapeType=ParticleSystemShapeType.Box;sh.scale=new Vector3(width,width,depth);
+            var e=ps.emission;e.rateOverTime=0;
+            var pr=go.GetComponent<ParticleSystemRenderer>();if(particleMat)pr.sharedMaterial=particleMat;pr.renderMode=ParticleSystemRenderMode.Billboard;pr.lengthScale=2.4f;pr.velocityScale=.4f;pr.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            ps.Play();return ps;
+        }
+        void UpdateEmitter(ParticleSystem ps,bool wide,Vector3 cameraPosition,Vector3 flatForward,float ra,float sn,float sa,bool refresh){
+            if(!ps)return;float strength=Mathf.Max(ra,Mathf.Max(sn,sa));
+            Vector3 center=cameraPosition+flatForward*(wide?38f:7f);
+            center.y=cameraPosition.y+(wide?24f:10f);
+            ps.transform.position=center;
+            var emission=ps.emission;float capacity=wide?(Quality==0?65:125):(Quality==0?100:155);
+            emission.rateOverTime=blocked?0:capacity*strength;
+            if(!refresh)return;
+            var m=ps.main;
+            bool snowy=sn>0;
+            m.startColor=ra>0?new Color(.70f,.83f,.93f,wide?.28f:.48f):snowy?new Color(.93f,.97f,1,wide?.58f:.86f):new Color(.76f,.58f,.38f,.35f);
+            m.startSpeed=ra>0?new ParticleSystem.MinMaxCurve(wide?16f:13f):snowy?new ParticleSystem.MinMaxCurve(wide?3.4f:1.8f,wide?5.4f:3.4f):new ParticleSystem.MinMaxCurve(6f);
+            m.startSize=ra>0?new ParticleSystem.MinMaxCurve(wide?.065f:.025f):snowy?new ParticleSystem.MinMaxCurve(wide?.11f:.045f,wide?.23f:.12f):new ParticleSystem.MinMaxCurve(.12f);
+            m.startLifetime=ra>0?(wide?2.5f:1.5f):snowy?(wide?6.5f:5f):2;
+            var pr=ps.GetComponent<ParticleSystemRenderer>();pr.renderMode=ra>0?ParticleSystemRenderMode.Stretch:ParticleSystemRenderMode.Billboard;
         }
         AudioSource Loop(string id){var a=gameObject.AddComponent<AudioSource>();a.clip=Resources.Load<AudioClip>("Audio/"+id);a.loop=true;a.spatialBlend=0;a.volume=0;if(a.clip)a.Play();return a;}
         Weather AutoWeather(Vector3 p,double clock){
@@ -55,10 +83,14 @@ namespace AmiriOffroad.Native {
             if(water){water.SetColor("_SkyHorizon",hor);water.SetColor("_SkyMid",mid);water.SetFloat("_PhotoQuality",Quality);}RenderSettings.fogColor=hor;float far=Quality==0?430:630;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(190,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
             terrain.SetFloat("_Wet",Wet);terrain.SetFloat("_SnowAmount",SnowCover);terrain.SetFloat("_PhotoQuality",Quality);road.SetFloat("_Wet",Wet);road.SetFloat("_SnowAmount",SnowCover);
             if(rainAudio){rainAudio.mute=blocked;rainAudio.volume=.24f*ra;}if(windAudio){windAudio.mute=blocked;windAudio.volume=.16f*Mathf.Max(sa,sn);}
-            // A small player-local emitter limits particles on low-end hardware.
-            if(precipitation){precipitation.transform.position=player.position+Vector3.up*12;var e=precipitation.emission;e.rateOverTime=blocked?0:(Quality==0?100:230)*Mathf.Max(ra,Mathf.Max(sn,sa));
-                if(Time.unscaledTime>=tick){tick=Time.unscaledTime+.25f;var main=precipitation.main;main.startColor=ra>0?new Color(.70f,.83f,.93f,.48f):sn>0?new Color(.93f,.97f,1,.85f):new Color(.76f,.58f,.38f,.35f);main.startSpeed=ra>0?13:sn>0?2:6;main.startSize=ra>0?.025f:sn>0?.08f:.12f;main.startLifetime=ra>0?1.5f:sn>0?4:2;var pr=precipitation.GetComponent<ParticleSystemRenderer>();pr.renderMode=ra>0?ParticleSystemRenderMode.Stretch:ParticleSystemRenderMode.Billboard;}
-            }
+            // Two bounded camera-relative fields give the entire view natural
+            // snowfall. Already-emitted flakes stay in world space.
+            Vector3 cp=viewCamera?viewCamera.transform.position:player.position;
+            Vector3 fw=Vector3.ProjectOnPlane(viewCamera?viewCamera.transform.forward:player.forward,Vector3.up);
+            if(fw.sqrMagnitude<.01f)fw=player.forward;fw.Normalize();
+            bool refresh=Time.unscaledTime>=tick;if(refresh)tick=Time.unscaledTime+.25f;
+            UpdateEmitter(precipitation,false,cp,fw,ra,sn,sa,refresh);
+            UpdateEmitter(widePrecipitation,true,cp,fw,ra,sn,sa,refresh);
         }
         void OnDestroy(){if(particleMat)Destroy(particleMat);}
     }
