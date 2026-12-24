@@ -73,6 +73,10 @@ namespace AmiriOffroad.Native.Editor {
             var crystalDetail=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Materials/SkyWaterDetail.png");
             if(!crystal||!crystalDetail||!ripples)throw new System.Exception("Sky crystal water textures missing");
             crystal.SetTexture("_Ripples",ripples);crystal.SetTexture("_CausticFoam",crystalDetail);EditorUtility.SetDirty(crystal);
+            MaterialAsset("SkyWaterWake","Amiri/SkyWaterWake",Color.white);
+            var wake=AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/SkyWaterWake.mat");
+            wake.SetTexture("_CausticFoam",crystalDetail);EditorUtility.SetDirty(wake);
+            MaterialAsset("SkyWaterSpray","Amiri/SkyWaterSpray",Color.white);
             // Shared mobile river and hanging water also use the seamless packed field.
             foreach(string matName in new[]{"ForestStream","Waterfall"}){
                 var flow=AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/"+matName+".mat");

@@ -23,14 +23,14 @@ Shader "Amiri/SkyCrystalWater" {
  half4 _Tint;half _PhotoQuality,_Wet;
  CBUFFER_END
  struct A{float4 pos:POSITION;float2 uv:TEXCOORD0;half4 color:COLOR;};
- struct V{float4 pos:SV_POSITION;float3 world:TEXCOORD0;float2 uv:TEXCOORD1;half depth:TEXCOORD2;half fog:TEXCOORD3;};
+ struct V{float4 pos:SV_POSITION;float3 world:TEXCOORD0;float2 uv:TEXCOORD1;half depth:TEXCOORD2;half fog:TEXCOORD3;half river:TEXCOORD4;};
  V vert(A i){
   V o;float3 p=i.pos.xyz;
   float t=_Time.y;
   // Two small smooth waves, zero displacement at the mesh's exact shoreline.
   float swell=(sin(p.x*.62+p.z*.26-t*1.36)*.021+sin(p.x*.34-p.z*.72+t*1.12)*.013);
   p.y+=swell*smoothstep(.04,.40,i.color.r*6);
-  o.world=TransformObjectToWorld(p);o.pos=TransformWorldToHClip(o.world);o.depth=i.color.r*6;o.uv=i.uv;
+  o.world=TransformObjectToWorld(p);o.pos=TransformWorldToHClip(o.world);o.depth=i.color.r*6;o.uv=i.uv;o.river=i.color.b;
   o.fog=ComputeFogFactor(o.pos.z);return o;
  }
  half4 frag(V i):SV_Target {
@@ -38,7 +38,7 @@ Shader "Amiri/SkyCrystalWater" {
   float3 toEye=_WorldSpaceCameraPos.xyz-i.world;
   float dist=length(toEye);float3 view=toEye/max(dist,.001);
   half close=1-smoothstep(42,120,dist);
-  float2 q=i.uv*.083;
+  float2 q=i.uv*.083+float2(-t*.024*i.river,0);
   half2 a=SAMPLE_TEXTURE2D(_Ripples,sampler_Ripples,q+float2(t*.038,-t*.023)).rg*2-1;
   half2 b=SAMPLE_TEXTURE2D(_Ripples,sampler_Ripples,q*1.87+float2(-t*.032,t*.026)).rg*2-1;
   half2 micro=0;
@@ -71,6 +71,7 @@ Shader "Amiri/SkyCrystalWater" {
   half3 deep=lerp(half3(.016,.039,.068),half3(.025,.205,.33),day);
   half3 color=lerp(lerp(shallow,turquoise,smoothstep(.15,1.75,depth)),deep,smoothstep(1.8,5.5,depth));
   color*=lerp(half3(.69,.77,.79),AmiriWorldLight(normal),.42);
+  color=lerp(color,color*half3(.83,.94,.89)+half3(.06,.035,.01)*day,i.river*.40);
   color+=caustic*floorLight*half3(.66,.80,.62);
   // Fine ripples reflect the sky only at grazing angle. No reflection camera.
   half3 reflected=lerp(half3(.19,.28,.34),_AmiriSkyMist.rgb,day*.87);
@@ -83,7 +84,7 @@ Shader "Amiri/SkyCrystalWater" {
   half crest=1-smoothstep(width*.4,width,abs(foamPhase-.48));
   half nearBank=1-smoothstep(.22,1.25,depth);
   half thinLine=(1-smoothstep(.018,.11,depth))*.50;
-  half foam=saturate((thinLine+crest*nearBank*(.20+.62*cellA.g))*(.62+.38*_Wet));
+  half foam=saturate((thinLine+crest*nearBank*(.20+.62*cellA.g))*(.62+.38*_Wet)+i.river*cellA.g*.09);
   half3 foamColor=lerp(half3(.38,.47,.51),half3(.91,.97,.94),day);
   color=lerp(color,foamColor,foam*.93);
   half alpha=lerp(.19,.91,smoothstep(.05,4.7,depth));

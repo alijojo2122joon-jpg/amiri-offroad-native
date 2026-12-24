@@ -26,15 +26,17 @@ namespace AmiriOffroad.Native {
             }
             if(wetTo)poly.Add(to);
         }
-        public static void Create(Transform parent,int stage,List<Vector3> ground,List<int> indices,Material material,List<Mesh> owned){
+        public static void Create(Transform parent,int stage,List<Vector3> ground,List<int> indices,Material material,List<Mesh> owned,bool ford=false){
             if(!material)return;
             var vertices=new List<Vector3>(1500);var colors=new List<Color>(1500);var uv=new List<Vector2>(1500);var n=new List<Vector3>(1500);var tris=new List<int>(2400);var poly=new List<Vector3>(4);
-            float level=Level(stage);
+            float level=ford?SkyShallowFord.Level(stage):Level(stage);
             for(int j=0;j<indices.Count;j+=3){
                 Vector3 a=ground[indices[j]],b=ground[indices[j+1]],c=ground[indices[j+2]];
                 if(Mathf.Min(a.y,Mathf.Min(b.y,c.y))>=level)continue;
-                float ra=a.y<level?Radius(stage,a.x,a.z):999,rb=b.y<level?Radius(stage,b.x,b.z):999,rc=c.y<level?Radius(stage,c.x,c.z):999;
-                if(Mathf.Min(ra,Mathf.Min(rb,rc))>.95f)continue;
+                float ra=a.y<level?(ford?SkyShallowFord.Radius(stage,a.x,a.z):Radius(stage,a.x,a.z)):999;
+                float rb=b.y<level?(ford?SkyShallowFord.Radius(stage,b.x,b.z):Radius(stage,b.x,b.z)):999;
+                float rc=c.y<level?(ford?SkyShallowFord.Radius(stage,c.x,c.z):Radius(stage,c.x,c.z)):999;
+                if(Mathf.Min(ra,Mathf.Min(rb,rc))>(ford?.91f:.95f))continue;
                 poly.Clear();ClipEdge(a,b,level,poly);ClipEdge(b,c,level,poly);ClipEdge(c,a,level,poly);
                 if(poly.Count<3)continue;
                 int first=vertices.Count;
@@ -43,16 +45,16 @@ namespace AmiriOffroad.Native {
                     // Water slightly above the mathematical intersection only to
                     // avoid z-fighting. Fade animation to zero at the exact shore.
                     vertices.Add(new Vector3(p.x,level+.022f,p.z));
-                    colors.Add(new Color(Mathf.Clamp01(depth/6),1,0,1));uv.Add(new Vector2(p.x,p.z));n.Add(Vector3.up);
+                    colors.Add(new Color(Mathf.Clamp01(depth/6),1,ford?1:0,1));uv.Add(new Vector2(p.x,p.z));n.Add(Vector3.up);
                 }
                 for(int k=1;k+1<poly.Count;k++){tris.Add(first);tris.Add(first+k);tris.Add(first+k+1);}
             }
             if(tris.Count==0)return;
-            var mesh=new Mesh{name="Clipped crystal lagoon "+(stage+1)};
+            var mesh=new Mesh{name=(ford?"Clipped shallow ford ":"Clipped crystal lagoon ")+(stage+1)};
             mesh.SetVertices(vertices);mesh.SetColors(colors);mesh.SetUVs(0,uv);mesh.SetNormals(n);mesh.SetTriangles(tris,0);
             mesh.RecalculateBounds();var bounds=mesh.bounds;bounds.Expand(.18f);mesh.bounds=bounds;
             mesh.UploadMeshData(true);owned.Add(mesh);
-            var go=new GameObject("Turquoise basin with shallow pebble shore");go.transform.SetParent(parent,false);
+            var go=new GameObject(ford?"Driveable shallow woodland ford":"Turquoise basin with shallow pebble shore");go.transform.SetParent(parent,false);
             go.AddComponent<MeshFilter>().sharedMesh=mesh;
             var display=go.AddComponent<MeshRenderer>();display.sharedMaterial=material;display.receiveShadows=false;display.shadowCastingMode=ShadowCastingMode.Off;
         }

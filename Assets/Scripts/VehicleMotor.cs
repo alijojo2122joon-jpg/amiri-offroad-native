@@ -15,6 +15,9 @@ namespace AmiriOffroad.Native {
         MaterialPropertyBlock tintBlock;
         public Func<float,float,float> WaterLevel;
         public int GroundedWheels { get; private set; }
+        public int WaterWheelCount=>wheels.Count;
+        public bool GetWaterWheel(int index,out Vector3 center,out float radius,out bool front){center=default;radius=0;front=false;if(index<0||index>=wheels.Count)return false;var wheel=wheels[index];center=transform.TransformPoint(wheel.at);radius=wheel.radius;front=wheel.key.Contains("_f");return true;}
+        float submergedTime;
         public string SurfaceName { get; private set; }="Gravel";
         readonly List<Wheel> wheels=new();readonly List<VisualWheel> visuals=new();
         sealed class Wheel {public string key;public Vector3 at;public float radius,compression,spin,sprayBudget;}
@@ -96,6 +99,7 @@ namespace AmiriOffroad.Native {
         public void SetLowDetail(bool low){int lod=low?1:-1;if(detailGroup&&forcedLOD!=lod){detailGroup.ForceLOD(lod);forcedLOD=lod;}}
         public void ResetAt(Vector3 p,float yaw=0){Settle(p,yaw);Speed=0;steer=0;steeringDemand=0;reverseHold=0;autoReverse=false;Gear=1;foreach(var w in wheels){w.compression=0;w.spin=0;}if(tracks)tracks.ResetAll();if(Snow)Snow.ResetTracks();}
         void Settle(Vector3 p,float yaw){
+            submergedTime=0;
             body.isKinematic=true;body.useGravity=false;Vector3 n=Normal(p.x,p.z);Vector3 f=Quaternion.Euler(0,yaw,0)*Vector3.forward;
             f=Vector3.ProjectOnPlane(f,n).normalized;if(f.sqrMagnitude<.01f)f=Vector3.forward;
             Quaternion rotation=Quaternion.LookRotation(f,n);float y=0;
@@ -234,6 +238,7 @@ namespace AmiriOffroad.Native {
             Quaternion rot=body.rotation;Vector3 up=rot*Vector3.up,forward=rot*Vector3.forward,right=rot*Vector3.right;
             if(!Sky)body.linearVelocity=Stream.ClipObstacleMotion(p,forward,body.linearVelocity,dt);
             Speed=Vector3.Dot(body.linearVelocity,forward);
+            if(Sky&&Sky.TryWater(p.x,p.z,out float deepLevel,out float deepWater)&&deepWater>1.0f&&deepLevel>p.y+.55f){submergedTime+=dt;if(submergedTime>.85f){RescueSky();return;}}else submergedTime=0;
             float gas=EngineOn?Mathf.Clamp01(Throttle):0,brake=Mathf.Clamp01(Brake);
             // Same easy automatic reverse convention as the old game. The gear button still selects explicitly.
             if(!InputSuspended&&gas>.3f&&(Gear==0||Gear==2)){Gear=1;autoReverse=false;}
@@ -270,14 +275,17 @@ namespace AmiriOffroad.Native {
                 float angle=w.key.Contains("_f")?WheelSteer(w)*Mathf.Rad2Deg:0;Vector3 fw=Quaternion.AngleAxis(angle,up)*forward;fw=Vector3.ProjectOnPlane(fw,normal).normalized;Vector3 rt=Vector3.Cross(normal,fw).normalized;
                 float fwd=Vector3.Dot(velocity,fw),side=Vector3.Dot(velocity,rt);var surface=SurfaceAt(wc.x,wc.z);float snowDepth=Snow?Snow.UncompressedDepth(wc.x,wc.z):0;if(snowDepth>.055f){surface=IslandTerrainPhysics.Surface.Snow;Snow.Press(wi,wc.x,wc.z);SurfaceName="Snow";}else if(Snow)Snow.ReleaseWheel(wi);float loose=IslandTerrainPhysics.Loose(surface);
                 float pressure=Tuning!=null?Tuning.Pressure:1;
+                float fordDepth=0;
+                if(Sky&&Sky.TryWater(wc.x,wc.z,out float waterY,out float waterDepth)&&waterY>wc.y-w.radius-.035f){fordDepth=Mathf.Min(.65f,waterDepth);if(fordDepth>.035f)SurfaceName="Water";}
                 float fx=body.mass*(drive/count-fwd*(.008f+.15f*loose+(1-pressure)*.05f));if(snowDepth>.055f)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*snowDepth*1.8f/count,Mathf.Abs(fwd)*body.mass*8/count);
+                if(fordDepth>.015f)fx-=Mathf.Sign(fwd)*body.mass/count*Mathf.Min(1.7f,Mathf.Abs(fwd)*fordDepth*.34f);
                 if(brake>.01f||Gear==2)fx-=Mathf.Sign(fwd)*Mathf.Min(body.mass*(Tuning!=null?Tuning.Brake:13f)/count*Mathf.Max(brake,Gear==2?1:0),Mathf.Abs(fwd)*body.mass*10/count);
                 if((Gear!=0&&gas<.05f&&Mathf.Abs(Speed)<.8f)||(brake>.05f&&Mathf.Abs(Speed)<.5f)){
                     fx-=Mathf.Clamp(fwd*body.mass*18/count,-staticLoad,staticLoad);
                     fx+=Vector3.Dot(Vector3.up,fw)*body.mass*9.81f/count;
                 }
                 float fy=-side*body.mass*(loose>0?4.2f:5.5f)/count-Mathf.Clamp(side*body.mass*12/count,-staticLoad*.5f,staticLoad*.5f);
-                float gripBudget=load*IslandTerrainPhysics.Grip(surface)*WeatherGrip*(Tuning!=null?Tuning.Grip:1.15f)*(loose>0?1+(1-pressure)*.7f:1-(1-pressure)*.1f);
+                float gripBudget=load*IslandTerrainPhysics.Grip(surface)*Mathf.Lerp(1,.82f,Mathf.Clamp01(fordDepth/.40f))*WeatherGrip*(Tuning!=null?Tuning.Grip:1.15f)*(loose>0?1+(1-pressure)*.7f:1-(1-pressure)*.1f);
                 // Give the front tires enough of their existing friction budget to
                 // steer instead of allowing throttle to consume it all on gravel.
                 // No extra grip; braking, rear drive and tire limits stay intact.

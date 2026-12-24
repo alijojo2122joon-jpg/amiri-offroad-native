@@ -118,7 +118,8 @@ namespace AmiriOffroad.Native {
             float side=S(RoadWidth[i]+2.9f,RoadWidth[i]+17f,Mathf.Abs(x-RoadX(i,z)));
             float protectedOffset=Mathf.Abs(x-RoadX(i,z));
             scenic+=KarstHeight(i,x,zz)*S(RoadWidth[i]+8f,RoadWidth[i]+21f,protectedOffset);
-            return SkyCrystalBasin.Sculpt(i,x,z,Mathf.Lerp(RoadY(i,z),scenic,side),protectedOffset,RoadWidth[i]);
+            float basin=SkyCrystalBasin.Sculpt(i,x,z,Mathf.Lerp(RoadY(i,z),scenic,side),protectedOffset,RoadWidth[i]);
+            return SkyShallowFord.Sculpt(i,x,z,basin);
         }
         public void Init(Material terrain,Material road){
             if(initialized)return;
@@ -136,6 +137,17 @@ namespace AmiriOffroad.Native {
             float x=RoadX(i,z),height=RoadY(i,z);
             if(islands[i]!=null&&islands[i].Sample(x,z,out float h,out _))height=h;
             return new Vector3(x,height,z);
+        }
+        // The same sampled triangles used by the water mesh define vehicle
+        // contact depth. No invisible sea below the floating island.
+        public bool TryWater(float x,float z,out float level,out float depth){
+            level=0;depth=0;
+            for(int i=0;i<Count;i++){
+                Island island=islands[i];if(island==null||!island.Sample(x,z,out float ground,out _))continue;
+                level=SkyCrystalBasin.Level(i);depth=level-ground;if(depth>.012f&&island.WaterTriangle(x,z,false,level))return true;
+                level=SkyShallowFord.Level(i);depth=level-ground;if(depth>.012f&&island.WaterTriangle(x,z,true,level))return true;
+            }
+            level=depth=0;return false;
         }
         public bool Sample(float x,float z,out float height,out Vector3 normal){
             height=0;normal=Vector3.up;bool found=false;
@@ -232,6 +244,18 @@ namespace AmiriOffroad.Native {
             public GameObject Root;
             public Texture2D Mask;
             public readonly List<Mesh> Meshes=new List<Mesh>();
+            bool WetVertex(int vertex,bool ford,float level){
+                if(H[vertex]>=level)return false;
+                float px=MinX+(vertex%NX)*Grid,pz=MinZ+(vertex/NX)*Grid;
+                return (ford?SkyShallowFord.Radius(Index,px,pz):SkyCrystalBasin.Radius(Index,px,pz))<=(ford?.91f:.95f);
+            }
+            public bool WaterTriangle(float x,float z,bool ford,float level){
+                float fx=(x-MinX)/Grid,fz=(z-MinZ)/Grid;
+                if(fx<0||fz<0||fx>NX-1||fz>NZ-1)return false;
+                int ix=Mathf.Min(NX-2,Mathf.FloorToInt(fx)),iz=Mathf.Min(NZ-2,Mathf.FloorToInt(fz));
+                int a=iz*NX+ix,b=a+NX,c=a+1,d=b+1;
+                return fx-ix+fz-iz<=1f?(WetVertex(a,ford,level)||WetVertex(b,ford,level)||WetVertex(c,ford,level)):(WetVertex(c,ford,level)||WetVertex(b,ford,level)||WetVertex(d,ford,level));
+            }
             public bool Sample(float x,float z,out float height,out Vector3 normal){
                 height=0;normal=Vector3.up;
                 float fx=(x-MinX)/Grid,fz=(z-MinZ)/Grid;
@@ -353,6 +377,7 @@ namespace AmiriOffroad.Native {
             var block=new MaterialPropertyBlock();block.SetTexture("_RoadMask",a.Mask);block.SetFloat("_SkyTrailMaskSize",M);rend.SetPropertyBlock(block);
             CreateCliff(a,p,boundary);
             SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes);
+            SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes,true);
             CreateForest(a);
             CreateTrailGrass(a);
             CreateCheckpoints(a);
@@ -440,7 +465,7 @@ namespace AmiriOffroad.Native {
                 if(trees>=(a.Index==0?90:a.Index==1?66:48))break;
                 float x=xx+(Rand(ref seed)-.5f)*5f,z=zz+(Rand(ref seed)-.5f)*5f;
                 float r=RadiusFactor(a.Index,x,z),dx=Mathf.Abs(x-RoadX(a.Index,z));
-                if(SkyCrystalBasin.Radius(a.Index,x,z)<1.02f||r>.93f||dx<RoadWidth[a.Index]+5.6f||Mathf.Abs(z-cz)>76f&&Mathf.Abs(x)<20f)continue;
+                if(SkyCrystalBasin.Radius(a.Index,x,z)<1.02f||SkyShallowFord.Radius(a.Index,x,z)<1.12f||r>.93f||dx<RoadWidth[a.Index]+5.6f||Mathf.Abs(z-cz)>76f&&Mathf.Abs(x)<20f)continue;
                 if(!a.Sample(x,z,out float h,out Vector3 n)||n.y<.69f)continue;
                 if(Rand(ref seed)<.10f+S(.75f,.93f,r)*.5f)continue;
                 float s=Mathf.Lerp(1.55f,2.65f,Rand(ref seed)),yaw=Rand(ref seed)*Mathf.PI*2f,tint=Rand(ref seed);
@@ -453,7 +478,7 @@ namespace AmiriOffroad.Native {
                 canopy.Add(new SkyCanopyShafts.Tree(new Vector3(x,h-.16f,z),s,species));
                 if(under<45&&Rand(ref seed)<.68f){
                     float fx=x+Mathf.Cos(yaw)*2.8f,fz=z+Mathf.Sin(yaw)*2.8f;
-                    if(SkyCrystalBasin.Radius(a.Index,fx,fz)>1.02f&&Mathf.Abs(fx-RoadX(a.Index,fz))>RoadWidth[a.Index]+2.8f&&a.Sample(fx,fz,out float fh,out _)){
+                    if(SkyCrystalBasin.Radius(a.Index,fx,fz)>1.02f&&SkyShallowFord.Radius(a.Index,fx,fz)>1.10f&&Mathf.Abs(fx-RoadX(a.Index,fz))>RoadWidth[a.Index]+2.8f&&a.Sample(fx,fz,out float fh,out _)){
                         cards.AddUnderstory(new Vector3(fx,fh-.02f,fz),yaw,tint,.95f);under++;
                     }
                 }
@@ -475,7 +500,7 @@ namespace AmiriOffroad.Native {
             for(int strip=-1;strip<=1;strip++){
                 float jitter=(Rand(ref seed)-.5f)*.65f,zz=z+jitter;
                 float xx=RoadX(a.Index,zz)+(strip==0?(Rand(ref seed)-.5f)*.58f:strip*(RoadWidth[a.Index]-.23f+Rand(ref seed)*1.02f));
-                if(!a.Sample(xx,zz,out float h,out Vector3 n)||n.y<.65f)continue;
+                if(SkyShallowFord.Radius(a.Index,xx,zz)<1.11f||!a.Sample(xx,zz,out float h,out Vector3 n)||n.y<.65f)continue;
                 int blades=strip==0?4:3;
                 for(int k=0;k<blades;k++){
                     float spin=Rand(ref seed)*Mathf.PI*2f,dx=(Rand(ref seed)-.5f)*.13f,dz=(Rand(ref seed)-.5f)*.17f;
