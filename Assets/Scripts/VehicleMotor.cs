@@ -18,7 +18,8 @@ namespace AmiriOffroad.Native {
         readonly List<Wheel> wheels=new();readonly List<VisualWheel> visuals=new();
         sealed class Wheel {public string key;public Vector3 at;public float radius,compression,spin;}
         sealed class VisualWheel {public Wheel wheel; public Transform steer,roll;public Vector3 neutralAt;public Quaternion neutral;public bool front;}
-        public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
+        public Vector3 DriverCamera{get;private set;}=new Vector3(-.40f,1.52f,.05f);public Vector3 HoodCamera{get;private set;}=new Vector3(0,1.38f,1.10f);
+        public float WeatherGrip=1;public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
         Light[] headlights;AudioSource effects;
         Rigidbody body;LODGroup detailGroup;AudioSource idle,engine,gravel;float steer,steeringDemand;
         static readonly string[] Keys={"wheel_fr","wheel_fl","wheel_rr","wheel_rl"};
@@ -31,7 +32,7 @@ namespace AmiriOffroad.Native {
             body=gameObject.AddComponent<Rigidbody>();body.mass=2200;body.centerOfMass=new Vector3(0,.55f,0);body.automaticInertiaTensor=false;body.inertiaTensorRotation=Quaternion.identity;
             // A colliderless Rigidbody otherwise uses (1,1,1) kg*m². Match original vehicle's normalized inertia, scaled by mass.
             body.inertiaTensor=new Vector3(4780,4525,1760);body.isKinematic=true;body.useGravity=false;body.interpolation=RigidbodyInterpolation.Interpolate;body.linearDamping=.025f;body.angularDamping=.22f;body.maxAngularVelocity=3.5f;
-            var visual=Instantiate(model,transform);visual.name="Cruiser original model";OrientAndWheels(visual,true);var renderers=visual.GetComponentsInChildren<Renderer>();
+            var visual=Instantiate(model,transform);visual.name="Cruiser original model";OrientAndWheels(visual,true);MeasureCamera(visual);var renderers=visual.GetComponentsInChildren<Renderer>();
             foreach(string k in Keys)if(!wheels.Exists(w=>w.key==k))wheels.Add(new Wheel{key=k,at=new Vector3(k.EndsWith("r")?-.88f:.88f,.43f,k.Contains("_f")?1.45f:-1.35f),radius=.43f});
             if(low){var detail=Instantiate(low,transform);detail.name="Cruiser low detail";OrientAndWheels(detail,false);detailGroup=gameObject.AddComponent<LODGroup>();detailGroup.SetLODs(new[]{new LOD(.035f,renderers),new LOD(.001f,detail.GetComponentsInChildren<Renderer>())});detailGroup.RecalculateBounds();}
             idle=Loop("r_idle",.15f);engine=Loop("r_fast",0);gravel=Loop("gravel",0);
@@ -47,6 +48,17 @@ namespace AmiriOffroad.Native {
             foreach(var renderer in GetComponentsInChildren<Renderer>(true)){var mats=renderer.sharedMaterials;for(int i=0;i<mats.Length;i++){var mat=mats[i];if(!mat||!mat.HasProperty("_BaseColor"))continue;string n=mat.name.ToLowerInvariant();
                 bool isPaint=n=="material_32"||n.Contains("smallspecmap__paint")||n.Contains("roof_paint");bool isRim=n.Contains("rimmidle")||n=="material_21"||n=="1245";
                 if(!isPaint&&!isRim)continue;renderer.GetPropertyBlock(tintBlock,i);tintBlock.SetColor("_BaseColor",isPaint?paint:rim);renderer.SetPropertyBlock(tintBlock,i);tintBlock.Clear();}}
+        }
+        void MeasureCamera(GameObject visual){
+            // Same steering-wheel-centre method used by the original GLB game.
+            Bounds wheelBounds=default,carBounds=default;bool hasWheel=false,hasCar=false;
+            foreach(var r in visual.GetComponentsInChildren<Renderer>()){
+                if(!hasCar){carBounds=r.bounds;hasCar=true;}else carBounds.Encapsulate(r.bounds);
+                if(r.name.IndexOf("steering",StringComparison.OrdinalIgnoreCase)<0)continue;
+                if(!hasWheel){wheelBounds=r.bounds;hasWheel=true;}else wheelBounds.Encapsulate(r.bounds);
+            }
+            if(hasWheel)DriverCamera=transform.InverseTransformPoint(wheelBounds.center)+new Vector3(0,.30f,-.45f);
+            if(hasCar){float roof=transform.InverseTransformPoint(carBounds.max).y,front=transform.InverseTransformPoint(carBounds.center+Vector3.forward*carBounds.extents.z).z;HoodCamera=new Vector3(0,roof*.72f,Mathf.Abs(front)*.45f);}
         }
         void OrientAndWheels(GameObject visual,bool primary){
             Renderer fr=null,rr=null;foreach(var r in visual.GetComponentsInChildren<Renderer>()){string n=r.name.ToLowerInvariant();if(n.Contains("wheel_fr"))fr=r;if(n.Contains("wheel_rr"))rr=r;}
@@ -122,7 +134,7 @@ namespace AmiriOffroad.Native {
                     fx+=Vector3.Dot(Vector3.up,fw)*body.mass*9.81f/count;
                 }
                 float fy=-side*body.mass*(loose>0?4.2f:5.5f)/count-Mathf.Clamp(side*body.mass*12/count,-staticLoad*.5f,staticLoad*.5f);
-                var f=IslandTerrainPhysics.FrictionCircle(fx,fy,load*IslandTerrainPhysics.Grip(surface)*(Tuning!=null?Tuning.Grip:1.15f)*(loose>0?1+(1-pressure)*.7f:1-(1-pressure)*.1f));body.AddForceAtPosition(f.x*fw+f.y*rt,contact,ForceMode.Force);
+                var f=IslandTerrainPhysics.FrictionCircle(fx,fy,load*IslandTerrainPhysics.Grip(surface)*WeatherGrip*(Tuning!=null?Tuning.Grip:1.15f)*(loose>0?1+(1-pressure)*.7f:1-(1-pressure)*.1f));body.AddForceAtPosition(f.x*fw+f.y*rt,contact,ForceMode.Force);
                 w.spin=(w.spin+fwd*dt/Mathf.Max(.3f,w.radius)*Mathf.Rad2Deg)%360;
             }
             // Sample body corners to prevent nose/roof tunnelling without building a vast collider world.
