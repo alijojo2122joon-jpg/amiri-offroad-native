@@ -17,7 +17,7 @@ namespace AmiriOffroad.Native {
         static readonly string[] AppearanceKeys={"_PhotoQuality","_Wet","_SnowAmount"};
         readonly Island[] islands=new Island[Count];
         readonly Bridge[] bridges=new Bridge[Count-1];
-        Material terrainSource,roadSource,landMaterial,deckMaterial,stoneMaterial;
+        Material terrainSource,roadSource,landMaterial,deckMaterial,stoneMaterial,crystalMaterial;
         bool initialized;
         int bridgePhase,checkpointPhase;
         public int StageCount=>Count;
@@ -118,7 +118,7 @@ namespace AmiriOffroad.Native {
             float side=S(RoadWidth[i]+2.9f,RoadWidth[i]+17f,Mathf.Abs(x-RoadX(i,z)));
             float protectedOffset=Mathf.Abs(x-RoadX(i,z));
             scenic+=KarstHeight(i,x,zz)*S(RoadWidth[i]+8f,RoadWidth[i]+21f,protectedOffset);
-            return Mathf.Lerp(RoadY(i,z),scenic,side);
+            return SkyCrystalBasin.Sculpt(i,x,z,Mathf.Lerp(RoadY(i,z),scenic,side),protectedOffset,RoadWidth[i]);
         }
         public void Init(Material terrain,Material road){
             if(initialized)return;
@@ -128,6 +128,7 @@ namespace AmiriOffroad.Native {
             if(terrain)deckMaterial=new Material(terrain);
             else if(road)deckMaterial=new Material(road);
             if(deckMaterial){stoneMaterial=new Material(deckMaterial);stoneMaterial.SetFloat("_SkyMasonry",1);}
+            var waterTemplate=Resources.Load<Material>("Materials/SkyCrystalWater");if(waterTemplate)crystalMaterial=new Material(waterTemplate);
             initialized=true;
             ResetStage(0);
         }
@@ -219,6 +220,7 @@ namespace AmiriOffroad.Native {
                     if(landMaterial.HasProperty(k))landMaterial.SetFloat(k,value);
                     if(deckMaterial&&deckMaterial.HasProperty(k))deckMaterial.SetFloat(k,value);
                     if(stoneMaterial&&stoneMaterial.HasProperty(k))stoneMaterial.SetFloat(k,value);
+                    if(crystalMaterial&&crystalMaterial.HasProperty(k))crystalMaterial.SetFloat(k,value);
                 }
             }
         }
@@ -317,7 +319,14 @@ namespace AmiriOffroad.Native {
                 Color lush=Color.Lerp(new Color(.105f,.18f,.09f,1),new Color(.25f,.34f,.15f,1),patch);
                 Color stone=new Color(.24f,.265f,.27f,1);float rock=Mathf.Max(S(.77f,1f,r)*.75f,S(Y[i]+24f,Y[i]+65f,h)*.82f);
                 if(i==2)rock=Mathf.Max(rock,S(Y[i]+5f,Y[i]+19f,h)*.70f);
-                col.Add(Color.Lerp(lush,stone,rock));
+                Color groundColor=Color.Lerp(lush,stone,rock);
+                float shoreline=SkyCrystalBasin.Radius(i,x,z),depth=SkyCrystalBasin.Level(i)-h;
+                if(shoreline<1.10f&&depth>=-1.10f){
+                    float bank=(1-S(.92f,1.10f,shoreline))*S(-1.10f,-.18f,depth);
+                    Color pebble=Color.Lerp(new Color(.37f,.40f,.35f,1),new Color(.72f,.66f,.49f,1),patch);
+                    groundColor=Color.Lerp(groundColor,pebble,bank*.92f);
+                }
+                col.Add(groundColor);
             }
             for(int j=0;j<a.NZ-1;j++)for(int k=0;k<a.NX-1;k++){
                 int m=j*a.NX+k,b=m+a.NX,c=m+1,d=b+1;
@@ -338,6 +347,7 @@ namespace AmiriOffroad.Native {
             a.Mask.SetPixels32(px);a.Mask.Apply(false,true);
             var block=new MaterialPropertyBlock();block.SetTexture("_RoadMask",a.Mask);rend.SetPropertyBlock(block);
             CreateCliff(a,p,boundary);
+            SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes);
             CreateForest(a);
             CreateCheckpoints(a);
             SkyIslandDecor.Populate(root.transform,i,Center(i),RX[i],
@@ -424,7 +434,7 @@ namespace AmiriOffroad.Native {
                 if(trees>=(a.Index==0?90:a.Index==1?66:48))break;
                 float x=xx+(Rand(ref seed)-.5f)*5f,z=zz+(Rand(ref seed)-.5f)*5f;
                 float r=RadiusFactor(a.Index,x,z),dx=Mathf.Abs(x-RoadX(a.Index,z));
-                if(r>.93f||dx<RoadWidth[a.Index]+5.6f||Mathf.Abs(z-cz)>76f&&Mathf.Abs(x)<20f)continue;
+                if(SkyCrystalBasin.Radius(a.Index,x,z)<1.02f||r>.93f||dx<RoadWidth[a.Index]+5.6f||Mathf.Abs(z-cz)>76f&&Mathf.Abs(x)<20f)continue;
                 if(!a.Sample(x,z,out float h,out Vector3 n)||n.y<.69f)continue;
                 if(Rand(ref seed)<.10f+S(.75f,.93f,r)*.5f)continue;
                 float s=Mathf.Lerp(1.55f,2.65f,Rand(ref seed)),yaw=Rand(ref seed)*Mathf.PI*2f,tint=Rand(ref seed);
@@ -437,7 +447,7 @@ namespace AmiriOffroad.Native {
                 canopy.Add(new SkyCanopyShafts.Tree(new Vector3(x,h-.16f,z),s,species));
                 if(under<45&&Rand(ref seed)<.68f){
                     float fx=x+Mathf.Cos(yaw)*2.8f,fz=z+Mathf.Sin(yaw)*2.8f;
-                    if(Mathf.Abs(fx-RoadX(a.Index,fz))>RoadWidth[a.Index]+2.8f&&a.Sample(fx,fz,out float fh,out _)){
+                    if(SkyCrystalBasin.Radius(a.Index,fx,fz)>1.02f&&Mathf.Abs(fx-RoadX(a.Index,fz))>RoadWidth[a.Index]+2.8f&&a.Sample(fx,fz,out float fh,out _)){
                         cards.AddUnderstory(new Vector3(fx,fh-.02f,fz),yaw,tint,.95f);under++;
                     }
                 }
@@ -564,6 +574,7 @@ namespace AmiriOffroad.Native {
             if(landMaterial)Destroy(landMaterial);
             if(deckMaterial)Destroy(deckMaterial);
             if(stoneMaterial)Destroy(stoneMaterial);
+            if(crystalMaterial)Destroy(crystalMaterial);
         }
     }
 }

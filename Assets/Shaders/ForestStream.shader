@@ -2,6 +2,7 @@ Shader "Amiri/ForestStream" {
  Properties {
   _Tint("Stream water",Color)=(.19,.47,.44,1)
   _Detail("Existing wave detail",2D)="gray"{}
+  _CausticFoam("Seamless water and foam",2D)="gray"{}
  }
  SubShader {
  Tags{"RenderPipeline"="UniversalPipeline" "RenderType"="Transparent" "Queue"="Transparent+8"}
@@ -15,7 +16,7 @@ Shader "Amiri/ForestStream" {
  #pragma multi_compile_fog
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
  #include "WorldLighting.hlsl"
- TEXTURE2D(_Detail);SAMPLER(sampler_Detail);
+ TEXTURE2D(_Detail);SAMPLER(sampler_Detail);TEXTURE2D(_CausticFoam);SAMPLER(sampler_CausticFoam);
  CBUFFER_START(UnityPerMaterial)
  half4 _Tint;
  CBUFFER_END
@@ -36,11 +37,15 @@ Shader "Amiri/ForestStream" {
    half edge=pool>.5?1:1-smoothstep(.35,.5,abs(i.uv.x-.5));
    half3 bottom=lerp(half3(.055,.105,.11),_Tint.rgb,day*.80)*(pool>.5?lerp(.78,.44,shore):.85);
    half3 sky=lerp(half3(.10,.18,.24),half3(.36,.57,.60),day);
+   float2 cell=i.world.xz*.19+float2(t*.038,-t*.027)+half2(a.r,b.g)*.13;
+   half3 caustic=SAMPLE_TEXTURE2D(_CausticFoam,sampler_CausticFoam,cell).rgb;
+   bottom+=half3(.15,.23,.18)*caustic.r*day*(1-fresnel)*(.70+.30*pool);
+   foam*=lerp(.52,1,caustic.g);
    half3 c=lerp(bottom,sky,fresnel*.68);
    c=lerp(c,lerp(half3(.20,.29,.31),half3(.82,.93,.92),day),foam*.80);
    half glint=pow(saturate(dot(normalize(view+_AmiriLightDirection.xyz),n)),46);
    c+=glint*_AmiriDirectLight.rgb*.28;
-   return half4(AmiriWorldFog(c,i.fog,i.world),i.color.a*edge*(.68+.26*fresnel+.08*foam));
+   return half4(AmiriWorldFog(c,i.fog,i.world),i.color.a*edge*(.42+.48*fresnel+.18*foam));
  }
  ENDHLSL
  }

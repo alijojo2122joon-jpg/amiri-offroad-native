@@ -1,0 +1,60 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+namespace AmiriOffroad.Native {
+    // Genuine sculpted basins on the existing floating caps. The water mesh is
+    // clipped on the exact ground triangles; no full ocean or invisible floor.
+    public static class SkyCrystalBasin {
+        static readonly float[] X={-20,33,17},Z={20,0,20},RX={11,13,13},RZ={15,17,18},Water={181,199,214},Depth={3.5f,4f,4.7f};
+        static float S(float a,float b,float x){float t=Mathf.Clamp01((x-a)/(b-a));return t*t*(3-2*t);}
+        public static float Level(int i)=>Water[i];
+        public static float Radius(int i,float x,float z){
+            float nx=(x-X[i])/RX[i],nz=(z-i*300f-Z[i])/RZ[i],a=Mathf.Atan2(nz,nx);
+            return Mathf.Sqrt(nx*nx+nz*nz)/(1+.085f*Mathf.Sin(3*a+i*.8f)+.055f*Mathf.Cos(5*a-i));
+        }
+        public static float Sculpt(int i,float x,float z,float original,float roadOffset,float roadWidth){
+            float r=Radius(i,x,z);if(r>=1.42f)return original;
+            float target=Water[i]-Depth[i]*(1-S(.12f,.98f,r))+2.6f*S(.78f,1.12f,r);
+            float mask=(1-S(1.13f,1.42f,r))*S(roadWidth+5,roadWidth+11,roadOffset);
+            return Mathf.Lerp(original,target,mask);
+        }
+        static void ClipEdge(Vector3 from,Vector3 to,float level,List<Vector3> poly){
+            bool wetFrom=from.y<=level,wetTo=to.y<=level;
+            if(wetFrom!=wetTo){
+                float alpha=(level-from.y)/(to.y-from.y);
+                poly.Add(Vector3.Lerp(from,to,alpha));
+            }
+            if(wetTo)poly.Add(to);
+        }
+        public static void Create(Transform parent,int stage,List<Vector3> ground,List<int> indices,Material material,List<Mesh> owned){
+            if(!material)return;
+            var vertices=new List<Vector3>(1500);var colors=new List<Color>(1500);var uv=new List<Vector2>(1500);var n=new List<Vector3>(1500);var tris=new List<int>(2400);var poly=new List<Vector3>(4);
+            float level=Level(stage);
+            for(int j=0;j<indices.Count;j+=3){
+                Vector3 a=ground[indices[j]],b=ground[indices[j+1]],c=ground[indices[j+2]];
+                if(Mathf.Min(a.y,Mathf.Min(b.y,c.y))>=level)continue;
+                float ra=a.y<level?Radius(stage,a.x,a.z):999,rb=b.y<level?Radius(stage,b.x,b.z):999,rc=c.y<level?Radius(stage,c.x,c.z):999;
+                if(Mathf.Min(ra,Mathf.Min(rb,rc))>.95f)continue;
+                poly.Clear();ClipEdge(a,b,level,poly);ClipEdge(b,c,level,poly);ClipEdge(c,a,level,poly);
+                if(poly.Count<3)continue;
+                int first=vertices.Count;
+                foreach(Vector3 p in poly){
+                    float depth=Mathf.Max(0,level-p.y);
+                    // Water slightly above the mathematical intersection only to
+                    // avoid z-fighting. Fade animation to zero at the exact shore.
+                    vertices.Add(new Vector3(p.x,level+.022f,p.z));
+                    colors.Add(new Color(Mathf.Clamp01(depth/6),1,0,1));uv.Add(new Vector2(p.x,p.z));n.Add(Vector3.up);
+                }
+                for(int k=1;k+1<poly.Count;k++){tris.Add(first);tris.Add(first+k);tris.Add(first+k+1);}
+            }
+            if(tris.Count==0)return;
+            var mesh=new Mesh{name="Clipped crystal lagoon "+(stage+1)};
+            mesh.SetVertices(vertices);mesh.SetColors(colors);mesh.SetUVs(0,uv);mesh.SetNormals(n);mesh.SetTriangles(tris,0);
+            mesh.RecalculateBounds();var bounds=mesh.bounds;bounds.Expand(.18f);mesh.bounds=bounds;
+            mesh.UploadMeshData(true);owned.Add(mesh);
+            var go=new GameObject("Turquoise basin with shallow pebble shore");go.transform.SetParent(parent,false);
+            go.AddComponent<MeshFilter>().sharedMesh=mesh;
+            var display=go.AddComponent<MeshRenderer>();display.sharedMaterial=material;display.receiveShadows=false;display.shadowCastingMode=ShadowCastingMode.Off;
+        }
+    }
+}

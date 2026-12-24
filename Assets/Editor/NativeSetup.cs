@@ -56,6 +56,18 @@ namespace AmiriOffroad.Native.Editor {
             MaterialAsset("ForestStream","Amiri/ForestStream",new Color(.19f,.47f,.44f,1));
             MaterialAsset("ForestAtmosphere","Amiri/ForestAtmosphere",Color.white);
             MaterialAsset("CloudOcean","Amiri/CloudOcean",Color.white);
+            var crystalImporter=AssetImporter.GetAtPath("Assets/Resources/Materials/SkyWaterDetail.png") as TextureImporter;
+            if(crystalImporter!=null){crystalImporter.sRGBTexture=false;crystalImporter.wrapMode=TextureWrapMode.Repeat;crystalImporter.mipmapEnabled=true;crystalImporter.anisoLevel=2;crystalImporter.maxTextureSize=256;crystalImporter.textureCompression=TextureImporterCompression.Compressed;crystalImporter.SaveAndReimport();}
+            MaterialAsset("SkyCrystalWater","Amiri/SkyCrystalWater",Color.white);
+            var crystal=AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/SkyCrystalWater.mat");
+            var crystalDetail=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Resources/Materials/SkyWaterDetail.png");
+            if(!crystal||!crystalDetail||!ripples)throw new System.Exception("Sky crystal water textures missing");
+            crystal.SetTexture("_Ripples",ripples);crystal.SetTexture("_CausticFoam",crystalDetail);EditorUtility.SetDirty(crystal);
+            // Shared mobile river and hanging water also use the seamless packed field.
+            foreach(string matName in new[]{"ForestStream","Waterfall"}){
+                var flow=AssetDatabase.LoadAssetAtPath<Material>("Assets/Resources/Materials/"+matName+".mat");
+                if(flow&&flow.HasProperty("_CausticFoam")){flow.SetTexture("_CausticFoam",crystalDetail);EditorUtility.SetDirty(flow);}
+            }
             MaterialAsset("CoastalLimestone","Amiri/CoastalLimestone",new Color(.92f,.93f,.91f,1));
             MaterialAsset("IslandBeacon","Amiri/OriginalIslandBeacon",new Color(1,.79f,.29f,.30f));
             // Ensure imported FBX materials use a supported URP shader, keeping imported textures.

@@ -6,6 +6,7 @@ namespace AmiriOffroad.Native {
     // no collider, terrain plane or sea level below these scenic hanging falls.
     public sealed class SkyIslandDecor : MonoBehaviour {
         readonly List<Mesh> owned=new List<Mesh>();
+        Material mistMaterial;readonly List<Vector3> spray=new List<Vector3>(48);readonly List<Vector2> su=new List<Vector2>(48);readonly List<Color> sc=new List<Color>(48);readonly List<int> st=new List<int>(72);
         readonly List<Vector3> water=new List<Vector3>(650),rocks=new List<Vector3>(500),leaf=new List<Vector3>(480),pools=new List<Vector3>(100);
         readonly List<Vector2> wu=new List<Vector2>(650),ru=new List<Vector2>(500),lu=new List<Vector2>(480),pu=new List<Vector2>(100);
         readonly List<Color> wc=new List<Color>(650),rc=new List<Color>(500),lc=new List<Color>(480),pc=new List<Color>(100);
@@ -127,6 +128,23 @@ namespace AmiriOffroad.Native {
                 rows++;
             }
             Grid(wt,start,rows,Cols);
+            // Low drifting spray where each fall disappears into the cloud sea,
+            // plus a compact lip plume. Both tied to the actual fall geometry.
+            float sourceY=0;for(int k=0;k<Cols;k++)sourceY+=lipHeight[k]/Cols;
+            Spray(rim+dir*1.3f,sourceY-.4f,side,width*1.00f,3.8f,.42f);
+            Spray(rim+dir*5.2f,143,side,width*1.35f,12,.78f);
+            Spray(rim+dir*6.4f,132,dir,width*1.65f,10,.65f);
+        }
+        void Spray(Vector2 p,float y,Vector2 axis,float width,float height,float amount){
+            for(int plane=0;plane<2;plane++){
+                Vector2 side=plane==0?axis:new Vector2(-axis.y,axis.x);
+                int k=spray.Count;Vector2 left=p-side*width,right=p+side*width;
+                spray.Add(Local(left,y-height*.40f));spray.Add(Local(right,y-height*.40f));
+                spray.Add(Local(right,y+height*.60f));spray.Add(Local(left,y+height*.60f));
+                su.Add(new Vector2(0,0));su.Add(new Vector2(1,0));su.Add(new Vector2(1,1));su.Add(new Vector2(0,1));
+                for(int v=0;v<4;v++)sc.Add(new Color(1,1,1,amount));
+                st.AddRange(new[]{k,k+1,k+2,k,k+2,k+3});
+            }
         }
         void TryPool(Vector2 p,int seed){
             // Only add a tiny horizontal pool if there genuinely is a natural
@@ -210,12 +228,16 @@ namespace AmiriOffroad.Native {
                 float ang=k==0?a:b;
                 foreach(float d in new[]{-.16f,-.095f,.095f,.16f})AddVine(ang+d,stage*15+k*7+Mathf.RoundToInt(d*100+16));
             }
-            MeshPart("Cliff water flowing into clouds",water,wu,wc,wt,Resources.Load<Material>("Materials/Waterfall"));
+            var fallMaterial=Resources.Load<Material>("Materials/Waterfall");
+            MeshPart("Cliff water flowing into clouds",water,wu,wc,wt,fallMaterial);
+            if(fallMaterial){mistMaterial=new Material(fallMaterial);mistMaterial.SetFloat("_Mist",1);
+                MeshPart("Soft spray plumes at falling water",spray,su,sc,st,mistMaterial);
+            }
             MeshPart("Rim stone and hanging vines",rocks,ru,rc,rt,terrain);
             MeshPart("Trailing forest leaves",leaf,lu,lc,lt,Resources.Load<Material>("Materials/OriginalWoodland"));
             MeshPart("Natural source pools",pools,pu,pc,pt,Resources.Load<Material>("Materials/ForestStream"));
             water.Clear();wu.Clear();wc.Clear();wt.Clear();rocks.Clear();ru.Clear();rc.Clear();rt.Clear();leaf.Clear();lu.Clear();lc.Clear();lt.Clear();ln.Clear();pools.Clear();pu.Clear();pc.Clear();pt.Clear();
         }
-        void OnDestroy(){foreach(var m in owned)if(m)Destroy(m);owned.Clear();}
+        void OnDestroy(){foreach(var m in owned)if(m)Destroy(m);owned.Clear();if(mistMaterial)Destroy(mistMaterial);}
     }
 }
