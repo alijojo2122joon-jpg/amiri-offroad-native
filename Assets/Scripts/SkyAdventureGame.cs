@@ -17,7 +17,7 @@ namespace AmiriOffroad.Native {
         const string ProgressKey="amiri.sky.stage";const float WheelLock=390f;
         GameObject Child(string name){var go=new GameObject(name);go.transform.SetParent(transform,false);return go;}
         void Start(){
-            ui=new DrivingUI();ui.Weather=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.weather",1),0,5);ui.Hour=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.hour",2),0,5);ui.Page=DrivingUI.Panel.Drive;gestures=new CameraGestures();wheelImage=Resources.Load<Texture2D>("HUD/SteeringWheel");
+            ui=new DrivingUI{WeatherLocked=true};ui.Hour=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.hour",2),0,5);ui.Page=DrivingUI.Panel.Drive;gestures=new CameraGestures();wheelImage=Resources.Load<Texture2D>("HUD/SteeringWheel");
             QualitySettings.vSyncCount=0;Application.targetFrameRate=ui.FrameCap;Time.fixedDeltaTime=1f/50;Screen.sleepTimeout=SleepTimeout.NeverSleep;
             var terrain=Resources.Load<Material>("Materials/Terrain");var road=Resources.Load<Material>("Materials/Road");var water=Resources.Load<Material>("Materials/Water");
             BMWVehiclePack.PickVehicle(out var model,out var low);
@@ -33,7 +33,7 @@ namespace AmiriOffroad.Native {
             var shadowMat=Resources.Load<Material>("Materials/CarShadow");
             if(shadowMat){var obj=Child("Sky journey contact shadow");obj.AddComponent<MeshFilter>();obj.AddComponent<MeshRenderer>();obj.AddComponent<CarContactShadow>().Init(null,motor.transform,shadowMat);}
             cam.transform.position=motor.transform.position-motor.transform.forward*9+Vector3.up*4;cam.transform.LookAt(motor.transform.position+Vector3.up);
-            environment=Child("Sky journey atmosphere").AddComponent<IslandEnvironment>();environment.SkyCampaign=true;environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;environment.Init(sun,sky,terrain,road,water,motor.transform,cam);
+            environment=Child("Sky journey atmosphere").AddComponent<IslandEnvironment>();environment.SkyCampaign=true;environment.SetSkyWeather(world.StageWeather);environment.HourChoice=ui.Hour;environment.Init(sun,sky,terrain,road,water,motor.transform,cam);
             cloud=Child("Sea of clouds").AddComponent<SkyCloudSea>();cloud.Init(motor.transform,cam,124);cloud.Tint=new Color(.86f,.91f,.94f,1);
             ApplyQuality(ui.Quality<0?1:ui.Quality);ApplySettings();ShowStage();
         }
@@ -42,8 +42,8 @@ namespace AmiriOffroad.Native {
             if(cam)cam.farClipPlane=quality==0?480:quality==1?740:1100;
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)urp.renderScale=quality==0?.72f:quality==1?.84f:1f;
         }
-        void ApplySettings(){if(ui==null)return;AudioListener.volume=ui.Sound?ui.Volume:0;PodcastGameRadio.SetVolume(AudioListener.volume);Application.targetFrameRate=ui.FrameCap;if(environment){environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;PlayerPrefs.SetInt("amiri.sky.weather",ui.Weather);PlayerPrefs.SetInt("amiri.sky.hour",ui.Hour);}}
-        void ShowStage(){notice=world.StageName+"  •  "+(stage+1)+"/"+world.StageCount;noticeUntil=Time.unscaledTime+3;}
+        void ApplySettings(){if(ui==null)return;AudioListener.volume=ui.Sound?ui.Volume:0;PodcastGameRadio.SetVolume(AudioListener.volume);Application.targetFrameRate=ui.FrameCap;if(environment){environment.HourChoice=ui.Hour;PlayerPrefs.SetInt("amiri.sky.hour",ui.Hour);}}
+        void ShowStage(){if(environment)environment.SetSkyWeather(world.StageWeather);notice=world.StageName+"  •  "+(stage+1)+"/"+world.StageCount;noticeUntil=Time.unscaledTime+3;}
         void ReturnToMenu(){
             PodcastGameRadio.Suspend();
             if(gestures!=null)gestures.Save();enabled=false;if(cam)cam.enabled=false;if(motor)motor.InputSuspended=true;
@@ -73,7 +73,7 @@ namespace AmiriOffroad.Native {
         void Update(){
             if(!motor||!world)return;Layout();float dt=Time.unscaledDeltaTime;
             if(dt>.0001f){frameAverage=Mathf.Lerp(frameAverage,dt,1-Mathf.Exp(-dt*2.5f));fps=1/Mathf.Max(.001f,frameAverage);}
-            if(environment){environment.Cabin=camMode==4;environment.VehicleSpeed=motor.Speed;}motor.CabinAudio=camMode==4;
+            if(environment){environment.Cabin=camMode==4;environment.VehicleSpeed=motor.Speed;motor.BodyWetness=environment.Wet;}motor.CabinAudio=camMode==4;
             if(!paused&&!finished&&!settings&&!NativeUpdateGate.IsBlocked){
                 world.Tick(motor.transform.position);if(world.CurrentStage!=stage){stage=world.CurrentStage;PlayerPrefs.SetInt(ProgressKey,stage);PlayerPrefs.Save();ShowStage();}
                 if(world.Completed){finished=true;ClearPointers();PlayerPrefs.SetInt(ProgressKey,0);PlayerPrefs.Save();}
