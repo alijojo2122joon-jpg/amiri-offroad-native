@@ -4,7 +4,7 @@ Shader "Amiri/MobileVertexColor" {
   _Grass("Original grass",2D)="gray" {} _Soil("Original soil",2D)="gray" {} _Gravel("Original gravel",2D)="gray" {} _Rock("Original rock",2D)="gray" {} _Snow("Original snow",2D)="gray" {}
   _NGrass("Original grass normal",2D)="bump" {} _NSoil("Original soil normal",2D)="bump" {} _NGravel("Original gravel normal",2D)="bump" {} _NRock("Original rock normal",2D)="bump" {}
   _SkyPebbles("Rounded wet trail stones",2D)="gray"{} _SkyPebbleNormal("Stone relief",2D)="bump"{}
-  _SkyTrailMaskSize("Trail mask size",Float)=194
+  _SkyTrailMaskSize("Trail mask size",Float)=194 _RedCanyon("Red Canyon palette",Range(0,1))=0
   _SkyTimber("Weathered timber",Float)=0 _SkyWood("Timber grain",2D)="gray"{}
   _RoadMask("Road mask",2D)="black"{} _PhotoQuality("Photo detail level",Range(0,2))=1 _Wet("Wetness",Range(0,1))=0 _SnowAmount("Snow cover",Range(0,1))=0 _SkyMasonry("Sky bridge stone",Float)=0
  }
@@ -29,7 +29,7 @@ Shader "Amiri/MobileVertexColor" {
   TEXTURE2D(_NGravel);SAMPLER(sampler_NGravel);
   TEXTURE2D(_NRock);SAMPLER(sampler_NRock);
   CBUFFER_START(UnityPerMaterial)
-   half4 _Tint;half _PhotoQuality;half _Wet;half _SnowAmount;half _SkyMasonry;float _SkyTrailMaskSize;half _SkyTimber;
+   half4 _Tint;half _PhotoQuality;half _Wet;half _SnowAmount;half _SkyMasonry;float _SkyTrailMaskSize;half _SkyTimber;half _RedCanyon;
   CBUFFER_END
   struct A{float4 pos:POSITION;float3 normal:NORMAL;float4 color:COLOR;float2 uv:TEXCOORD0;};
   struct V{float4 pos:SV_POSITION;half4 color:COLOR;half3 norm:TEXCOORD0;half fog:TEXCOORD1;float3 world:TEXCOORD2;float2 uv:TEXCOORD3;};
@@ -178,6 +178,16 @@ Shader "Amiri/MobileVertexColor" {
      half3 grain=calibrated(SAMPLE_TEXTURE2D(_SkyWood,sampler_SkyWood,boardUV).rgb,half3(.577,.412,.299),half3(.295,.150,.080));
      half dampGloss=pow(saturate(dot(reflect(-normalize(_AmiriLightDirection.xyz),n),normalize(_WorldSpaceCameraPos.xyz-i.world))),24);
      dc=dc*grain*.73+dampGloss*.026;rel=half3(1,1,1);
+   }
+   if(_RedCanyon>.001&&i.color.a>.5){
+    // Original #c4875a / #9a5a3a soil and #b2603a / #86452c rock,
+    // keeping the existing triplanar texture and actual triangle topology.
+    half band=.84+.16*sin(i.world.y*.74+macro.r*2.6);
+    half3 earth=lerp(half3(.604,.353,.227),half3(.769,.529,.353),macro.r);
+    half3 canyonRock=lerp(half3(.525,.271,.173),half3(.698,.376,.227),macro.g)*band;
+    half3 canyon=lerp(earth,canyonRock,wr);
+    canyon=lerp(canyon,half3(.65,.38,.23)*(.82+.18*macro.r),roadMix);
+    dc=lerp(dc,canyon,_RedCanyon);rel=lerp(rel,clamp(dot(rel,half3(.25,.60,.15)),.52,1.55).xxx,_RedCanyon*.85);
    }
    half3 col=dc*rel*_Tint.rgb*AmiriWorldLight(n)*(1-.30*_Wet*i.color.a);
    col+=dc*rel*_Tint.rgb*AmiriHeadlamps(i.world,n);
