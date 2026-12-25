@@ -21,7 +21,7 @@ namespace AmiriOffroad.Native {
         readonly Bridge[] bridges=new Bridge[Count-1];
         Material terrainSource,roadSource,landMaterial,deckMaterial,stoneMaterial,crystalMaterial,timberMaterial,snowVolumeMaterial,weatherParticleMaterial;
         bool initialized;
-        int bridgePhase,checkpointPhase;float precisionHold;
+        int bridgePhase,checkpointPhase,mudPhase;float precisionHold;
         bool driverKnown;Vector3 lastDriver;
         public int StageCount=>Count;
         public static bool IsRedCanyon(int stage)=>stage>=6&&stage<=15;
@@ -77,6 +77,7 @@ namespace AmiriOffroad.Native {
         }
         public Vector3 Exit {
             get {
+                if(MudTargetFirst(CurrentStage))return GuideTo(Point(CurrentStage,islands[CurrentStage].MudGates[mudPhase]));
                 if(checkpointPhase<CheckpointCount(CurrentStage))return GuideTo(CheckpointPoint(CurrentStage,checkpointPhase));
                 if(CurrentStage<Count-1){
                     float start=CenterZ(CurrentStage)+Gate,end=CenterZ(CurrentStage+1)-Gate;
@@ -111,6 +112,16 @@ namespace AmiriOffroad.Native {
         static int PrecisionKind(int i)=>!SkyStageLayout.Added(i)?-1:(i-SkyStageLayout.OriginalCount)%3;
         static int PrecisionCount(int i)=>PrecisionKind(i)==0?3:PrecisionKind(i)==1?2:PrecisionKind(i)==2?1:0;
         static int CheckpointCount(int i)=>TrailGateCount(i)+PrecisionCount(i);
+        static bool MudStage(int i)=>i==0||i==4||SkyStageLayout.HasMud(i);
+        static float MudBegin(int i)=>CenterZ(i)+(i==0?-24f:i==4?6f:SkyStageLayout.MudBegin(i));
+        static float MudEnd(int i)=>CenterZ(i)+(i==0?-8f:i==4?25f:SkyStageLayout.MudEnd(i));
+        bool MudPending(int i)=>islands[i]!=null&&mudPhase<islands[i].MudGates.Count;
+        bool MudTargetFirst(int i){
+            if(!MudPending(i))return false;
+            // Earlier regular flags can still guide the driver to the mud entry.
+            // Once the next flag lies beyond the mud, always guide the muddy lane.
+            return (driverKnown&&lastDriver.z>=MudBegin(i)-5f)||checkpointPhase>=TrailGateCount(i)||islands[i].MudGates[mudPhase]<=CheckpointZ(i,checkpointPhase);
+        }
         static float CheckpointZ(int i,int gate){
             int step=gate-TrailGateCount(i);
             if(step<0)return CenterZ(i)+(SkyStageLayout.Added(i)?SkyStageLayout.GateZ(i,gate):i==1?(gate==0?-12f:24f):(gate==0?-28f:28f));
@@ -128,6 +139,10 @@ namespace AmiriOffroad.Native {
         }
         public string ChallengeInstruction {
             get {
+                if(MudTargetFirst(CurrentStage)){
+                    bool back=driverKnown&&lastDriver.z>islands[CurrentStage].MudGates[mudPhase]+2.5f;
+                    return (back?"RETURN - ":"")+"DRIVE THROUGH MUD "+(mudPhase+1)+"/"+islands[CurrentStage].MudGates.Count;
+                }
                 int step=checkpointPhase-TrailGateCount(CurrentStage);
                 if(step<0)return "FOLLOW TRAIL - CHECKPOINT "+(checkpointPhase+1)+"/"+TrailGateCount(CurrentStage);
                 if(checkpointPhase>=CheckpointCount(CurrentStage))return CurrentStage==Count-1?"FOLLOW TRAIL TO FINISH":"FOLLOW BRIDGE TO STAGE "+(CurrentStage+2);
@@ -240,11 +255,35 @@ namespace AmiriOffroad.Native {
             float wetSafe=S(1.36f,1.78f,SkyShallowFord.Radius(i,x,z))*S(1.32f,1.65f,SkyCrystalBasin.Radius(i,x,z));
             float weight=HazardWeight(i,z)*(1-S(w+.35f,w+3.4f,Mathf.Abs(dx)))*wetSafe;
             float severity=SkyStageLayout.Added(i)?SkyStageLayout.Roughness(i):i==5?1.08f:1+.095f*i;
-            float bump=.105f*Mathf.Sin(zz*.91f+dx*.90f+i)+.085f*Mathf.Sin(zz*.48f-dx*1.3f+i*.7f)+.10f*Mathf.Cos(zz*.63f+dx*.83f);
-            float rut=-.16f*Mathf.Exp(-Mathf.Pow((Mathf.Abs(dx)-.86f)/.75f,2));
+            // Larger but still bounded rolling hummocks and depressions. Do not
+            // increase shoulder drop, road grade transitions, water or bridge seams.
+            float grade=Mathf.Abs(RoadY(i,z+.5f)-RoadY(i,z-.5f))/LaneProjection(i,z);
+            float extra=1-S(.18f,.34f,grade);
+            float bump=(.105f+.030f*extra)*Mathf.Sin(zz*.91f+dx*.90f+i)+(.085f+.025f*extra)*Mathf.Sin(zz*.48f-dx*1.3f+i*.7f)+(.10f+.025f*extra)*Mathf.Cos(zz*.63f+dx*.83f);
+            float rut=-(.16f+.045f*extra)*Mathf.Exp(-Mathf.Pow((Mathf.Abs(dx)-.86f)/.75f,2));
             float camber=.18f*Mathf.Sin(zz*.16f+i*.8f)*Mathf.Clamp(dx/Mathf.Max(1,w),-1,1);
             float shoulder=-.56f*S(w-.28f,w+1.55f,Mathf.Abs(dx));
             return weight*severity*(bump+rut+camber+shoulder);
+        }
+        static float LaneProjection(int i,float z){
+            float tangent=RoadX(i,z+.5f)-RoadX(i,z-.5f);
+            return Mathf.Sqrt(1+tangent*tangent);
+        }
+        static float MudHalfWidth(int i,float z){
+            float projection=LaneProjection(i,z);
+            // Express mud in perpendicular road metres, not X-coordinate metres;
+            // on curves the whole visible driving lane must remain muddy.
+            return Mathf.Max(2.95f,TrailWidth(i,z)/projection+.80f)*projection;
+        }
+        static float MudShoulder(int i,float x,float z){
+            if(!MudStage(i))return 0;
+            float projection=LaneProjection(i,z),offset=Mathf.Abs(x-RoadX(i,z))/projection;
+            float edge=MudHalfWidth(i,z)/projection;
+            float along=S(MudBegin(i)-5f,MudBegin(i)+2f,z)*(1-S(MudEnd(i)-2f,MudEnd(i)+5f,z));
+            float bank=S(edge+.55f,edge+2.45f,offset)*(1-S(edge+3.20f,edge+6.50f,offset));
+            float wetSafe=S(1.36f,1.78f,SkyShallowFord.Radius(i,x,z))*S(1.32f,1.65f,SkyCrystalBasin.Radius(i,x,z));
+            // Visible natural berms and broken rocky shoulder, same sampled cap.
+            return along*bank*wetSafe*(1.50f+.45f*Mathf.Sin(z*.47f+i)+.18f*Mathf.Cos(x*.63f));
         }
         // Two deliberately muddy inclines, early and late in the campaign.
         // Geometry itself climbs; the soft layer is placed on the same mesh.
@@ -271,7 +310,7 @@ namespace AmiriOffroad.Native {
             scenic+=KarstHeight(i,x,zz)*S(width+8f,width+21f,protectedOffset);
             float ridge=SkyRidgeFeature.Sculpt(i,x,z,Mathf.Lerp(RoadY(i,z),scenic,side),RoadX(i,z),width);
             float basin=SkyCrystalBasin.Sculpt(i,x,z,ridge,protectedOffset,width);
-            return SkyShallowFord.Sculpt(i,x,z,basin)+RoughTrail(i,x,z)+MudRamp(i,x,z);
+            return SkyShallowFord.Sculpt(i,x,z,basin)+RoughTrail(i,x,z)+MudRamp(i,x,z)+MudShoulder(i,x,z);
         }
         public void Init(Material terrain,Material road){
             if(initialized)return;
@@ -355,7 +394,7 @@ namespace AmiriOffroad.Native {
         // On normal progression, the following world is prepared on approach.
         public void ResetStage(int index){
             if(!initialized)return;
-            CurrentStage=Mathf.Clamp(index,0,Count-1);bridgePhase=0;checkpointPhase=0;precisionHold=0;driverKnown=false;Completed=false;
+            CurrentStage=Mathf.Clamp(index,0,Count-1);bridgePhase=0;checkpointPhase=0;mudPhase=0;precisionHold=0;driverKnown=false;Completed=false;
             // Dispose unrelated islands before creating a reset destination, so
             // a long campaign can never accumulate a third loaded cap.
             RetireUnused(false);
@@ -388,6 +427,38 @@ namespace AmiriOffroad.Native {
                 checkpointPhase=TrailGateCount(i);precisionHold=0;
             }
         }
+        // Progress each real muddy section in order; off-lane grass cannot
+        // satisfy these samples. Missing a section is recoverable by driving back.
+        static bool MudFootprint(Island a,float x,float z){
+            if(a.Mud==null||!a.Mud.Sample(x,z,out float center,out _,out _)||center<.075f)return false;
+            float tangent=RoadX(a.Index,z+.5f)-RoadX(a.Index,z-.5f),norm=Mathf.Sqrt(1+tangent*tangent);
+            for(int side=-1;side<=1;side+=2){
+                float dx=side*.94f/norm,dz=-side*.94f*tangent/norm;
+                if(!a.Mud.Sample(x+dx,z+dz,out float depth,out _,out _)||depth<.075f)return false;
+            }
+            return true;
+        }
+        static void PrepareMudGates(Island a,float begin,float end){
+            // Verify every authored gate against the built physical mud, rather
+            // than requiring a location where water or a steep slope removed it.
+            // Sample closely enough that the driver must actually travel the strip.
+            int count=Mathf.Max(3,Mathf.CeilToInt((end-begin-4.8f)/2.25f)+1);
+            for(int n=0;n<count;n++){
+                float target=Mathf.Lerp(begin+2.4f,end-2.4f,n/(count-1f));
+                for(int probe=0;probe<=6;probe++){
+                    float z=target+(probe==0?0:(probe%2==0?1:-1)*((probe+1)/2)*.20f);
+                    if(a.MudGates.Count>0&&z<=a.MudGates[a.MudGates.Count-1]+1.20f)continue;
+                    if(MudFootprint(a,RoadX(a.Index,z),z)){a.MudGates.Add(z);break;}
+                }
+            }
+        }
+        void MudGateAt(Vector3 p,VehicleMotor vehicle){
+            int i=CurrentStage;Island a=islands[i];
+            if(!vehicle||vehicle.GroundedWheels<2||!MudPending(i))return;
+            if(!a.Sample(p.x,p.z,out float ground,out _)||Mathf.Abs(p.y-ground)>=3f)return;
+            while(MudPending(i)&&Mathf.Abs(p.z-a.MudGates[mudPhase])<1.35f
+                &&Mathf.Abs(p.x-RoadX(i,p.z))<1.15f*LaneProjection(i,p.z)&&MudFootprint(a,p.x,p.z))mudPhase++;
+        }
         void BridgeGateAt(Bridge b,Vector3 player){
             if(player.z<b.Start-5f){bridgePhase=0;return;}
             if(!b.Sample(player.x,player.z,out float dh,out _)||Mathf.Abs(player.y-dh)>=7f)return;
@@ -412,13 +483,16 @@ namespace AmiriOffroad.Native {
             if(i<Count-1&&player.z>CenterZ(i)-34f){EnsureBridge(i);EnsureIsland(i+1);}
             // Sweep ordinary gates only. Actual signed speed, alignment, wheel
             // contact and parking hold are still required for every precision gate.
-            for(int k=1;k<=steps;k++)TrailGateAt(Vector3.Lerp(previous,player,k/(float)steps));
-            if(checkpointPhase>=TrailGateCount(i)&&checkpointPhase<CheckpointCount(i)){
+            for(int k=1;k<=steps;k++){
+                Vector3 p=Vector3.Lerp(previous,player,k/(float)steps);
+                TrailGateAt(p);MudGateAt(p,vehicle);
+            }
+            if(!MudPending(i)&&checkpointPhase>=TrailGateCount(i)&&checkpointPhase<CheckpointCount(i)){
                 Vector3 cp=CheckpointPoint(i,checkpointPhase);
                 if(PrecisionPassed(player,vehicle,cp)){checkpointPhase++;precisionHold=0;}
             }
             if(i==Count-1){
-                if(checkpointPhase<CheckpointCount(i))return;
+                if(MudPending(i)||checkpointPhase<CheckpointCount(i))return;
                 Vector3 goal=Point(i,CenterZ(i)+68f);
                 for(int k=1;k<=steps;k++){
                     Vector3 p=Vector3.Lerp(previous,player,k/(float)steps);
@@ -430,14 +504,14 @@ namespace AmiriOffroad.Native {
             // A bridge can only be completed by traversing the sampled real deck
             // end-to-end. Regular flags do not prevent legitimate crossing; added
             // precision maneuvers remain required before the bridge crossing starts.
-            if(PrecisionCount(i)>0&&checkpointPhase<CheckpointCount(i)){bridgePhase=0;return;}
+            if(MudPending(i)||(PrecisionCount(i)>0&&checkpointPhase<CheckpointCount(i))){bridgePhase=0;return;}
             for(int k=1;k<=steps;k++){
                 Vector3 p=Vector3.Lerp(previous,player,k/(float)steps);
                 BridgeGateAt(b,p);
                 // Use the entire supported incoming road rather than a fragile
                 // 20m trigger window. Require the three actual deck zones first.
                 if(bridgePhase==3&&p.z>=b.End+4f&&p.z<=CenterZ(i+1)+48f&&OnLane(i+1,p,1.6f)){
-                    CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;precisionHold=0;RetireUnused();
+                    CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;mudPhase=0;precisionHold=0;RetireUnused();
                     break;
                 }
             }
@@ -494,7 +568,7 @@ namespace AmiriOffroad.Native {
             public bool[] V;
             public GameObject Root;
             public Texture2D Mask;
-            public SkyRidgeFeature.Boardwalk Deck;public SkyMudField Mud;
+            public SkyRidgeFeature.Boardwalk Deck;public SkyMudField Mud;public readonly List<float> MudGates=new List<float>();
             public readonly List<Mesh> Meshes=new List<Mesh>();
             bool WetVertex(int vertex,bool ford,float level){
                 if(H[vertex]>=level)return false;
@@ -647,11 +721,12 @@ namespace AmiriOffroad.Native {
             a.Deck=SkyRidgeFeature.CreateBoardwalk(root.transform,i,timberMaterial,z=>RoadX(i,z),z=>RoadY(i,z),a.Meshes);
             SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes);
             SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes,true);
-            if(i==0||i==4||SkyStageLayout.HasMud(i)){
+            if(MudStage(i)){
                 var mud=new GameObject("Deep cohesive mud on uphill track");mud.transform.SetParent(root.transform,false);
                 a.Mud=mud.AddComponent<SkyMudField>();
-                float begin=CenterZ(i)+(i==0?-24f:i==4?6f:SkyStageLayout.MudBegin(i)),end=CenterZ(i)+(i==0?-8f:i==4?25f:SkyStageLayout.MudEnd(i));
-                a.Mud.Init(this,landMaterial,begin,end,i==0?2.48f:2.55f,z=>RoadX(i,z),92771+i*1703);
+                float begin=MudBegin(i),end=MudEnd(i);
+                a.Mud.Init(this,landMaterial,begin,end,2.95f,z=>RoadX(i,z),92771+i*1703,z=>MudHalfWidth(i,z));
+                PrepareMudGates(a,begin,end);
             }
             CreateForest(a);
             if(!IsSnowy(i)&&!IsRedCanyon(i))CreateTrailGrass(a);
@@ -888,23 +963,26 @@ namespace AmiriOffroad.Native {
         }
         void CreateCheckpoints(Island a){
             var p=new List<Vector3>();var t=new List<int>();var c=new List<Color>();
-            for(int gate=0;gate<CheckpointCount(a.Index);gate++){
-                float z=CheckpointZ(a.Index,gate),x=CheckpointX(a.Index,gate);bool precision=gate>=TrailGateCount(a.Index);
+            int regular=CheckpointCount(a.Index),mudMarkers=a.MudGates.Count>1?2:a.MudGates.Count;
+            for(int gate=0;gate<regular+mudMarkers;gate++){
+                bool mud=gate>=regular,precision=!mud&&gate>=TrailGateCount(a.Index);
+                float z=mud?a.MudGates[gate==regular?0:a.MudGates.Count-1]:CheckpointZ(a.Index,gate);
+                float x=mud?RoadX(a.Index,z):CheckpointX(a.Index,gate);
                 for(int side=-1;side<=1;side+=2){
-                    float px=x+side*(precision?1.65f:a.Deck!=null?a.Deck.HalfWidth-.20f:TrailWidth(a.Index,z)+.9f);
+                    float px=x+side*(mud?MudHalfWidth(a.Index,z)+.45f:precision?1.65f:a.Deck!=null?a.Deck.HalfWidth-.20f:TrailWidth(a.Index,z)+.9f);
                     if(!a.Sample(px,z,out float h,out _))continue;
                     float h0=h-.04f,h1=h+(precision?1.25f:3.4f),half=precision?.18f:.13f;
-                    if(deckMaterial)SkyScenicCollision.Box(a.Root.transform,new Vector3(px,(h0+h1)*.5f,z),new Vector3(half*2,h1-h0,half*2));
+                    if(!mud&&deckMaterial)SkyScenicCollision.Box(a.Root.transform,new Vector3(px,(h0+h1)*.5f,z),new Vector3(half*2,h1-h0,half*2));
                     int k=p.Count;
                     p.Add(new Vector3(px-half,h0,z-half));p.Add(new Vector3(px+half,h0,z-half));p.Add(new Vector3(px+half,h0,z+half));p.Add(new Vector3(px-half,h0,z+half));
                     p.Add(new Vector3(px-half,h1,z-half));p.Add(new Vector3(px+half,h1,z-half));p.Add(new Vector3(px+half,h1,z+half));p.Add(new Vector3(px-half,h1,z+half));
-                    Color marker=precision?(PrecisionKind(a.Index)==1&&gate-TrailGateCount(a.Index)==1?new Color(.12f,.55f,.94f,0):new Color(.98f,.50f,.07f,0)):new Color(.35f,.22f,.13f,0);for(int m=0;m<8;m++)c.Add(marker);
+                    Color marker=mud?new Color(.52f,.28f,.075f,0):precision?(PrecisionKind(a.Index)==1&&gate-TrailGateCount(a.Index)==1?new Color(.12f,.55f,.94f,0):new Color(.98f,.50f,.07f,0)):new Color(.35f,.22f,.13f,0);for(int m=0;m<8;m++)c.Add(marker);
                     t.AddRange(new[]{k,k+4,k+1,k+1,k+4,k+5,k+1,k+5,k+2,k+2,k+5,k+6,k+2,k+6,k+3,k+3,k+6,k+7,k+3,k+7,k,k,k+7,k+4,k+4,k+7,k+5,k+5,k+7,k+6});
                     // Brass/cyan pennants flank the gate, never spanning the road.
                     int f=p.Count;float endX=px+side*.92f;
                     p.Add(new Vector3(px,h1-.12f,z));p.Add(new Vector3(endX,h1-.62f,z));p.Add(new Vector3(px,h1-1.10f,z));
                     p.Add(new Vector3(px,h1-.12f,z-.035f));p.Add(new Vector3(endX,h1-.62f,z-.035f));p.Add(new Vector3(px,h1-1.10f,z-.035f));
-                    Color flag=precision?new Color(.97f,.95f,.83f,0):gate==0?new Color(.98f,.73f,.16f,0):new Color(.22f,.76f,.76f,0);
+                    Color flag=mud?new Color(.99f,.45f,.10f,0):precision?new Color(.97f,.95f,.83f,0):gate==0?new Color(.98f,.73f,.16f,0):new Color(.22f,.76f,.76f,0);
                     for(int m=0;m<6;m++)c.Add(flag);
                     t.AddRange(new[]{f,f+1,f+2,f+3,f+5,f+4});
                 }
