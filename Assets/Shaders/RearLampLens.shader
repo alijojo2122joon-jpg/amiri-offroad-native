@@ -4,7 +4,8 @@ Shader "Amiri/RearLampLens" {
  Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry+10" }
  Pass {
   Name "RearLens" Tags { "LightMode"="UniversalForward" }
-  Cull Off ZWrite On ZTest LEqual
+  // A tiny depth-buffer bias avoids coplanar fighting, not a world-space shift.
+  Cull Off ZWrite Off ZTest LEqual Offset -1, -1
   HLSLPROGRAM
   #pragma vertex vert
   #pragma fragment frag
