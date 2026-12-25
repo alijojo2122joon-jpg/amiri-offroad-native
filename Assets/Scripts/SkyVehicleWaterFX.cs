@@ -144,8 +144,10 @@ namespace AmiriOffroad.Native {
                 for(int i=0;i<4;i++)if(wet[i]&&force[i]>.075f)DrawSheet(wheel[i],force[i],dir,right,Vector3.Dot(wheel[i]-motor.transform.position,right)<0?-1:1,now,q);
                 if(leadCount>=2&&leadForce>.12f)DrawBow(lead,leadForce/leadCount,dir,right,now,q);
                 for(int i=0;i<runoff.Length;i++)if(runoff[i].live)DrawRunoff(i,now,q);
+                // Nothing is rendered when dry; avoid touching native mesh buffers until the next visible wake.
+                if(tris.Count==0){display.enabled=false;return;}
                 mesh.Clear(false);mesh.SetVertices(pos);mesh.SetUVs(0,uv);mesh.SetColors(col);mesh.SetTriangles(tris,0,false);mesh.RecalculateNormals();mesh.RecalculateBounds();
-                display.enabled=tris.Count>0;
+                display.enabled=true;
             }
         }
         // Only real shallow-water exit events generate the outflow sheet.
