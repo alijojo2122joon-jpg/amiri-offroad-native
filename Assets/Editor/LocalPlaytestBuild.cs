@@ -10,7 +10,7 @@ namespace AmiriOffroad.Native.Editor {
     // Laptop-only candidate: never replaces the signed public test release.
     public static class LocalPlaytestBuild {
         const string LocalId = "com.amiri.offroadnative.localtest";
-        const string Output = "Builds/AmiriOffroad-LocalTest-v23.apk";
+        const string Output = "Builds/AmiriOffroad-LocalTest-v24.apk";
 
         [MenuItem("Amiri Offroad/3. Build independent local test APK")]
         public static void Build() {
@@ -27,8 +27,8 @@ namespace AmiriOffroad.Native.Editor {
             try {
                 PlayerSettings.SetApplicationIdentifier(target, LocalId);
                 PlayerSettings.productName = "Amiri Offroad Local Test";
-                PlayerSettings.bundleVersion = "0.23-local-test";
-                PlayerSettings.Android.bundleVersionCode = 23;
+                PlayerSettings.bundleVersion = "0.24-local-test";
+                PlayerSettings.Android.bundleVersionCode = 24;
                 PlayerSettings.Android.useCustomKeystore = false;
                 EditorUserBuildSettings.buildAppBundle = false;
                 Directory.CreateDirectory("Builds");
