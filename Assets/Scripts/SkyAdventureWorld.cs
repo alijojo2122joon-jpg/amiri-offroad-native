@@ -21,7 +21,7 @@ namespace AmiriOffroad.Native {
         readonly Bridge[] bridges=new Bridge[Count-1];
         Material terrainSource,roadSource,landMaterial,deckMaterial,stoneMaterial,crystalMaterial,timberMaterial,snowVolumeMaterial,weatherParticleMaterial;
         bool initialized;
-        int bridgePhase,checkpointPhase;
+        int bridgePhase,checkpointPhase;float precisionHold;
         public int StageCount=>Count;
         static readonly string[] StageNames={"MISTY FOREST","CLIFF WALK","ANCIENT RISE","HANGING PASS","WILD RIVER","FROZEN SUMMIT"};
         public string StageName=>SkyStageLayout.Added(CurrentStage)?SkyStageLayout.Name(CurrentStage):StageNames[Mathf.Clamp(CurrentStage,0,SkyStageLayout.OriginalCount-1)];
@@ -73,14 +73,56 @@ namespace AmiriOffroad.Native {
         }
         public Vector3 Exit {
             get {
-                if(checkpointPhase<CheckpointCount(CurrentStage))return Point(CurrentStage,CheckpointZ(CurrentStage,checkpointPhase));
+                if(checkpointPhase<CheckpointCount(CurrentStage))return CheckpointPoint(CurrentStage,checkpointPhase);
                 if(CurrentStage<Count-1)return Point(CurrentStage+1,CenterZ(CurrentStage+1)-Gate+7f);
                 return Point(CurrentStage,CenterZ(CurrentStage)+68f);
             }
         }
         static float CenterZ(int i)=>i*300f;
-        static int CheckpointCount(int i)=>SkyStageLayout.Added(i)?SkyStageLayout.GateCount(i):2;
-        static float CheckpointZ(int i,int gate)=>CenterZ(i)+(SkyStageLayout.Added(i)?SkyStageLayout.GateZ(i,gate):i==1?(gate==0?-12f:24f):(gate==0?-28f:28f));
+        // Add authored driving-school maneuvers after the original route gates,
+        // on the broad northern apron. Keep every original checkpoint and bridge.
+        static int TrailGateCount(int i)=>SkyStageLayout.Added(i)?SkyStageLayout.GateCount(i):2;
+        static int PrecisionKind(int i)=>!SkyStageLayout.Added(i)?-1:(i-SkyStageLayout.OriginalCount)%3;
+        static int PrecisionCount(int i)=>PrecisionKind(i)==0?3:PrecisionKind(i)==1?2:PrecisionKind(i)==2?1:0;
+        static int CheckpointCount(int i)=>TrailGateCount(i)+PrecisionCount(i);
+        static float CheckpointZ(int i,int gate){
+            int step=gate-TrailGateCount(i);
+            if(step<0)return CenterZ(i)+(SkyStageLayout.Added(i)?SkyStageLayout.GateZ(i,gate):i==1?(gate==0?-12f:24f):(gate==0?-28f:28f));
+            int kind=PrecisionKind(i);
+            return CenterZ(i)+(kind==0?54f+step*10f:kind==1?(step==0?74f:59f):68f);
+        }
+        static float CheckpointX(int i,int gate){
+            int step=gate-TrailGateCount(i);float z=CheckpointZ(i,gate);
+            return RoadX(i,z)+(step>=0&&PrecisionKind(i)==0?(step%2==0?1.2f:-1.2f):0);
+        }
+        Vector3 CheckpointPoint(int i,int gate){
+            float z=CheckpointZ(i,gate),x=CheckpointX(i,gate),y=RoadY(i,z);
+            if(islands[i]!=null&&islands[i].Sample(x,z,out float h,out _))y=h;
+            return new Vector3(x,y,z);
+        }
+        public string ChallengeInstruction {
+            get {
+                int step=checkpointPhase-TrailGateCount(CurrentStage);
+                if(step<0||checkpointPhase>=CheckpointCount(CurrentStage))return "";
+                int kind=PrecisionKind(CurrentStage);
+                return kind==0?"SLOW SLALOM "+(step+1)+"/3":kind==1?(step==0?"DRIVE TO FAR GATE":"REVERSE TO BLUE GATE"):"PARK AND HOLD";
+            }
+        }
+        bool PrecisionPassed(Vector3 player,VehicleMotor vehicle,Vector3 cp){
+            if(!vehicle)return false;
+            int kind=PrecisionKind(CurrentStage),step=checkpointPhase-TrailGateCount(CurrentStage);
+            Vector3 flat=Vector3.ProjectOnPlane(vehicle.transform.forward,Vector3.up).normalized;
+            float signed=vehicle.Speed,actual=vehicle.WaterMotion.magnitude;
+            float tangent=RoadX(CurrentStage,cp.z+.5f)-RoadX(CurrentStage,cp.z-.5f);
+            Vector3 lane=new Vector3(tangent,0,1).normalized;
+            bool aligned=Vector3.Dot(flat,lane)>(kind==0?.65f:.88f);
+            bool inside=Mathf.Abs(player.x-cp.x)<.90f&&Mathf.Abs(player.z-cp.z)<1.35f&&aligned&&vehicle.GroundedWheels>=3
+                &&islands[CurrentStage].Sample(player.x,player.z,out float ground,out _)&&Mathf.Abs(player.y-ground)<3f;
+            if(kind==0)return inside&&signed>.15f&&actual<3.6f;
+            if(kind==1)return inside&&actual<3.6f&&(step==0?signed>.15f:signed<-.15f);
+            if(inside&&actual<.18f)precisionHold+=Mathf.Min(.1f,Time.deltaTime);else precisionHold=0;
+            return precisionHold>=.8f;
+        }
         // Spatially bounded samples are independent of campaign length.
         static int CandidateIsland(float z)=>Mathf.Clamp(Mathf.RoundToInt(z/300f),0,Count-1);
         static int CandidateBridge(float z)=>Mathf.Clamp(Mathf.FloorToInt(z/300f),0,Count-2);
@@ -283,7 +325,7 @@ namespace AmiriOffroad.Native {
         // On normal progression, the following world is prepared on approach.
         public void ResetStage(int index){
             if(!initialized)return;
-            CurrentStage=Mathf.Clamp(index,0,Count-1);bridgePhase=0;checkpointPhase=0;Completed=false;
+            CurrentStage=Mathf.Clamp(index,0,Count-1);bridgePhase=0;checkpointPhase=0;precisionHold=0;Completed=false;
             // Dispose unrelated islands before creating a reset destination, so
             // a long campaign can never accumulate a third loaded cap.
             RetireUnused(false);
@@ -295,14 +337,16 @@ namespace AmiriOffroad.Native {
             for(int i=0;i<Count-1;i++)
                 if(bridges[i]!=null&&(!keepNext||i!=CurrentStage)){bridges[i].Dispose();bridges[i]=null;}
         }
-        public void Tick(Vector3 player){
+        public void Tick(Vector3 player,VehicleMotor vehicle=null){
             if(!initialized)return;
             SyncAppearance();
             if(Completed)return;
             if(checkpointPhase<CheckpointCount(CurrentStage)){
-                Vector3 cp=Point(CurrentStage,CheckpointZ(CurrentStage,checkpointPhase));
-                if(Mathf.Abs(player.z-cp.z)<6.5f&&Mathf.Abs(player.x-cp.x)<(SkyStageLayout.Added(CurrentStage)?TrailWidth(CurrentStage,cp.z):RoadWidth[CurrentStage])+1.25f
-                    &&islands[CurrentStage].Sample(player.x,player.z,out float ch,out _)&&Mathf.Abs(player.y-ch)<6f)checkpointPhase++;
+                Vector3 cp=CheckpointPoint(CurrentStage,checkpointPhase);
+                bool passed=checkpointPhase>=TrailGateCount(CurrentStage)?PrecisionPassed(player,vehicle,cp):
+                    Mathf.Abs(player.z-cp.z)<6.5f&&Mathf.Abs(player.x-cp.x)<(SkyStageLayout.Added(CurrentStage)?TrailWidth(CurrentStage,cp.z):RoadWidth[CurrentStage])+1.25f
+                    &&islands[CurrentStage].Sample(player.x,player.z,out float ch,out _)&&Mathf.Abs(player.y-ch)<6f;
+                if(passed){checkpointPhase++;precisionHold=0;}
             }
             if(CurrentStage==Count-1){
                 if(checkpointPhase<CheckpointCount(CurrentStage))return;
@@ -329,7 +373,7 @@ namespace AmiriOffroad.Native {
                 &&Mathf.Abs(player.x-RoadX(i+1,player.z))<RoadWidth[i+1]+1.6f
                 &&islands[i+1]!=null&&islands[i+1].Sample(player.x,player.z,out float ah,out _)
                 &&Mathf.Abs(player.y-ah)<7f){
-                CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;RetireUnused();
+                CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;precisionHold=0;RetireUnused();
             }
         }
         void ApplyLocalWeather(GameObject root,float wet,float snow){
@@ -728,21 +772,21 @@ namespace AmiriOffroad.Native {
         void CreateCheckpoints(Island a){
             var p=new List<Vector3>();var t=new List<int>();var c=new List<Color>();
             for(int gate=0;gate<CheckpointCount(a.Index);gate++){
-                float z=CheckpointZ(a.Index,gate),x=RoadX(a.Index,z);
+                float z=CheckpointZ(a.Index,gate),x=CheckpointX(a.Index,gate);bool precision=gate>=TrailGateCount(a.Index);
                 for(int side=-1;side<=1;side+=2){
-                    float px=x+side*(a.Deck!=null?a.Deck.HalfWidth-.20f:TrailWidth(a.Index,z)+.9f);
+                    float px=x+side*(precision?1.65f:a.Deck!=null?a.Deck.HalfWidth-.20f:TrailWidth(a.Index,z)+.9f);
                     if(!a.Sample(px,z,out float h,out _))continue;
-                    float h0=h-.04f,h1=h+3.4f,half=.13f;
+                    float h0=h-.04f,h1=h+(precision?1.25f:3.4f),half=precision?.18f:.13f;
                     int k=p.Count;
                     p.Add(new Vector3(px-half,h0,z-half));p.Add(new Vector3(px+half,h0,z-half));p.Add(new Vector3(px+half,h0,z+half));p.Add(new Vector3(px-half,h0,z+half));
                     p.Add(new Vector3(px-half,h1,z-half));p.Add(new Vector3(px+half,h1,z-half));p.Add(new Vector3(px+half,h1,z+half));p.Add(new Vector3(px-half,h1,z+half));
-                    Color marker=new Color(.35f,.22f,.13f,0);for(int m=0;m<8;m++)c.Add(marker);
+                    Color marker=precision?(PrecisionKind(a.Index)==1&&gate-TrailGateCount(a.Index)==1?new Color(.12f,.55f,.94f,0):new Color(.98f,.50f,.07f,0)):new Color(.35f,.22f,.13f,0);for(int m=0;m<8;m++)c.Add(marker);
                     t.AddRange(new[]{k,k+4,k+1,k+1,k+4,k+5,k+1,k+5,k+2,k+2,k+5,k+6,k+2,k+6,k+3,k+3,k+6,k+7,k+3,k+7,k,k,k+7,k+4,k+4,k+7,k+5,k+5,k+7,k+6});
                     // Brass/cyan pennants flank the gate, never spanning the road.
                     int f=p.Count;float endX=px+side*.92f;
                     p.Add(new Vector3(px,h1-.12f,z));p.Add(new Vector3(endX,h1-.62f,z));p.Add(new Vector3(px,h1-1.10f,z));
                     p.Add(new Vector3(px,h1-.12f,z-.035f));p.Add(new Vector3(endX,h1-.62f,z-.035f));p.Add(new Vector3(px,h1-1.10f,z-.035f));
-                    Color flag=gate==0?new Color(.98f,.73f,.16f,0):new Color(.22f,.76f,.76f,0);
+                    Color flag=precision?new Color(.97f,.95f,.83f,0):gate==0?new Color(.98f,.73f,.16f,0):new Color(.22f,.76f,.76f,0);
                     for(int m=0;m<6;m++)c.Add(flag);
                     t.AddRange(new[]{f,f+1,f+2,f+3,f+5,f+4});
                 }
