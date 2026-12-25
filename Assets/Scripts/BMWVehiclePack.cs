@@ -113,7 +113,16 @@ namespace AmiriOffroad.Native {
                     bool trans=clear||mode==1,clip=mode==2;
                     bool lamp=key=="headlight"||key=="taillight"||key=="midbrakelight";
                     var mat=new Material(trans?glass:lit){name=name};newObjects.Add(mat);
-                    if(paint){color=new Color(.045f,.055f,.068f,1);metallic=key=="bodyblack"?.38f:.80f;rough=.22f;}
+                    if(paint){color=new Color(.045f,.055f,.068f,1);metallic=key=="bodyblack"?.19f:.27f;rough=.56f;
+                        // Retain the source albedo and real body geometry. Never
+                        // inherit a relief/gloss map from the generic template.
+                        foreach(string property in new[]{"_BumpMap","_ParallaxMap","_DetailNormalMap","_MetallicGlossMap"})
+                            if(mat.HasProperty(property))mat.SetTexture(property,null);
+                        foreach(string property in new[]{"_BumpScale","_Parallax","_DetailNormalMapScale","_SmoothnessTextureChannel","_ClearCoatMask"})
+                            if(mat.HasProperty(property))mat.SetFloat(property,0);
+                        foreach(string keyword in new[]{"_NORMALMAP","_PARALLAXMAP","_METALLICSPECGLOSSMAP","_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A","_CLEARCOAT","_CLEARCOATMAP"})
+                            mat.DisableKeyword(keyword);
+                    }
                     if(clear){color.a=key=="headlightglass"?.28f:.40f;metallic=.08f;rough=.14f;}
                     mat.SetColor("_BaseColor",color);mat.SetTexture("_BaseMap",map>=0?tex[map]:Texture2D.whiteTexture);
                     mat.SetFloat("_Metallic",Mathf.Clamp01(metallic));mat.SetFloat("_Smoothness",Mathf.Clamp01(1-rough));mat.SetFloat("_Cull",both?0:2);
