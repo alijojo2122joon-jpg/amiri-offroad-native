@@ -6,3 +6,7 @@
 UserSettings/
 *.csproj
 *.sln
+
+# Private, locally bundled radio audio must never be pushed to the public source repository.
+/Assets/StreamingAssets/Radio/
+/Assets/StreamingAssets/Radio.meta
