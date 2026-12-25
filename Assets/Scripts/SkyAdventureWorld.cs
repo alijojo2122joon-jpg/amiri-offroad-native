@@ -558,16 +558,24 @@ namespace AmiriOffroad.Native {
             const int M=386;
             a.Mask=new Texture2D(M,M,TextureFormat.RGBA32,false,true){name="Sky trail mask "+i,wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
             var px=new Color32[M*M];
-            for(int j=0;j<M;j++)for(int k=0;k<M;k++){
-                float u=(k+.5f-1f)/(M-2f),vv=(j+.5f-1f)/(M-2f);
-                float x=a.MinX+(a.NX-1)*Grid*u,z=a.MinZ+(a.NZ-1)*Grid*vv;
-                float dx=Mathf.Abs(x-RoadX(i,z)),w=TrailWidth(i,z);
-                float edgeNoise=.11f*Mathf.Sin(z*.63f+i)+.06f*Mathf.Sin(z*1.72f+x*.47f);
-                float center=1-S(.36f+edgeNoise,.77f+edgeNoise,dx);
-                float shoulder=S(w-.82f+edgeNoise,w+.28f+edgeNoise,dx);
-                byte m=(byte)Mathf.RoundToInt(255*(1-S(w-.4f,w+1.3f,dx)));
-                byte grass=(byte)Mathf.RoundToInt(255*Mathf.Max(center,shoulder));
-                px[j*M+k]=new Color32(m,grass,(byte)(255-grass),255);
+            // The road centre, width and first noise term are constant across a row.
+            // Reuse them without changing any mask sample or trail geometry.
+            for(int j=0;j<M;j++){
+                float vv=(j+.5f-1f)/(M-2f);
+                float z=a.MinZ+(a.NZ-1)*Grid*vv;
+                float rowRoadX=RoadX(i,z),w=TrailWidth(i,z);
+                float rowNoise=.11f*Mathf.Sin(z*.63f+i);
+                for(int k=0;k<M;k++){
+                    float u=(k+.5f-1f)/(M-2f);
+                    float x=a.MinX+(a.NX-1)*Grid*u;
+                    float dx=Mathf.Abs(x-rowRoadX);
+                    float edgeNoise=rowNoise+.06f*Mathf.Sin(z*1.72f+x*.47f);
+                    float center=1-S(.36f+edgeNoise,.77f+edgeNoise,dx);
+                    float shoulder=S(w-.82f+edgeNoise,w+.28f+edgeNoise,dx);
+                    byte m=(byte)Mathf.RoundToInt(255*(1-S(w-.4f,w+1.3f,dx)));
+                    byte grass=(byte)Mathf.RoundToInt(255*Mathf.Max(center,shoulder));
+                    px[j*M+k]=new Color32(m,grass,(byte)(255-grass),255);
+                }
             }
             a.Mask.SetPixels32(px);a.Mask.Apply(false,true);
             var block=new MaterialPropertyBlock();block.SetTexture("_RoadMask",a.Mask);block.SetFloat("_SkyTrailMaskSize",M);rend.SetPropertyBlock(block);
