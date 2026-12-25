@@ -1,8 +1,8 @@
 using UnityEngine;
 
 namespace AmiriOffroad.Native {
-    // The Android MediaPlayer streams user-selected local audio without holding
-    // an entire podcast in Unity's memory. No audio files are included in source.
+    // The Android MediaPlayer streams bundled private-build and user-imported audio
+    // without holding an entire podcast in Unity's memory. No audio files are tracked in source.
     public static class PodcastGameRadio {
         public static void Open(){
 #if UNITY_ANDROID && !UNITY_EDITOR
