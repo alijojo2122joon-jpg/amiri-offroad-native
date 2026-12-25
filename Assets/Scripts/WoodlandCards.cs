@@ -44,6 +44,7 @@ namespace AmiriOffroad.Native {
         }
         public void Add(Vector3 p,int k,float scale,float yaw,float tint){
             float shade=.85f+tint*.25f;
+            if(k==8){DeadTree(p,scale,yaw,shade);return;}
             if(k==6){Hero(p,scale,yaw,tint,shade);return;}
             if(k==7){OldGrowth(p,scale,yaw,tint,shade);return;}
             if(k==5){Palm(p,scale,yaw,tint,shade);return;}
@@ -70,6 +71,17 @@ namespace AmiriOffroad.Native {
                 Tube(new Vector3(0,2.8f,0),new Vector3(-1.4f,4,-.3f),.12f,.05f,p,scale,yaw,k,shade);
                 // Same alpha-cutout atlas, stronger spreading crown, still cheaper than before.
                 foreach(var c in Leaf)Crown(c,new Vector3(0,4.3f,0),new Vector3(2.5f,1.9f,2.5f),6,1.65f,ref r,p,scale,yaw,k,shade);
+            }
+        }
+        // From the original Red Canyon's bare trunk and five broken branches.
+        void DeadTree(Vector3 p,float scale,float yaw,float shade){
+            Tube(Vector3.zero,new Vector3(0,4.4f,0),.30f,.14f,p,scale,yaw,1,shade*.78f);
+            Vector3[] centers={new(.9f,3.3f,.2f),new(-.8f,3f,-.3f),new(.3f,4f,-.7f),new(-.2f,4.3f,.6f),new(1.4f,4f,.3f)};
+            Vector3[] angles={new(0,0,-.9f),new(0,0,.85f),new(.9f,0,0),new(-.8f,0,.3f),new(0,0,-.3f)};
+            float[] lengths={1.8f,1.6f,1.4f,1.2f,.9f};
+            for(int i=0;i<5;i++){
+                Vector3 d=Quaternion.Euler(angles[i]*Mathf.Rad2Deg)*Vector3.up*(lengths[i]*.5f);
+                Tube(centers[i]-d,centers[i]+d,.09f,.04f,p,scale,yaw,1,shade*.65f);
             }
         }
         // Curving coastal palm, 170 vertices / 100 triangles including crown.
