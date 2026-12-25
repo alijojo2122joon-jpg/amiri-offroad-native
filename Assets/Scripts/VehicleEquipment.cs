@@ -21,7 +21,8 @@ namespace AmiriOffroad.Native {
     // mesh, two optional shadowless roof lights. No additional colliders.
     public sealed class VehicleEquipment : MonoBehaviour {
         public GarageEquipmentConfig Config {get;private set;}
-        Bounds modelBounds; float roofY,roofZ,roofHalfWidth,roofHalfLength;
+        Bounds modelBounds; float roofY,roofZ,roofHalfWidth,roofHalfLength,fitScale,roofFootRearY,roofFootFrontY,frontBarY,frontBarZ,frontBarHalfWidth;
+        Vector3 snorkelBase,snorkelKnee,snorkelUpper,snorkelTop;
         bool bmw,lights;
         Mesh hardware,cloth;Material hardwareMat,flagMat;
         Texture2D flagTexture;
@@ -42,25 +43,34 @@ namespace AmiriOffroad.Native {
                 for(int j=0;j<8;j++){var p=b.center+Vector3.Scale(b.extents,new Vector3((j&1)==0?-1:1,(j&2)==0?-1:1,(j&4)==0?-1:1));p=transform.InverseTransformPoint(r.transform.TransformPoint(p));if(!found){modelBounds=new Bounds(p,Vector3.zero);found=true;}else modelBounds.Encapsulate(p);}
             }
             if(!found)modelBounds=new Bounds(new Vector3(0,1.05f,0),new Vector3(1.85f,2.1f,4.45f));
-            // Highest wide, nearly flat band of actual model vertices.
-            // Readable model meshes get a measured footprint; imported non-readable
-            // meshes fall back to model-relative dimensions, not world constants.
-            int bins=48;float[,] top=new float[bins,3];for(int a=0;a<bins;a++)for(int s=0;s<3;s++)top[a,s]=-1000;
-            float lane=Mathf.Clamp(modelBounds.extents.x*.42f,.22f,.48f);
-            foreach(var f in model.GetComponentsInChildren<MeshFilter>(true)){
-                var m=f.sharedMesh;if(!m||!m.isReadable||f.name.ToLowerInvariant().Contains("wheel"))continue;
-                foreach(var v in m.vertices){Vector3 p=transform.InverseTransformPoint(f.transform.TransformPoint(v));int index=Mathf.Clamp((int)((p.z-modelBounds.min.z)/Mathf.Max(.001f,modelBounds.size.z)*bins),0,bins-1);for(int s=0;s<3;s++)if(Mathf.Abs(p.x-(s-1)*lane)<lane*.72f)top[index,s]=Mathf.Max(top[index,s],p.y);}
+            // CruiserMid FBX surface measurements (metres on its 4.9 m body):
+            // roof paint x +/- .55, z -1.55..-.35, support heights 1.865..1.832;
+            // bumper face z 2.39..2.45, headlights y .802..989;
+            // windscreen y 1.218..1.707, z .406..1.009. The model's
+            // mirror envelope is NOT a mounting surface. FBX geometry is non-readable
+            // in player builds, so map the sampled anchors to the imported bounds.
+            fitScale=modelBounds.size.z/(bmw?BMWVehiclePack.Length:4.90f);
+            float cx=modelBounds.center.x,cz=modelBounds.center.z;
+            if(!bmw){
+                float by=modelBounds.max.y-1.930f*fitScale;
+                roofZ=cz-.95f*fitScale;roofHalfWidth=.55f*fitScale;roofHalfLength=.59f*fitScale;
+                roofY=by+1.920f*fitScale;roofFootRearY=by+1.865f*fitScale;roofFootFrontY=by+1.832f*fitScale;
+                frontBarY=by+.565f*fitScale;frontBarZ=cz+2.432f*fitScale;frontBarHalfWidth=.67f*fitScale;
+                snorkelBase=new Vector3(cx+.969f*fitScale,by+1.13f*fitScale,cz+1.03f*fitScale);
+                snorkelKnee=new Vector3(cx+.929f*fitScale,by+1.34f*fitScale,cz+.80f*fitScale);
+                snorkelUpper=new Vector3(cx+.827f*fitScale,by+1.56f*fitScale,cz+.56f*fitScale);
+                snorkelTop=new Vector3(cx+.765f*fitScale,by+1.77f*fitScale,cz+.40f*fitScale);
+            }else{
+                // The optional BMW is a user-imported local asset, not distributed with this repo.
+                // Use its compact coupe dimensions rather than the SUV attachment envelope.
+                roofZ=cz-.31f*fitScale;roofHalfWidth=.43f*fitScale;roofHalfLength=.43f*fitScale;
+                roofY=modelBounds.max.y+.025f*fitScale;roofFootRearY=modelBounds.max.y-.12f*fitScale;roofFootFrontY=modelBounds.max.y-.08f*fitScale;
+                frontBarY=modelBounds.min.y+.30f*fitScale;frontBarZ=modelBounds.max.z-.025f*fitScale;frontBarHalfWidth=.59f*fitScale;
+                snorkelBase=new Vector3(cx+.80f*fitScale,modelBounds.max.y-.63f*fitScale,cz+.90f*fitScale);
+                snorkelKnee=new Vector3(cx+.76f*fitScale,modelBounds.max.y-.39f*fitScale,cz+.67f*fitScale);
+                snorkelUpper=new Vector3(cx+.66f*fitScale,modelBounds.max.y-.15f*fitScale,cz+.47f*fitScale);
+                snorkelTop=new Vector3(cx+.58f*fitScale,modelBounds.max.y+.02f*fitScale,cz+.31f*fitScale);
             }
-            int start=-1,bestStart=-1,bestEnd=-1;float sum=0,bestY=0;
-            for(int z=0;z<=bins;z++){
-                float low=z<bins?Mathf.Min(top[z,0],Mathf.Min(top[z,1],top[z,2])):-1000,high=z<bins?Mathf.Max(top[z,0],Mathf.Max(top[z,1],top[z,2])):0;
-                bool good=low>modelBounds.min.y+modelBounds.size.y*.73f&&high-low<.22f;
-                if(good){if(start<0){start=z;sum=0;}sum+=top[z,1];}
-                else if(start>=0){if(z-start>bestEnd-bestStart){bestStart=start;bestEnd=z;bestY=sum/(z-start);}start=-1;}
-            }
-            if(bestStart>=0&&bestEnd-bestStart>=4){roofY=bestY;roofZ=modelBounds.min.z+(bestStart+bestEnd)*.5f/bins*modelBounds.size.z;roofHalfLength=Mathf.Clamp((bestEnd-bestStart)*.42f/bins*modelBounds.size.z,.48f,1.15f);}
-            else{roofY=modelBounds.max.y-.035f;roofZ=modelBounds.center.z-modelBounds.size.z*.08f;roofHalfLength=Mathf.Clamp(modelBounds.size.z*.22f,.45f,1.1f);}
-            roofHalfWidth=Mathf.Clamp(modelBounds.extents.x*.78f,.48f,.85f);
         }
         void ClearVisuals(){
             if(contents){contents.SetActive(false);Destroy(contents);}if(hardware)Destroy(hardware);if(cloth)Destroy(cloth);
@@ -70,47 +80,100 @@ namespace AmiriOffroad.Native {
         public void Reload(){Config=new GarageEquipmentConfig(bmw);Rebuild();}
         public void Rebuild(){
             ClearVisuals();contents=new GameObject("Fitted accessories");contents.transform.SetParent(transform,false);
-            MeshBuilder b=new MeshBuilder();float rackY=roofY+.14f;
-            float hx=roofHalfWidth,hz=roofHalfLength,rz=roofZ,y=Config.Has(0)?rackY+.045f:roofY+.018f;
+            MeshBuilder b=new MeshBuilder();float f=fitScale,rackY=roofY;
+            float cx=modelBounds.center.x,hx=roofHalfWidth,hz=roofHalfLength,rz=roofZ;
+            float y=Config.Has(0)?rackY+.024f*f:roofY;
             if(Config.Has(0)){
                 foreach(float side in new[]{-1f,1f}){
-                    b.Tube(new Vector3(side*hx,rackY,rz-hz),new Vector3(side*hx,rackY,rz+hz),.029f,.029f,Metal,8);
-                    foreach(float end in new[]{-1f,1f})b.Box(new Vector3(side*hx*.88f,roofY+.055f,rz+end*hz*.82f),new Vector3(.075f,.16f,.085f),Metal);
+                    float x=cx+side*hx;
+                    b.Tube(new Vector3(x,rackY,rz-hz),new Vector3(x,rackY,rz+hz),.018f*f,.018f*f,Metal,10);
+                    foreach(float end in new[]{-1f,1f}){
+                        float footY=end<0?roofFootRearY:roofFootFrontY,z=rz+end*hz*.85f,fx=cx+side*hx*.92f;
+                        b.Box(new Vector3(fx,footY,z),new Vector3(.085f,.022f,.105f)*f,Tire);
+                        b.Tube(new Vector3(fx,footY,z),new Vector3(x,rackY,z),.028f*f,.022f*f,Metal,8);
+                    }
                 }
-                for(int k=0;k<5;k++)b.Tube(new Vector3(-hx,rackY,rz-hz+k*hz*.5f),new Vector3(hx,rackY,rz-hz+k*hz*.5f),.022f,.022f,Metal,8);
+                for(int k=0;k<5;k++)b.Tube(new Vector3(cx-hx,rackY,rz-hz+k*hz*.5f),new Vector3(cx+hx,rackY,rz-hz+k*hz*.5f),.015f*f,.015f*f,Steel,8);
                 for(int k=0;k<4;k++){
-                    float x=(k-1.5f)*hx*.48f,z=rz+hz-.06f,ly=rackY+.105f;
-                    b.Box(new Vector3(x,ly,z),new Vector3(.22f,.17f,.14f),Metal);b.Box(new Vector3(x,ly,z+.076f),new Vector3(.18f,.13f,.022f),Lens);
+                    float x=cx+(k-1.5f)*hx*.49f,z=rz+hz-.03f*f,ly=rackY+.061f*f;
+                    b.Box(new Vector3(x,ly,z),new Vector3(.139f,.102f,.080f)*f,Metal);
+                    b.Box(new Vector3(x,ly,z+.042f*f),new Vector3(.116f,.078f,.012f)*f,Lens);
+                    for(int r=0;r<3;r++)b.Box(new Vector3(x+(r-1)*.031f*f,ly,z+.049f*f),new Vector3(.005f,.074f,.003f)*f,Steel);
                 }
-                extraLights=new Light[2];for(int k=0;k<2;k++){var o=new GameObject("Roof projector "+(k+1));o.transform.SetParent(contents.transform,false);o.transform.localPosition=new Vector3((k==0?-.5f:.5f)*hx,rackY+.105f,rz+hz+.05f);o.transform.localRotation=Quaternion.Euler(7,0,0);var l=o.AddComponent<Light>();l.type=LightType.Spot;l.range=31;l.spotAngle=48;l.intensity=1.3f;l.color=new Color(1,.92f,.78f);l.shadows=LightShadows.None;l.enabled=lights;extraLights[k]=l;}
+                extraLights=new Light[2];for(int k=0;k<2;k++){var o=new GameObject("Roof projector "+(k+1));o.transform.SetParent(contents.transform,false);o.transform.localPosition=new Vector3(cx+(k==0?-.49f:.49f)*hx,rackY+.061f*f,rz+hz+.025f*f);o.transform.localRotation=Quaternion.Euler(7,0,0);var l=o.AddComponent<Light>();l.type=LightType.Spot;l.range=31;l.spotAngle=48;l.intensity=1.3f;l.color=new Color(1,.92f,.78f);l.shadows=LightShadows.None;l.enabled=lights;extraLights[k]=l;}
             }
-            // Cargo occupies a measured roof grid so combined equipment cannot overlap.
-            // Fuel cans rear row, crate and bag front row.
-            float rowDepth=Mathf.Min(.44f,hz*.82f),slotWidth=hx*.83f;
+            // Smaller, low-profile cargo on two separate rows; secure to rack or roof pads.
+            float rowDepth=Mathf.Min(.31f*f,hz*.77f),slotWidth=hx*.76f;
+            if(!Config.Has(0)&&(Config.Has(1)||Config.Has(2)||Config.Has(3))){
+                foreach(float row in new[]{-1f,1f}){
+                    if(row<0&&!Config.Has(1)||row>0&&!Config.Has(2)&&!Config.Has(3))continue;
+                    float z=rz+row*hz*.43f,footY=Mathf.Lerp(roofFootRearY,roofFootFrontY,(row+1)*.5f);
+                    foreach(float side in new[]{-1f,1f}){
+                        float x=cx+side*hx*.43f;
+                        b.Box(new Vector3(x,(footY+y)*.5f,z),new Vector3(.10f*f,Mathf.Max(.018f*f,y-footY),.10f*f),Tire);
+                    }
+                }
+            }
             if(Config.Has(1)){
-                for(int k=0;k<2;k++){Vector3 cp=new Vector3((k==0?-.26f:.26f)*hx,y+.105f,rz-hz*.48f);b.Box(cp,new Vector3(Mathf.Min(.32f,hx*.45f),.20f,rowDepth),Fuel);b.Box(cp+new Vector3(0,.12f,.055f),new Vector3(.13f,.045f,.035f),Metal);b.Box(cp+new Vector3(.07f,.11f,.09f),new Vector3(.055f,.045f,.065f),Steel);b.Box(cp+new Vector3(0,.102f,0),new Vector3(.045f,.012f,rowDepth+.02f),Metal);}
+                for(int k=0;k<2;k++){
+                    Vector3 cp=new Vector3(cx+(k==0?-.25f:.25f)*hx,y+.068f*f,rz-hz*.47f);
+                    float w=Mathf.Min(.235f*f,hx*.42f);b.Box(cp,new Vector3(w,.136f*f,rowDepth),Fuel);
+                    b.Box(cp+new Vector3(0,.077f*f,.030f*f),new Vector3(.095f,.026f,.025f)*f,Metal);
+                    b.Box(cp+new Vector3(.046f,.075f,.063f)*f,new Vector3(.037f,.025f,.037f)*f,Steel);
+                    b.Box(cp+new Vector3(0,.068f*f,0),new Vector3(.029f*f,.010f*f,rowDepth+.014f*f),Metal);
+                    foreach(float z in new[]{-.28f,.28f})b.Box(cp+new Vector3(0,.071f*f,z*rowDepth),new Vector3(w*.72f,.007f*f,.009f*f),new Color32(108,27,21,255));
+                }
             }
-            if(Config.Has(2)){float x=Config.Has(3)?-hx*.47f:0;Vector3 p=new Vector3(x,y+.12f,rz+hz*.40f);float cw=Config.Has(3)?slotWidth:Mathf.Min(hx*1.45f,.93f);b.Box(p,new Vector3(cw,.235f,rowDepth),Wood);foreach(float s in new[]{-.35f,.35f})b.Box(p+new Vector3(cw*s,.125f,0),new Vector3(.036f,.028f,rowDepth+.035f),Steel);b.Box(p+new Vector3(0,.015f,rowDepth*.52f),new Vector3(cw*.72f,.030f,.025f),Metal);}
-            if(Config.Has(3)){float x=Config.Has(2)?hx*.47f:0;Vector3 p=new Vector3(x,y+.14f,rz+hz*.40f);float bw=Config.Has(2)?slotWidth:Mathf.Min(hx*1.35f,.85f);b.Box(p,new Vector3(bw,.27f,rowDepth),Bag);foreach(float s in new[]{-.28f,.28f})b.Box(p+new Vector3(bw*s,.142f,0),new Vector3(.045f,.018f,rowDepth+.035f),Metal);b.Box(p+new Vector3(0,.16f,0),new Vector3(.12f,.038f,.052f),Metal);}
-            float rear=modelBounds.min.z,front=modelBounds.max.z,sideX=modelBounds.extents.x;
+            if(Config.Has(2)){
+                float x=cx+(Config.Has(3)?-hx*.45f:0),cw=Config.Has(3)?slotWidth:Mathf.Min(hx*1.35f,.72f*f);
+                Vector3 p=new Vector3(x,y+.080f*f,rz+hz*.39f);b.Box(p,new Vector3(cw,.16f*f,rowDepth),Wood);
+                for(int k=-1;k<=1;k++)b.Box(p+new Vector3(0,k*.045f*f,-rowDepth*.503f),new Vector3(cw*.96f,.006f*f,.008f*f),new Color32(83,58,37,255));
+                foreach(float side in new[]{-.35f,.35f})b.Box(p+new Vector3(cw*side,.083f*f,0),new Vector3(.024f*f,.014f*f,rowDepth+.014f*f),Metal);
+                b.Box(p+new Vector3(0,.018f*f,rowDepth*.51f),new Vector3(cw*.29f,.018f*f,.019f*f),Steel);
+            }
+            if(Config.Has(3)){
+                float x=cx+(Config.Has(2)?hx*.45f:0),bw=Config.Has(2)?slotWidth:Mathf.Min(hx*1.23f,.65f*f);
+                Vector3 p=new Vector3(x,y+.088f*f,rz+hz*.39f);
+                b.Box(p,new Vector3(bw,.176f*f,rowDepth),Bag);
+                foreach(float side in new[]{-.29f,.29f})b.Box(p+new Vector3(bw*side,.09f*f,0),new Vector3(.03f*f,.012f*f,rowDepth+.018f*f),Metal);
+                b.Box(p+new Vector3(0,.09f*f,0),new Vector3(bw*.62f,.009f*f,.012f*f),new Color32(111,117,82,255));
+                b.Box(p+new Vector3(0,.104f*f,0),new Vector3(.080f,.024f,.033f)*f,Metal);
+            }
+            float rear=modelBounds.min.z,front=modelBounds.max.z;
             if(Config.Has(4)){
                 float r=bmw?.33f:.43f,th=.22f;Vector3 center;Vector3 axis;if(bmw){center=new Vector3(0,y+th*.5f+.02f,rz-hz*.4f);axis=Vector3.up;}else{center=new Vector3(0,Mathf.Max(modelBounds.min.y+.60f,roofY*.60f),rear-th*.5f-.04f);axis=Vector3.forward;}
                 if(bmw&&(Config.Has(1)||Config.Has(2)||Config.Has(3))) { center.z=rz-hz-.10f;center.y=y+.34f; }
                 b.TireRing(center,axis,r,th);
             }
-            float fy=modelBounds.min.y+modelBounds.size.y*.37f,bz=front+.13f;
+            float fy=frontBarY,bz=frontBarZ;
             if(Config.Has(5)){
-                float bw=sideX*.90f;Vector3 ll=new Vector3(-bw,fy-.20f,bz),rr=new Vector3(bw,fy-.20f,bz);
-                b.Tube(ll,rr,.045f,.045f,Metal,10);b.Tube(ll+Vector3.up*.46f,rr+Vector3.up*.46f,.036f,.036f,Metal,10);
-                foreach(float s in new[]{-1f,1f}){b.Tube(new Vector3(s*bw*.78f,fy-.20f,bz),new Vector3(s*bw*.78f,fy+.28f,bz),.04f,.04f,Metal,10);b.Box(new Vector3(s*bw*.78f,fy-.20f,bz-.10f),new Vector3(.08f,.08f,.27f),Steel);}
+                // Bumper follows the measured nose rather than floating in front of it.
+                float bw=frontBarHalfWidth;Vector3 ll=new Vector3(cx-bw,fy,bz),rr=new Vector3(cx+bw,fy,bz);
+                b.Tube(ll,rr,.031f*f,.031f*f,Metal,12);
+                Vector3 lu=ll+new Vector3(.055f*f,.185f*f,-.024f*f),ru=rr+new Vector3(-.055f*f,.185f*f,-.024f*f);
+                b.Tube(lu,ru,.024f*f,.024f*f,Metal,12);
+                foreach(float side in new[]{-1f,1f}){
+                    float x=cx+side*bw*.80f;
+                    b.Tube(new Vector3(x,fy,bz),new Vector3(x-side*.035f*f,fy+.185f*f,bz-.024f*f),.025f*f,.024f*f,Metal,10);
+                    b.Box(new Vector3(x,fy,bz-.065f*f),new Vector3(.065f,.057f,.150f)*f,Steel);
+                }
             }
             if(Config.Has(6)){
-                float x=modelBounds.max.x+.025f,z=roofZ+hz*.80f;Vector3 a=new Vector3(x,Mathf.Max(fy,roofY-1.12f),z+.20f),q=new Vector3(x,roofY+.08f,z);
-                b.Tube(a,q,.058f,.054f,Metal,12);b.Box(q+new Vector3(0,.01f,.08f),new Vector3(.16f,.14f,.24f),Metal);b.Box(q+new Vector3(0,.082f,.10f),new Vector3(.145f,.022f,.19f),Steel);
+                // Snorkel starts at the fender and follows the A-pillar instead
+                // of using the widest mirror x coordinate for a straight pipe.
+                b.Tube(snorkelBase,snorkelKnee,.037f*f,.037f*f,Metal,12);
+                b.Tube(snorkelKnee,snorkelUpper,.037f*f,.033f*f,Metal,12);
+                b.Tube(snorkelUpper,snorkelTop,.033f*f,.031f*f,Metal,12);
+                b.Box(snorkelBase-new Vector3(.018f,0,0)*f,new Vector3(.055f,.086f,.090f)*f,Tire);
+                b.Box(snorkelUpper-new Vector3(.025f,0,0)*f,new Vector3(.060f,.046f,.067f)*f,Metal);
+                Vector3 head=snorkelTop+new Vector3(0,.040f,.045f)*f;
+                b.Box(head,new Vector3(.090f,.082f,.146f)*f,Metal);
+                b.Box(head+new Vector3(0,0,.074f)*f,new Vector3(.071f,.062f,.012f)*f,Tire);
+                for(int k=-1;k<=1;k++)b.Box(head+new Vector3(k*.019f,.0f,.081f)*f,new Vector3(.006f,.056f,.008f)*f,Steel);
             }
             if(Config.Flag>0){
                 // Original long right-front bumper whip with spring and flag.
-                float ax=modelBounds.max.x*.82f,az=front+(Config.Has(5)?.13f:-.04f),ay=fy+(Config.Has(5)?.25f:.04f);
+                float ax=cx+frontBarHalfWidth*.88f,az=Config.Has(5)?bz-.018f*f:front-.07f*f,ay=fy+(Config.Has(5)?.185f:.10f)*f;
                 Vector3 mount=new Vector3(ax,ay,az);b.Box(mount-Vector3.up*.025f,new Vector3(.16f,.055f,.15f),Metal);
                 b.Tube(mount,mount+Vector3.up*.18f,.035f,.026f,Steel,10);
                 for(int k=0;k<7;k++)b.Tube(mount+Vector3.up*(.018f+k*.018f),mount+Vector3.up*(.026f+k*.018f),.041f,.041f,Metal,12);
@@ -144,7 +207,9 @@ namespace AmiriOffroad.Native {
         void OnDestroy(){ClearVisuals();}
         sealed class MeshBuilder {
             public readonly List<Vector3> Vertices=new List<Vector3>();readonly List<Color32> colors=new List<Color32>();readonly List<int> tris=new List<int>();
-            void Quad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 col){int i=Vertices.Count;Vertices.Add(a);Vertices.Add(b);Vertices.Add(c);Vertices.Add(d);for(int k=0;k<4;k++)colors.Add(new Color32(col.r,col.g,col.b,0));tris.AddRange(new[]{i,i+1,i+2,i,i+2,i+3});}
+            // Subtle directional face shading suggests powder coating, rubber and
+            // wood grain instead of uniformly flat plastic, without extra textures/draw calls.
+            void Quad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 col){Vector3 n=Vector3.Cross(c-a,b-a).normalized;float shade=.88f+.11f*Mathf.Abs(n.y)+.04f*n.x;col=new Color32((byte)Mathf.Clamp(col.r*shade,0,255),(byte)Mathf.Clamp(col.g*shade,0,255),(byte)Mathf.Clamp(col.b*shade,0,255),255);int i=Vertices.Count;Vertices.Add(a);Vertices.Add(b);Vertices.Add(c);Vertices.Add(d);for(int k=0;k<4;k++)colors.Add(new Color32(col.r,col.g,col.b,0));tris.AddRange(new[]{i,i+1,i+2,i,i+2,i+3});}
             public void Box(Vector3 p,Vector3 size,Color32 col){Vector3 h=size*.5f;Vector3 A=p+new Vector3(-h.x,-h.y,-h.z),B=p+new Vector3(h.x,-h.y,-h.z),C=p+new Vector3(h.x,h.y,-h.z),D=p+new Vector3(-h.x,h.y,-h.z),E=p+new Vector3(-h.x,-h.y,h.z),F=p+new Vector3(h.x,-h.y,h.z),G=p+new Vector3(h.x,h.y,h.z),H=p+new Vector3(-h.x,h.y,h.z);Quad(A,D,C,B,col);Quad(E,F,G,H,col);Quad(A,E,H,D,col);Quad(B,C,G,F,col);Quad(D,H,G,C,col);Quad(A,B,F,E,col);}
             public void Tube(Vector3 a,Vector3 b,float r0,float r1,Color32 col,int n){Vector3 par=(b-a).normalized;Vector3 u=Vector3.Cross(par,Mathf.Abs(par.y)<.9f?Vector3.up:Vector3.right).normalized,v=Vector3.Cross(par,u);
                 for(int i=0;i<n;i++){float p=i*Mathf.PI*2/n,q=(i+1)*Mathf.PI*2/n;Vector3 e=u*Mathf.Cos(p)+v*Mathf.Sin(p),f=u*Mathf.Cos(q)+v*Mathf.Sin(q);Quad(a+e*r0,a+f*r0,b+f*r1,b+e*r1,col);Quad(a,a,a+f*r0,a+e*r0,col);Quad(b,b,b+e*r1,b+f*r1,col);}}
