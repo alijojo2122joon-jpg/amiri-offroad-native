@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 namespace AmiriOffroad.Native {
-    // Original icon artwork and properly shaped Dari text; no system-font RTL assumption.
+    // Original control artwork with consistent ceramic states and English-only captions.
     public sealed class DrivingUI {
         readonly Texture2D icons=Resources.Load<Texture2D>("HUD/DrivingIcons");
         // English-only controls; the old Dari raster atlas is never loaded.
@@ -14,6 +14,7 @@ namespace AmiriOffroad.Native {
         public bool Sound=PlayerPrefs.GetInt(Prefix+"sound",1)!=0,Fps=PlayerPrefs.GetInt(Prefix+"fps",1)!=0,Mph=PlayerPrefs.GetInt(Prefix+"mph",0)!=0;
         public int Weather=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"weather",0),0,5),Hour=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"hour",0),0,5);
         public bool WeatherLocked{get;set;}
+        public string SkyTimeLabel{get;set;}="Island schedule";
         public int Quality=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"quality",-1),-1,2);
         public int FrameCap=PlayerPrefs.GetInt(Prefix+"fpscap",60)==30?30:60;
         public enum Panel {Drive,Pause,Settings,Layout,Environment,MainMenu,Help}
@@ -21,13 +22,15 @@ namespace AmiriOffroad.Native {
         readonly Dictionary<string,Vector2> centers=new();
         readonly Dictionary<string,Rect> rectangles=new();
         readonly HashSet<string> customCenters=new();
+        readonly List<Rect> reserved=new();
         bool packControls;
         public int LayoutRevision{get;private set;}
-        public void BeginControls(){rectangles.Clear();packControls=true;}
+        public void BeginControls(){rectangles.Clear();reserved.Clear();packControls=true;}
+        public void Reserve(Rect r){reserved.Add(r);}
         public void EndControls(){if(PlayerPrefs.GetInt(Prefix+"pedal-layout-v2",0)==0){PlayerPrefs.SetInt(Prefix+"pedal-layout-v2",1);PlayerPrefs.Save();}}
         string moving;int finger=-1;Vector2 delta;
         public bool IsBlocking=>Page!=Panel.Drive;
-        public bool IsControlPoint(Vector2 p){foreach(var a in rectangles.Values)if(a.Contains(p))return true;return false;}
+        public bool IsControlPoint(Vector2 p){foreach(var a in rectangles.Values)if(a.Contains(p))return true;foreach(var a in reserved)if(a.Contains(p))return true;return false;}
         public void OpenSettings(Panel from){settingsBack=from;Page=Panel.Settings;}
         public void Save(){
             PlayerPrefs.SetFloat(Prefix+"volume",Volume);PlayerPrefs.SetFloat(Prefix+"steering",Sensitivity);PlayerPrefs.SetFloat(Prefix+"gasScale",GasScale);PlayerPrefs.SetFloat(Prefix+"brakeScale",BrakeScale);
@@ -39,8 +42,11 @@ namespace AmiriOffroad.Native {
             r.width=Mathf.Min(r.width,safe.width);r.height=Mathf.Min(r.height,safe.height);
             r.center=new Vector2(Mathf.Clamp(p.x,safe.xMin+r.width/2,safe.xMax-r.width/2),Mathf.Clamp(p.y,safe.yMin+r.height/2,safe.yMax-r.height/2));return r;
         }
+        static bool Conflicts(Rect r,Rect placed,float gap)=>r.Overlaps(new Rect(placed.x-gap,placed.y-gap,placed.width+2*gap,placed.height+2*gap));
         bool Fits(Rect r,float gap){
-            foreach(var placed in rectangles.Values){Rect padded=new Rect(placed.x-gap,placed.y-gap,placed.width+2*gap,placed.height+2*gap);if(r.Overlaps(padded))return false;}return true;
+            foreach(var placed in rectangles.Values)if(Conflicts(r,placed,gap))return false;
+            foreach(var placed in reserved)if(Conflicts(r,placed,gap))return false;
+            return true;
         }
         Rect FindFree(Rect wanted,Rect safe){
             float gap=safe.height*.007f;if(Fits(wanted,gap))return wanted;
@@ -48,6 +54,10 @@ namespace AmiriOffroad.Native {
             for(int attempt=0;attempt<8;attempt++){
                 var xs=new List<float>{origin.x,safe.xMin+wanted.width/2,safe.xMax-wanted.width/2};
                 var ys=new List<float>{origin.y,safe.yMin+wanted.height/2,safe.yMax-wanted.height/2};
+                foreach(var placed in reserved){
+                    xs.Add(placed.xMin-wanted.width/2-gap-.1f);xs.Add(placed.xMax+wanted.width/2+gap+.1f);
+                    ys.Add(placed.yMin-wanted.height/2-gap-.1f);ys.Add(placed.yMax+wanted.height/2+gap+.1f);
+                }
                 foreach(var placed in rectangles.Values){
                     xs.Add(placed.xMin-wanted.width/2-gap-.1f);xs.Add(placed.xMax+wanted.width/2+gap+.1f);
                     ys.Add(placed.yMin-wanted.height/2-gap-.1f);ys.Add(placed.yMax+wanted.height/2+gap+.1f);
@@ -81,20 +91,38 @@ namespace AmiriOffroad.Native {
         public void ResetLayout(){foreach(string k in rectangles.Keys){PlayerPrefs.DeleteKey(Prefix+"layout."+k+".x");PlayerPrefs.DeleteKey(Prefix+"layout."+k+".y");}centers.Clear();customCenters.Clear();LayoutRevision++;PlayerPrefs.Save();}
         void ResetControls(){GasScale=BrakeScale=1;ResetLayout();Save();}
         void PedalSlider(Rect r,float row,ref float scale){
-            scale=GUI.HorizontalSlider(new Rect(r.x,r.y+row*.42f,r.width,Mathf.Max(8,row*.20f)),scale,.85f,1.4f);
-            GUI.Label(new Rect(r.x,r.y,r.width,row*.32f),Mathf.RoundToInt(scale*100)+"%",menuSub);
+            scale=ValueSlider(r,row,scale,.85f,1.4f,Mathf.RoundToInt(scale*100)+"%");
         }
-        GUIStyle labelFallback;
+        float ValueSlider(Rect r,float row,float value,float min,float max,string caption){
+            HudSkin.TextLabel(new Rect(r.x,r.y,r.width,row*.31f),caption,menuSub,row*.25f,8);
+            return HudSkin.Slider(new Rect(r.x+3,r.y+row*.37f,Mathf.Max(1,r.width-6),row*.43f),value,min,max);
+        }
+        GUIStyle labelFallback,iconCaption,settingLabel,helpText;
+        static readonly string[] CameraNumbers={"1","2","3","4","5"};
+        static readonly string[] WeatherOptions={"Auto","Clear","Rain","Snow","Fog","Sand"},TimeOptions={"Auto","Sunrise","Day","Sunset","Dusk","Midnight"};
         public void Label(Rect r,int i,string fallback){
             if(labels){Color old=GUI.color;GUI.color=HudSkin.Text;AtlasLabelBounds.Draw(labels,r,i,true);GUI.color=old;}
-            else{if(labelFallback==null)labelFallback=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Text}};labelFallback.fontSize=Mathf.Max(12,Mathf.RoundToInt(r.height*.32f));GUI.Label(r,fallback,labelFallback);}
+            else{if(labelFallback==null)labelFallback=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Text}};HudSkin.TextLabel(r,fallback,labelFallback,r.height*.32f);}
         }
         public bool Button(Rect r,int i,string fallback,GUIStyle style=null){
-            var skin=style??HudSkin.Button();skin.fontSize=Mathf.Max(12,Mathf.RoundToInt(r.height*.32f));bool hit=GUI.Button(r,labels?"":fallback,skin);if(labels)Label(new Rect(r.x+r.width*.11f,r.y+r.height*.12f,r.width*.78f,r.height*.76f),i,fallback);return hit;
+            var skin=style??HudSkin.Button();HudSkin.FitFont(skin,r,fallback,r.height*.32f);bool hit=GUI.Button(r,labels?"":fallback,skin);if(labels)Label(new Rect(r.x+r.width*.11f,r.y+r.height*.12f,r.width*.78f,r.height*.76f),i,fallback);return hit;
         }
-        public bool Icon(Rect r,int i,string fallback,bool active=false){
-            var skin=HudSkin.IconButton(active);skin.fontSize=Mathf.Max(10,Mathf.RoundToInt(r.height*.22f));bool hit=GUI.Button(r,icons?"":fallback,skin);
-            if(icons){var old=GUI.color;GUI.color=HudSkin.Text;Rect inner=new Rect(r.x+r.width*.20f,r.y+r.height*.20f,r.width*.60f,r.height*.60f);GUI.DrawTextureWithTexCoords(inner,icons,new Rect((i%4)/4f,1-(i/4+1)/3f,.25f,1/3f),true);GUI.color=old;}return hit;
+        public bool Icon(Rect r,int i,string fallback,bool active=false,string detail=null,int badge=0){
+            var skin=HudSkin.IconButton(active);HudSkin.FitFont(skin,r,fallback,r.height*.22f,7);
+            bool hit=GUI.Button(r,icons?"":fallback,skin);
+            if(icons){
+                var old=GUI.color;GUI.color=HudSkin.Text;bool caption=r.height>=48&&r.width>=48;
+                float edge=caption?.24f:.20f,iy=caption?.11f:.20f,size=caption?.52f:.60f;
+                Rect inner=new Rect(r.x+r.width*edge,r.y+r.height*iy,r.width*size,r.height*size);
+                GUI.DrawTextureWithTexCoords(inner,icons,new Rect((i%4)/4f,1-(i/4+1)/3f,.25f,1/3f),true);GUI.color=old;
+                if(caption){
+                    if(iconCaption==null)iconCaption=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold,normal={textColor=HudSkin.Text}};
+                    Rect cr=new Rect(r.x+r.width*.14f,r.y+r.height*.60f,r.width*.72f,r.height*.26f);
+                    HudSkin.TextLabel(cr,detail??fallback,iconCaption,r.height*.17f,6);
+                }else if(badge>=1&&badge<=CameraNumbers.Length){
+                    HudSkin.Chip(new Rect(r.x+r.width*.55f,r.y+r.height*.54f,r.width*.44f,r.height*.44f),CameraNumbers[badge-1],true);
+                }
+            }return hit;
         }
         public void PauseMenu(Action resume,Action save,Action map,Action garage,Action quit,Action menu){
             float w=Screen.width,h=Screen.height;Fill(new Rect(0,0,w,h),new Color(.018f,.035f,.043f,.77f));HudSkin.DrawCard(new Rect(w*.14f,h*.02f,w*.72f,h*.95f));Label(new Rect(w*.35f,h*.035f,w*.3f,h*.105f),0,"Pause");
@@ -109,32 +137,39 @@ namespace AmiriOffroad.Native {
             if(Button(new Rect(x+bw+gap,h*.74f,bw,bh),7,"Quit"))quit();
         }
         public void SettingsMenu(Action<int> quality,Action apply,Action garage=null){
-            Rect safe=SafeRect();float w=safe.width,h=safe.height,m=h*.032f;MenuStyles(h);
+            Rect safe=SafeRect();float w=safe.width,h=safe.height,m=h*.025f;MenuStyles(h);
             Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.86f,.86f,.82f,.98f));
-            Label(new Rect(safe.center.x-w*.16f,safe.y+h*.015f,w*.32f,h*.095f),5,"Settings");
-            float gap=h*.035f,pw=(w-3*m-gap)*.5f,left=safe.x+m,right=left+pw+gap;
-            float top=safe.y+h*.16f,row=h*.110f;
-            HudSkin.DrawCard(new Rect(left,top,pw,h*.68f));HudSkin.DrawCard(new Rect(right,top,pw,h*.68f));
-            float lw=pw*.48f,cw=pw*.44f;
-            Rect L(int i)=>new Rect(left+m*.6f,top+i*row,lw,row*.86f);
-            Rect LC(int i)=>new Rect(left+pw-cw-m*.6f,top+i*row,cw,row*.86f);
-            Rect R(int i)=>new Rect(right+m*.6f,top+i*row,lw,row*.86f);
-            Rect RC(int i)=>new Rect(right+pw-cw-m*.6f,top+i*row,cw,row*.86f);
-            Label(L(0),8,"Sound");if(Button(LC(0),Sound?14:15,Sound?"On":"Off")){Sound=!Sound;apply();}
-            Label(L(1),9,"Volume");var vol=LC(1);Volume=GUI.HorizontalSlider(new Rect(vol.x,vol.y+row*.42f,vol.width,Mathf.Max(8,row*.20f)),Volume,0,1);GUI.Label(new Rect(vol.x,vol.y,vol.width,row*.32f),Mathf.RoundToInt(Volume*100)+"%",menuSub);
-            Label(L(2),10,"Steering sensitivity");var steer=LC(2);Sensitivity=GUI.HorizontalSlider(new Rect(steer.x,steer.y+row*.42f,steer.width,Mathf.Max(8,row*.20f)),Sensitivity,.6f,1.6f);GUI.Label(new Rect(steer.x,steer.y,steer.width,row*.32f),Sensitivity.ToString("0.0"),menuSub);
-            Label(L(3),12,"Speed units");if(GUI.Button(LC(3),Mph?"mph":"km/h",menuAction))Mph=!Mph;
-            Label(L(4),0,"Gas pedal size");PedalSlider(LC(4),row,ref GasScale);
-            if(Button(new Rect(left+m*.6f,top+5*row,pw-1.2f*m,row*.82f),6,"Move controls"))Page=Panel.Layout;
-            Label(R(0),11,"Graphics quality");if(Button(RC(0),Quality<0?19:16+Quality,Quality<0?"Auto":Quality==0?"Low":Quality==1?"Medium":"High")){Quality=Quality>=2?-1:Quality+1;quality(Quality);}
-            Label(R(1),13,"FPS display");if(Button(RC(1),Fps?14:15,Fps?"On":"Off"))Fps=!Fps;
-            Label(R(2),44,"FPS limit");if(GUI.Button(RC(2),FrameCap+" FPS",menuAction)){FrameCap=FrameCap==60?30:60;apply();}
-            if(WeatherLocked){if(GUI.Button(new Rect(right+m*.6f,top+3*row,pw-1.2f*m,row*.82f),"Time of day",menuAction))Page=Panel.Environment;}
-            else if(Button(new Rect(right+m*.6f,top+3*row,pw-1.2f*m,row*.82f),28,"Weather & time"))Page=Panel.Environment;
-            Label(R(4),0,"Brake pedal size");PedalSlider(RC(4),row,ref BrakeScale);
-            if(Button(new Rect(right+m*.6f,top+5*row,pw-1.2f*m,row*.82f),22,"Reset controls"))ResetControls();
-            if(garage!=null&&Button(new Rect(safe.x+w*.12f,safe.y+h*.865f,w*.34f,h*.105f),4,"Garage")){Save();apply();garage();}
-            if(Button(garage!=null?new Rect(safe.x+w*.54f,safe.y+h*.865f,w*.34f,h*.105f):new Rect(safe.center.x-w*.19f,safe.y+h*.865f,w*.38f,h*.105f),20,"Save & close")){Save();apply();Page=settingsBack;}
+            HudSkin.TextLabel(new Rect(safe.x,safe.y+h*.014f,w,h*.085f),"SETTINGS",menuTitle,h*.048f);
+            HudSkin.TextLabel(new Rect(safe.x,safe.y+h*.093f,w,h*.035f),"Make the drive yours",menuSub,h*.025f);
+            float gap=h*.026f,pw=(w-2*m-gap)*.5f,left=safe.x+m,right=left+pw+gap;
+            float cardTop=safe.y+h*.145f,top=safe.y+h*.211f,row=h*.104f,pad=h*.018f;
+            HudSkin.DrawCard(new Rect(left,cardTop,pw,h*.705f));HudSkin.DrawCard(new Rect(right,cardTop,pw,h*.705f));
+            HudSkin.TextLabel(new Rect(left+pad,cardTop+h*.008f,pw-2*pad,h*.049f),"DRIVING & AUDIO",menuTitle,h*.027f);
+            HudSkin.TextLabel(new Rect(right+pad,cardTop+h*.008f,pw-2*pad,h*.049f),"DISPLAY & WORLD",menuTitle,h*.027f);
+            HudSkin.SectionLine(new Rect(left+pad,top-h*.007f,pw-2*pad,1));HudSkin.SectionLine(new Rect(right+pad,top-h*.007f,pw-2*pad,1));
+            float lw=(pw-2*pad)*.52f,cw=(pw-2*pad)*.44f;
+            Rect L(int i)=>new Rect(left+pad,top+i*row,lw,row*.88f);
+            Rect LC(int i)=>new Rect(left+pw-cw-pad,top+i*row,cw,row*.88f);
+            Rect R(int i)=>new Rect(right+pad,top+i*row,lw,row*.88f);
+            Rect RC(int i)=>new Rect(right+pw-cw-pad,top+i*row,cw,row*.88f);
+            Rect Full(float x,int i)=>new Rect(x+pad,top+i*row,pw-2*pad,row*.88f);
+            void Field(Rect r,string caption){HudSkin.TextLabel(r,caption,settingLabel,row*.28f,7);}
+            bool Toggle(Rect r,bool on)=>HudSkin.TextButton(r,on?"ON":"OFF",on,row*.26f);
+            Field(L(0),"Sound");if(Toggle(LC(0),Sound)){Sound=!Sound;apply();}
+            Field(L(1),"Volume");Volume=ValueSlider(LC(1),row,Volume,0,1,Mathf.RoundToInt(Volume*100)+"%");
+            Field(L(2),"Steering sensitivity");Sensitivity=ValueSlider(LC(2),row,Sensitivity,.6f,1.6f,Sensitivity.ToString("0.0"));
+            Field(L(3),"Speed units");if(HudSkin.TextButton(LC(3),Mph?"mph":"km/h",false,row*.26f))Mph=!Mph;
+            Field(L(4),"Gas pedal size");PedalSlider(LC(4),row,ref GasScale);
+            if(HudSkin.TextButton(Full(left,5),"Move controls",false,row*.28f))Page=Panel.Layout;
+            Field(R(0),"Graphics quality");if(HudSkin.TextButton(RC(0),Quality<0?"Auto":Quality==0?"Low":Quality==1?"Medium":"High",false,row*.26f)){Quality=Quality>=2?-1:Quality+1;quality(Quality);}
+            Field(R(1),"FPS display");if(Toggle(RC(1),Fps))Fps=!Fps;
+            Field(R(2),"FPS limit");if(HudSkin.TextButton(RC(2),FrameCap+" FPS",false,row*.26f)){FrameCap=FrameCap==60?30:60;apply();}
+            if(WeatherLocked)HudSkin.Chip(Full(right,3),"Island time  /  "+SkyTimeLabel);
+            else if(HudSkin.TextButton(Full(right,3),"Weather & time",false,row*.28f))Page=Panel.Environment;
+            Field(R(4),"Brake pedal size");PedalSlider(RC(4),row,ref BrakeScale);
+            if(HudSkin.TextButton(Full(right,5),"Reset controls",false,row*.28f))ResetControls();
+            if(garage!=null&&HudSkin.TextButton(new Rect(safe.x+w*.12f,safe.y+h*.865f,w*.34f,h*.105f),"Garage",false,h*.03f)){Save();apply();garage();}
+            if(HudSkin.TextButton(garage!=null?new Rect(safe.x+w*.54f,safe.y+h*.865f,w*.34f,h*.105f):new Rect(safe.center.x-w*.19f,safe.y+h*.865f,w*.38f,h*.105f),"Save & close",true,h*.033f)){Save();apply();Page=settingsBack;}
         }
         // Use the device's safe region; reserve the left view for the live car preview.
         public static Rect SafeRect(){
@@ -143,12 +178,12 @@ namespace AmiriOffroad.Native {
         static void Fill(Rect r,Color color){Color old=GUI.color;GUI.color=color;GUI.DrawTexture(r,Texture2D.whiteTexture);GUI.color=old;}
         GUIStyle menuAction,menuTitle,menuSub;
         void MenuStyles(float h){
-            if(menuAction==null){menuAction=new GUIStyle(HudSkin.Button()){alignment=TextAnchor.MiddleCenter,wordWrap=false};menuTitle=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter};menuSub=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter};}
+            if(menuAction==null){menuAction=new GUIStyle(HudSkin.Button()){alignment=TextAnchor.MiddleCenter,wordWrap=false};menuTitle=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter};menuSub=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter};settingLabel=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleLeft,normal={textColor=HudSkin.Text},clipping=TextClipping.Clip,padding=new RectOffset(3,0,0,0)};}
             menuAction.fontSize=Mathf.Max(14,Mathf.RoundToInt(h*.027f));menuTitle.fontSize=Mathf.Max(18,Mathf.RoundToInt(h*.043f));menuSub.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.023f));
             menuTitle.normal.textColor=HudSkin.Text;menuSub.normal.textColor=HudSkin.Muted;
         }
         bool MenuAction(Rect r,int icon,string fallback,bool primary){
-            Color old=GUI.color;GUI.color=new Color(1,1,1,.98f);var action=HudSkin.Button(primary);action.fontSize=menuAction.fontSize;
+            Color old=GUI.color;GUI.color=new Color(1,1,1,.98f);var action=HudSkin.Button(primary);HudSkin.FitFont(action,r,fallback,menuAction.fontSize);
             bool hit=GUI.Button(r,labels?"":fallback,action);
             if(labels){Rect label=new Rect(r.x+r.width*.12f,r.y+r.height*.12f,r.width*.76f,r.height*.76f);Label(label,icon,fallback);}
             if(primary)Fill(new Rect(r.x+r.height*.13f,r.y+r.height*.27f,Mathf.Max(2,r.height*.025f),r.height*.46f),new Color(.58f,.87f,.73f));
@@ -160,7 +195,7 @@ namespace AmiriOffroad.Native {
             float x=safe.xMax-panelW,margin=h*.035f,bw=panelW-2*margin,bh=h*.115f;
             HudSkin.DrawCard(new Rect(x-margin*.35f,safe.y+h*.015f,Screen.width-x+margin*.35f,h*.97f));
             Fill(new Rect(x-margin*.35f,safe.y,Mathf.Max(2,h*.004f),h),HudSkin.Mint);
-            GUI.Label(new Rect(x+margin,safe.y+h*.04f,bw,h*.085f),"AMIRI OFFROAD",menuTitle);
+            HudSkin.TextLabel(new Rect(x+margin,safe.y+h*.04f,bw,h*.085f),"AMIRI OFFROAD",menuTitle,h*.043f);
             GUI.Label(new Rect(x+margin,safe.y+h*.125f,bw,h*.045f),"ISLAND  •  $ "+coins,menuSub);
             float y=safe.y+h*.205f;
             if(MenuAction(new Rect(x+margin,y,bw,bh),27,"Drive",true))play();
@@ -176,20 +211,20 @@ namespace AmiriOffroad.Native {
         public void HelpMenu(){
             float w=Screen.width,h=Screen.height;HudSkin.DrawCard(new Rect(w*.15f,h*.12f,w*.7f,h*.76f));
             Label(new Rect(w*.30f,h*.16f,w*.40f,h*.12f),43,"Help");
-            GUIStyle st=new GUIStyle(GUI.skin.label){fontSize=Mathf.RoundToInt(h*.032f),wordWrap=true,alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Text}};
-            GUI.Label(new Rect(w*.22f,h*.28f,w*.56f,h*.32f),"Steer with the wheel. Hold the pedals to accelerate or brake. Select P/R/N/D on the transmission. Swipe the centre view to rotate the camera, pinch to zoom. Tap the minimap to discover places.",st);
+            if(helpText==null)helpText=new GUIStyle(GUI.skin.label){wordWrap=true,alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Text}};helpText.fontSize=Mathf.Max(10,Mathf.RoundToInt(h*.032f));
+            GUI.Label(new Rect(w*.22f,h*.28f,w*.56f,h*.32f),"Steer with the wheel. Hold the pedals to accelerate or brake. Select P/R/N/D on the transmission. Swipe the centre view to rotate the camera, pinch to zoom. Tap the minimap to discover places.",helpText);
             if(Button(new Rect(w*.37f,h*.67f,w*.26f,h*.13f),21,"Back"))Page=Panel.MainMenu;
         }
         public void EnvironmentMenu(Action apply){
             float w=Screen.width,h=Screen.height;Fill(new Rect(0,0,w,h),new Color(.018f,.035f,.043f,.81f));HudSkin.DrawCard(new Rect(w*.09f,h*.025f,w*.82f,h*.92f));
-            if(WeatherLocked){MenuStyles(h);GUI.Label(new Rect(w*.30f,h*.045f,w*.40f,h*.12f),"TIME OF DAY",menuTitle);}
+            if(WeatherLocked){MenuStyles(h);HudSkin.TextLabel(new Rect(w*.20f,h*.14f,w*.60f,h*.14f),"ISLAND TIME",menuTitle,h*.045f);HudSkin.Chip(new Rect(w*.25f,h*.35f,w*.50f,h*.15f),SkyTimeLabel,true);if(HudSkin.TextButton(new Rect(w*.33f,h*.73f,w*.34f,h*.13f),"Back",true))Page=Panel.Settings;return;}
             else{
                 Label(new Rect(w*.30f,h*.045f,w*.40f,h*.12f),28,"Weather and time");
                 Label(new Rect(w*.13f,h*.19f,w*.34f,h*.16f),29,"Weather");
-                string[] wx={"Auto","Clear","Rain","Snow","Fog","Sand"};if(Button(new Rect(w*.54f,h*.19f,w*.32f,h*.16f),Weather==0?19:29+Weather,wx[Weather])){Weather=(Weather+1)%6;apply();}
+                if(Button(new Rect(w*.54f,h*.19f,w*.32f,h*.16f),Weather==0?19:29+Weather,WeatherOptions[Weather])){Weather=(Weather+1)%6;apply();}
             }
             Label(new Rect(w*.13f,h*.41f,w*.34f,h*.16f),35,"Time");
-            string[] time={"Auto","Sunrise","Day","Sunset","Dusk","Midnight"};if(Button(new Rect(w*.54f,h*.41f,w*.32f,h*.16f),Hour==0?19:35+Hour,time[Hour])){Hour=(Hour+1)%6;apply();}
+            if(Button(new Rect(w*.54f,h*.41f,w*.32f,h*.16f),Hour==0?19:35+Hour,TimeOptions[Hour])){Hour=(Hour+1)%6;apply();}
             if(Button(new Rect(w*.33f,h*.73f,w*.34f,h*.13f),20,"Save & close")){Save();Page=Panel.Settings;}
         }
         void Drag(int id,Vector2 p,bool start,bool end){
@@ -205,7 +240,7 @@ namespace AmiriOffroad.Native {
         }
         public void LayoutMenu(){
             float w=Screen.width,h=Screen.height;HudSkin.DrawCard(new Rect(w*.27f,h*.015f,w*.46f,h*.12f));Label(new Rect(w*.30f,h*.02f,w*.40f,h*.10f),23,"Drag controls to position");
-            foreach(var p in rectangles)GUI.Box(p.Value,p.Key); // edit mode only; no driving while dragging
+            foreach(var p in rectangles)HudSkin.Chip(p.Value,p.Key,p.Key==moving); // edit mode only; no driving while dragging
             if(Button(new Rect(w*.25f,h*.81f,w*.22f,h*.12f),22,"Reset layout"))ResetLayout();
             if(Button(new Rect(w*.53f,h*.81f,w*.22f,h*.12f),20,"Save & close")){Save();Page=Panel.Settings;moving=null;finger=-1;}
         }
