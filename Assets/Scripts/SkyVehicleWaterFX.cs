@@ -9,6 +9,7 @@ namespace AmiriOffroad.Native {
         readonly Vector3[] previous=new Vector3[4],wheel=new Vector3[4];
         readonly float[] force=new float[4],budget=new float[4],carry=new float[4],carryBudget=new float[4],priorForce=new float[4];
         readonly Runoff[] runoff=new Runoff[6];
+        const float BankReachMultiplier=4f, BankLifetime=2.8f;
         readonly float[] exitTime={-99,-99,-99,-99};
         readonly Vector3[] exitRoot=new Vector3[4],exitDir=new Vector3[4];
         struct Runoff {
@@ -166,7 +167,7 @@ namespace AmiriOffroad.Native {
             float power=Mathf.Max(.17f,priorForce[index]);
             exitTime[index]=now;exitRoot[index]=root;exitDir[index]=direction;
             runoff[index]=new Runoff{live=true,root=root,direction=direction,across=across,vehicleAtExit=motor.transform.position,
-                birth=now,reach=Mathf.Clamp(.22f+speed*.095f, .25f,.90f),halfWidth=.31f+.13f*power,strength=power,level=old.y};
+                birth=now,reach=BankReachMultiplier*Mathf.Clamp(.22f+speed*.095f, .25f,.90f),halfWidth=.31f+.13f*power,strength=power,level=old.y};
             int partner=index^1,axle=index/2;
             if(now-exitTime[partner]<.45f&&Vector3.Dot(exitDir[partner],direction)>.53f&&
                Mathf.Abs(exitRoot[partner].y-root.y)<.32f&&Vector3.Distance(exitRoot[partner],root)<3.9f){
@@ -175,7 +176,7 @@ namespace AmiriOffroad.Native {
                 Vector3 middle=(root+exitRoot[partner])*.5f;middle.y=old.y;
                 float half=Mathf.Clamp(Vector3.Distance(root,exitRoot[partner])*.5f+.32f,.86f,1.50f);
                 runoff[4+axle]=new Runoff{live=true,root=middle,direction=direction,across=across,vehicleAtExit=motor.transform.position,
-                    birth=now,reach=Mathf.Clamp(.36f+speed*.115f,.36f,1.18f),halfWidth=half,strength=Mathf.Max(power,priorForce[partner]),level=old.y};
+                    birth=now,reach=BankReachMultiplier*Mathf.Clamp(.36f+speed*.115f,.36f,1.18f),halfWidth=half,strength=Mathf.Max(power,priorForce[partner]),level=old.y};
                 runoff[index].live=false;runoff[partner].live=false;
             }
         }
@@ -191,20 +192,25 @@ namespace AmiriOffroad.Native {
         }
         void DrawRunoff(int index,float now,int q){
             Runoff a=runoff[index];float age=now-a.birth;
-            if(age>=1.65f){runoff[index].live=false;return;}
+            if(age>=BankLifetime){runoff[index].live=false;return;}
             float travel=Mathf.Max(0,Vector3.Dot(motor.transform.position-a.vehicleAtExit,a.direction));
             // The leading edge follows the actual car briefly, releases and
             // moves backwards. No water is permanently left on dry ground.
-            float grow=Mathf.SmoothStep(0,1,Sat(age/.19f));
-            float relax=1-Mathf.SmoothStep(0,1,Sat((age-.25f)/1.35f));
-            float reach=Mathf.Min(a.reach, .10f+travel+a.reach*.36f*grow)*grow*relax;
+            float grow=Mathf.SmoothStep(0,1,Sat(age/.36f));
+            float relax=1-Mathf.SmoothStep(0,1,Sat((age-.62f)/(BankLifetime-.62f)));
+            // Larger coherent mass at the bank; car travel pulls the lip outward
+            // before it reverses. Four times the former maximum dry-bank reach.
+            float reach=Mathf.Min(a.reach, .14f+travel+a.reach*.46f*grow)*grow*relax;
             if(reach<.035f)return;
-            if(!a.returned&&age>.45f){
+            if(!a.returned&&age>1.02f){
                 // The returning sheet joins the same numerical surface field.
-                surface.Stamp(a.root-a.direction*.15f,.57f,.045f*a.strength,.18f*a.strength,.05f);
+                surface.Stamp(a.root-a.direction*.19f,.78f,.058f*a.strength,.21f*a.strength,.07f);
                 a.returned=true;runoff[index]=a;
             }
-            int rows=q==0?7:12,cols=q==0?6:10,first=pos.Count;
+            // Preserve sampling density over the expanded sheet, while keeping
+            // one mesh and a bounded number of vertices on low-end devices.
+            int rows=Mathf.Clamp(Mathf.CeilToInt(reach/(q==0?.37f:.21f)),q==0?8:12,q==0?16:28),cols=q==0?6:10,first=pos.Count;
+            uint blocked=0;
             for(int j=0;j<=rows;j++){
                 float u=j/(float)rows;
                 for(int k=0;k<=cols;k++){
@@ -215,13 +221,20 @@ namespace AmiriOffroad.Native {
                     Vector3 p=a.root+a.direction*(-.21f+u*(.21f+reach*tipLength))+
                         a.across*(across*a.halfWidth*(.82f+.18f*Mathf.Sin(u*Mathf.PI)));
                     float opacity=0,air=0;
+                    uint bit=1u<<k;
+                    float head=.30f+.18f*a.strength;
                     if(world.TryWater(p.x,p.z,out float wl,out _)){
-                        p.y=wl+.028f+surface.HeightAt(p.x,p.z);opacity=.32f+.19f*a.strength;
-                    }else if(world.Sample(p.x,p.z,out float ground,out _)&&ground<=a.level+.22f&&ground>=a.level-.16f){
-                        float flow=1-Mathf.SmoothStep(0,1,Sat((ground-a.level)/.22f));
-                        p.y=ground+.015f+Mathf.Sin(u*Mathf.PI)*.025f*a.strength*relax;
-                        opacity=(.67f+.20f*a.strength)*flow;
-                    }else p.y=a.level+.01f;
+                        p.y=wl+.028f+surface.HeightAt(p.x,p.z);
+                        if((blocked&bit)==0)opacity=.38f+.24f*a.strength;
+                    }else if(world.Sample(p.x,p.z,out float ground,out Vector3 normal)&&normal.y>.76f&&ground<=a.level+head&&ground>=a.level-.24f){
+                        float flow=1-Mathf.SmoothStep(0,1,Sat((ground-a.level)/head));
+                        float thickness=(.025f+.085f*a.strength)*Mathf.Sin(u*Mathf.PI)*relax*flow;
+                        p.y=ground+.023f+thickness;
+                        if((blocked&bit)==0)opacity=(.76f+.20f*a.strength)*flow;
+                    }else{
+                        // A column may not jump a dry gap, a cliff or a high ridge.
+                        blocked|=bit;p.y=a.level+.01f;
+                    }
                     opacity*=edge*endFade*relax*Mathf.SmoothStep(0,1,Sat(u/.12f));
                     air=(.10f+.10f*a.strength)*Mathf.Sin(u*Mathf.PI);
                     pos.Add(transform.InverseTransformPoint(p));uv.Add(new Vector2(v,u+age*.1f));col.Add(new Color(.30f+.70f*air,.80f,.90f,Sat(opacity)));
