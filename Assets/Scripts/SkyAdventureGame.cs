@@ -15,6 +15,8 @@ namespace AmiriOffroad.Native {
         int lastCameraMode=-1;bool cameraReady;
         Rect wheelRect,gasRect,brakeRect,gearRect,pauseRect,cameraRect,rescueRect,lightRect,engineRect,hornRect,wiperRect;
         const string ProgressKey="amiri.sky.stage";const float WheelLock=390f;
+        int layoutWidth=-1,layoutHeight=-1,layoutRevision=-1;Rect layoutSafe;float layoutGas,layoutBrake;
+        static readonly int[] HudGears={2,-1,0,1};static readonly string[] HudGearNames={"P","R","N","D"};
         GameObject Child(string name){var go=new GameObject(name);go.transform.SetParent(transform,false);return go;}
         void Start(){
             ui=new DrivingUI{WeatherLocked=true};ui.Hour=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.hour",2),0,5);ui.Page=DrivingUI.Panel.Drive;gestures=new CameraGestures();wheelImage=Resources.Load<Texture2D>("HUD/SteeringWheel");
@@ -61,7 +63,10 @@ namespace AmiriOffroad.Native {
         void OnApplicationPause(bool pause){if(pause)PodcastGameRadio.Suspend();}
         void OpenRadio(){paused=true;ClearPointers();PodcastGameRadio.Open();}
         void Layout(){
-            Rect safe=DrivingUI.SafeRect();float w=safe.width,h=safe.height,m=h*.032f,k=h*.09f;
+            Rect safe=DrivingUI.SafeRect();int swidth=Screen.width,sheight=Screen.height;
+            // Identical packing, but only when the screen, scale or saved/dragged centre changes.
+            if(layoutWidth==swidth&&layoutHeight==sheight&&layoutSafe.Equals(safe)&&layoutGas==ui.GasScale&&layoutBrake==ui.BrakeScale&&layoutRevision==ui.LayoutRevision)return;
+            float w=safe.width,h=safe.height,m=h*.032f,k=h*.09f;
             Rect R(float x,float y,float sw,float sh)=>new Rect(safe.x+x,safe.y+y,sw,sh);
             ui.BeginControls();
             float wheelSize=Mathf.Min(h*.38f,w*.37f);
@@ -75,7 +80,7 @@ namespace AmiriOffroad.Native {
             pauseRect=ui.Control("Pause",R(w-k-m,m,k,k));cameraRect=ui.Control("Camera",R(w-2.2f*k-m,m,k,k));rescueRect=ui.Control("Rescue",R(w-3.4f*k-m,m,k,k));
             lightRect=ui.Control("Lights",R(w-k-m,m+k*1.2f,k,k));engineRect=ui.Control("Engine",R(w-2.2f*k-m,m+k*1.2f,k,k));hornRect=ui.Control("Horn",R(w-3.4f*k-m,m+k*1.2f,k,k));
             wiperRect=ui.Control("Wipers",R(w-3.4f*k-m,m+k*2.4f,3.4f*k,k*.67f));
-            ui.EndControls();
+            ui.EndControls();layoutWidth=swidth;layoutHeight=sheight;layoutSafe=safe;layoutGas=ui.GasScale;layoutBrake=ui.BrakeScale;layoutRevision=ui.LayoutRevision;
         }
         float Angle(Vector2 p)=>Mathf.Atan2(p.y-wheelRect.center.y,p.x-wheelRect.center.x)*Mathf.Rad2Deg;
         void Pointer(int id,Vector2 p,bool begin,bool end){
@@ -184,7 +189,7 @@ namespace AmiriOffroad.Native {
             GUI.Label(arrow,"▲",centerText);GUI.matrix=previous;GUI.Label(new Rect(cue.x+h*.075f,cue.y+h*.014f,cue.width-h*.084f,h*.068f),Mathf.RoundToInt(goal.magnitude)+" m",centerText);
             if(wheelImage){var old=GUI.matrix;GUIUtility.RotateAroundPivot(wheelAngle,wheelRect.center);GUI.DrawTexture(wheelRect,wheelImage,ScaleMode.ScaleToFit,true);GUI.matrix=old;}
             Pedal(gasRect,gas,22,"GAS",new Color(.27f,.65f,.47f));Pedal(brakeRect,brake,7,"BRAKE",new Color(.85f,.30f,.24f));
-            int[] gears={2,-1,0,1};string[] names={"P","R","N","D"};float gw=gearRect.width/4;HudSkin.DrawCard(gearRect);for(int i=0;i<4;i++)if(Action(new Rect(gearRect.x+i*gw+2,gearRect.y+2,gw-4,gearRect.height-4),names[i],motor.Gear==gears[i]))motor.SelectGear(gears[i]);
+            float gw=gearRect.width/4;HudSkin.DrawCard(gearRect);for(int i=0;i<4;i++)if(Action(new Rect(gearRect.x+i*gw+2,gearRect.y+2,gw-4,gearRect.height-4),HudGearNames[i],motor.Gear==HudGears[i]))motor.SelectGear(HudGears[i]);
             if(ui.Icon(pauseRect,0,"Pause")){paused=true;ClearPointers();}
             // The old game's short press cycles; a 650ms hold restores this mode.
             if(Event.current.type==EventType.MouseDown&&cameraRect.Contains(Event.current.mousePosition))cameraHoldAt=Time.unscaledTime;
