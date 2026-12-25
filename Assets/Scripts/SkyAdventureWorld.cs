@@ -23,11 +23,14 @@ namespace AmiriOffroad.Native {
         bool initialized;
         int bridgePhase,checkpointPhase;float precisionHold;
         public int StageCount=>Count;
+        public static bool IsRedCanyon(int stage)=>stage>=6&&stage<=15;
+        public bool RedCanyon=>IsRedCanyon(CurrentStage);
         static readonly string[] StageNames={"MISTY FOREST","CLIFF WALK","ANCIENT RISE","HANGING PASS","WILD RIVER","FROZEN SUMMIT"};
         public string StageName=>SkyStageLayout.Added(CurrentStage)?SkyStageLayout.Name(CurrentStage):StageNames[Mathf.Clamp(CurrentStage,0,SkyStageLayout.OriginalCount-1)];
         // Explicit weather profiles of the six authored islands. New stages use a
         // bounded deterministic route profiles; no fixed-size indexing beyond the original map.
         public static IslandEnvironment.Weather WeatherForStage(int i){
+            if(IsRedCanyon(i))return i%3==0?IslandEnvironment.Weather.Sand:IslandEnvironment.Weather.Clear;
             switch(i){
                 case 0:return IslandEnvironment.Weather.Fog;
                 case 1:return IslandEnvironment.Weather.Clear;
@@ -376,21 +379,23 @@ namespace AmiriOffroad.Native {
                 CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;precisionHold=0;RetireUnused();
             }
         }
-        void ApplyLocalWeather(GameObject root,float wet,float snow){
+        void ApplyLocalWeather(GameObject root,float wet,float snow,float red=0){
             // Preserve existing road-mask property blocks and material-specific values.
             var block=new MaterialPropertyBlock();
             foreach(var renderer in root.GetComponentsInChildren<Renderer>(true)){
                 var mat=renderer.sharedMaterial;if(!mat)continue;
-                bool hasWet=mat.HasProperty("_Wet"),hasSnow=mat.HasProperty("_SnowAmount"),rough=mat.HasProperty("_WaterRoughness");
-                if(!hasWet&&!hasSnow&&!rough)continue;
+                bool hasWet=mat.HasProperty("_Wet"),hasSnow=mat.HasProperty("_SnowAmount"),rough=mat.HasProperty("_WaterRoughness"),canyon=mat.HasProperty("_RedCanyon");
+                if(!hasWet&&!hasSnow&&!rough&&!canyon)continue;
                 renderer.GetPropertyBlock(block);
                 if(hasWet)block.SetFloat("_Wet",wet);
                 if(hasSnow)block.SetFloat("_SnowAmount",snow);
+                if(canyon)block.SetFloat("_RedCanyon",red);
                 if(rough)block.SetFloat("_WaterRoughness",Mathf.Clamp01(wet*.8f+snow*.25f));
                 renderer.SetPropertyBlock(block);block.Clear();
             }
         }
         void SyncAppearance(){
+            foreach(var a in islands)if(a!=null&&a.CanyonBirdMesh&&Time.unscaledTime>=a.NextBirdUpdate){a.NextBirdUpdate=Time.unscaledTime+.05f;UpdateCanyonBirds(a);}
             // A snowy destination already has snow before the car arrives.
             foreach(var a in islands)if(a!=null&&a.Snowfall&&a.WeatherQuality!=VisualQuality){
                 a.WeatherQuality=VisualQuality;var em=a.Snowfall.emission;em.rateOverTime=SnowRate(VisualQuality);
@@ -412,6 +417,7 @@ namespace AmiriOffroad.Native {
             public float MinX,MinZ;
             public float[] H,SnowDepth;
             public ParticleSystem Snowfall;
+            public Mesh CanyonBirdMesh;public List<Vector3> CanyonBirdVertices;public float NextBirdUpdate;
             public int WeatherQuality=-1;
             public float SnowDepthAt(float x,float z){
                 if(SnowDepth==null)return 0;
@@ -532,6 +538,7 @@ namespace AmiriOffroad.Native {
                 Color stone=new Color(.24f,.265f,.27f,1);float rock=Mathf.Max(S(.77f,1f,r)*.75f,S(Y[i]+24f,Y[i]+65f,h)*.82f);
                 if(i>=2)rock=Mathf.Max(rock,S(Y[i]+5f,Y[i]+19f,h)*.70f);
                 if(i==5)rock=Mathf.Max(rock,.40f);
+                if(IsRedCanyon(i)){lush=Color.Lerp(new Color(.60f,.35f,.23f),new Color(.77f,.52f,.35f),patch);stone=Color.Lerp(new Color(.52f,.27f,.17f),new Color(.70f,.38f,.23f),patch);}
                 Color groundColor=Color.Lerp(lush,stone,rock);
                 float shoreline=SkyCrystalBasin.Radius(i,x,z),depth=SkyCrystalBasin.Level(i)-h;
                 if(shoreline<1.10f&&depth>=-1.10f){
@@ -578,13 +585,14 @@ namespace AmiriOffroad.Native {
                 a.Mud.Init(this,landMaterial,begin,end,i==0?2.48f:2.55f,z=>RoadX(i,z),92771+i*1703);
             }
             CreateForest(a);
-            if(!IsSnowy(i))CreateTrailGrass(a);
+            if(!IsSnowy(i)&&!IsRedCanyon(i))CreateTrailGrass(a);
+            if(IsRedCanyon(i))CreateCanyonBirds(a);
             CreateCheckpoints(a);
             SkyIslandDecor.Populate(root.transform,i,Center(i),RX[i],
                 landMaterial,(x,z)=>a.SampleTerrain(x,z,out _,out _),
                 (x,z)=>a.SampleTerrain(x,z,out float h,out _)?h:float.NaN);
             SkyRidgeFeature.Populate(root.transform,i,Center(i),RX[i],landMaterial,stoneMaterial,a.Meshes);
-            ApplyLocalWeather(root,StageWet(i),StageSnow(i));
+            ApplyLocalWeather(root,StageWet(i),StageSnow(i),IsRedCanyon(i)?1:0);
             if(IsSnowy(i))CreateIslandSnowfall(a);
         }
         void CreateIslandSnow(Island a,List<Vector3> baseTop,List<int> triangles){
@@ -657,6 +665,7 @@ namespace AmiriOffroad.Native {
                     p.Add(CliffPoint(a.Index,top[e.A],u));p.Add(CliffPoint(a.Index,top[e.B],u));
                     p.Add(CliffPoint(a.Index,top[e.A],v));p.Add(CliffPoint(a.Index,top[e.B],v));
                     Color moss=new Color(.145f,.23f,.105f,1),rock=new Color(.21f,.235f,.25f,1),dark=new Color(.115f,.145f,.16f,1);
+                    if(IsRedCanyon(a.Index)){moss=new Color(.60f,.35f,.23f,1);rock=new Color(.69f,.38f,.23f,1);dark=new Color(.29f,.13f,.09f,1);}
                     float band=.87f+.13f*Mathf.Sin(j*2.17f+top[e.A].x*.031f);
                     Color color=Color.Lerp(Color.Lerp(moss,rock,S(0,.11f,u)),dark,S(.48f,1,u))*band;
                     Color color2=Color.Lerp(Color.Lerp(moss,rock,S(0,.11f,v)),dark,S(.48f,1,v))*band;
@@ -711,22 +720,22 @@ namespace AmiriOffroad.Native {
             // and no per-tree GameObjects. The route and bridge entrances remain open.
             for(float zz=cz-84;zz<=cz+84;zz+=12.5f)
             for(float xx=-RX[a.Index];xx<=RX[a.Index];xx+=12.5f){
-                if(trees>=(a.Index==0?90:a.Index==1?66:IsSnowy(a.Index)?18:48))break;
+                if(trees>=(IsRedCanyon(a.Index)?16:a.Index==0?90:a.Index==1?66:IsSnowy(a.Index)?18:48))break;
                 float x=xx+(Rand(ref seed)-.5f)*5f,z=zz+(Rand(ref seed)-.5f)*5f;
                 float r=RadiusFactor(a.Index,x,z),dx=Mathf.Abs(x-RoadX(a.Index,z));
                 if(SkyCrystalBasin.Radius(a.Index,x,z)<1.02f||SkyShallowFord.Radius(a.Index,x,z)<1.12f||r>.93f||dx<(SkyStageLayout.Added(a.Index)?TrailWidth(a.Index,z):RoadWidth[a.Index])+5.6f||Mathf.Abs(z-cz)>76f&&Mathf.Abs(x)<20f)continue;
                 if(!a.SampleTerrain(x,z,out float h,out Vector3 n)||n.y<.69f)continue;
-                if(Rand(ref seed)<(IsSnowy(a.Index)?.55f:.10f)+S(.75f,.93f,r)*.5f)continue;
+                if(Rand(ref seed)<(IsRedCanyon(a.Index)?.60f:IsSnowy(a.Index)?.55f:.10f)+S(.75f,.93f,r)*.5f)continue;
                 float s=Mathf.Lerp(1.55f,2.65f,Rand(ref seed)),yaw=Rand(ref seed)*Mathf.PI*2f,tint=Rand(ref seed);
-                int species=dx<16f?7:Rand(ref seed)<.72f?6:1;
+                int species=IsRedCanyon(a.Index)?(Rand(ref seed)<.8f?8:2):dx<16f?7:Rand(ref seed)<.72f?6:1;
                 if(species==7){
                     if(h-.16f+3.8f*s<RoadY(a.Index,z)+5.8f)continue;
                     yaw=Mathf.Atan2(0,RoadX(a.Index,z)-x);
                 }
                 cards.Add(new Vector3(x,h-.16f,z),species,s,yaw,tint);trees++;
-                canopy.Add(new SkyCanopyShafts.Tree(new Vector3(x,h-.16f,z),s,species));
+                if(!IsRedCanyon(a.Index))canopy.Add(new SkyCanopyShafts.Tree(new Vector3(x,h-.16f,z),s,species));
                 if(species==7&&vines.Count<6)vines.Add(new SkyRidgeFeature.VineTree(new Vector3(x,h-.16f,z),s,yaw,tint));
-                if(under<45&&Rand(ref seed)<.68f){
+                if(!IsRedCanyon(a.Index)&&under<45&&Rand(ref seed)<.68f){
                     float fx=x+Mathf.Cos(yaw)*2.8f,fz=z+Mathf.Sin(yaw)*2.8f;
                     if(SkyCrystalBasin.Radius(a.Index,fx,fz)>1.02f&&SkyShallowFord.Radius(a.Index,fx,fz)>1.10f&&Mathf.Abs(fx-RoadX(a.Index,fz))>(SkyStageLayout.Added(a.Index)?TrailWidth(a.Index,fz):RoadWidth[a.Index])+2.8f&&a.Sample(fx,fz,out float fh,out _)){
                         cards.AddUnderstory(new Vector3(fx,fh-.02f,fz),yaw,tint,.95f);under++;
@@ -740,6 +749,44 @@ namespace AmiriOffroad.Native {
                 var rays=new GameObject("Canopy sunlight and drifting mist");rays.transform.SetParent(a.Root.transform,false);
                 rays.AddComponent<SkyCanopyShafts>().Init(canopy,(x,z)=>a.SampleTerrain(x,z,out float h,out _)?h:float.NaN,()=>VisualQuality);
             }
+        }
+        // Original Red Canyon danger flock: two groups of four vultures,
+        // one group of six crows. One small dynamic mesh per streamed island.
+        void CreateCanyonBirds(Island a){
+            a.CanyonBirdVertices=new List<Vector3>(14*18);
+            var indices=new List<int>(14*36);var colors=new List<Color>(14*18);
+            // Two double-sided triangular wing panels, body and tail for each bird.
+            for(int i=0;i<14;i++){
+                Color col=i<8?new Color(.173f,.149f,.133f,0):new Color(.09f,.094f,.102f,0);
+                for(int j=0;j<18;j++){a.CanyonBirdVertices.Add(Vector3.zero);colors.Add(col);}
+                for(int j=0;j<18;j+=3){int k=i*18+j;indices.AddRange(new[]{k,k+1,k+2,k,k+2,k+1});}
+            }
+            var mr=MakeMesh(a.Root.transform,"Red Canyon circling vultures and crows",deckMaterial,a.CanyonBirdVertices,indices,colors,null,a.Meshes);
+            a.CanyonBirdMesh=mr.GetComponent<MeshFilter>().sharedMesh;a.CanyonBirdMesh.MarkDynamic();var normals=new List<Vector3>(14*18);for(int i=0;i<14*18;i++)normals.Add(Vector3.up);a.CanyonBirdMesh.SetNormals(normals);UpdateCanyonBirds(a);
+        }
+        void UpdateCanyonBirds(Island a){
+            var vs=a.CanyonBirdVertices;float time=Time.unscaledTime;
+            for(int i=0;i<14;i++){
+                bool vulture=i<8;int group=i<4?0:i<8?1:2;
+                float span=vulture?2.6f:.95f,dir=i%2==0?1:-1,phase=(a.Index*1.148f+i*2.399f)+time*(vulture?.25f:.9f)*dir;
+                float rad=vulture?25f+(i%4)*6f:10f+(i%6)*2.5f;
+                float x=(group-1)*33f+Mathf.Cos(phase)*rad,z=CenterZ(a.Index)+(group==1?24f:-18f)+Mathf.Sin(phase)*rad;
+                float h=Y[a.Index]+(vulture?53f+(i%4)*6f:24f+(i%6)*2f)+Mathf.Sin(time*.7f+i)*3;
+                if(a.SampleTerrain(x,z,out float land,out _))h=Mathf.Max(h,land+(vulture?28:9));
+                Vector3 pos=new Vector3(x,h,z);
+                Quaternion rot=Quaternion.Euler(0,Mathf.Atan2(-Mathf.Sin(phase)*dir,Mathf.Cos(phase)*dir)*Mathf.Rad2Deg,-.35f*dir*Mathf.Rad2Deg*(vulture?1:.5f));
+                float flap=vulture?(Mathf.Sin(time*.5f+i)>.92f?Mathf.Sin(time*6)*.4f:.08f):Mathf.Sin(time*9+i)*.7f;
+                int k=i*18;
+                for(int side=-1;side<=1;side+=2){
+                    Quaternion wing=Quaternion.AngleAxis(flap*side*Mathf.Rad2Deg,Vector3.forward);
+                    Vector3 root=new Vector3(0,0,span*.12f),tip=new Vector3(side*span*.5f,0,-span*.02f),back=new Vector3(0,0,-span*.12f),elbow=new Vector3(side*span*.42f,0,-span*.16f);
+                    vs[k++]=pos+rot*(wing*root);vs[k++]=pos+rot*(wing*tip);vs[k++]=pos+rot*(wing*back);
+                    vs[k++]=pos+rot*(wing*tip);vs[k++]=pos+rot*(wing*elbow);vs[k++]=pos+rot*(wing*back);
+                }
+                vs[k++]=pos+rot*new Vector3(-span*.08f,0,-span*.20f);vs[k++]=pos+rot*new Vector3(span*.08f,0,-span*.20f);vs[k++]=pos+rot*new Vector3(0,span*.05f,span*.28f);
+                vs[k++]=pos+rot*new Vector3(-span*.10f,0,-span*.34f);vs[k++]=pos+rot*new Vector3(span*.10f,0,-span*.34f);vs[k++]=pos+rot*new Vector3(0,0,-span*.09f);
+            }
+            a.CanyonBirdMesh.SetVertices(vs);a.CanyonBirdMesh.RecalculateBounds();
         }
         void CreateTrailGrass(Island a){
             Material grass=Resources.Load<Material>("Materials/SkyTrailGrass");if(!grass)return;
