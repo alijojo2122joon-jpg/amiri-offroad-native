@@ -123,7 +123,7 @@ namespace AmiriOffroad.Native.Editor {
                         }
                         string n=old.name.ToLowerInvariant();
                         bool paint=n=="material_32"||n.Contains("smallspecmap__paint")||n.Contains("roof_paint");
-                        if(paint){mat.SetColor("_BaseColor",new Color(.114f,.373f,.769f));mat.SetFloat("_Metallic",.48f);mat.SetFloat("_Smoothness",.68f);EditorUtility.SetDirty(mat);}
+                        if(paint){mat.SetColor("_BaseColor",new Color(.114f,.373f,.769f));OriginalCruiserMaterials.ConfigurePaintMaterial(mat);EditorUtility.SetDirty(mat);}
                         importer.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material),old.name),mat);
                     }
                     importer.SaveAndReimport();
