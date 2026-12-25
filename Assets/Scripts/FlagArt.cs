@@ -10,14 +10,14 @@ namespace AmiriOffroad.Native {
             if(f==1||f==2){var t=new Texture2D(2,2,TextureFormat.RGB24,false);if(t.LoadImage(Convert.FromBase64String(f==1?Afghanistan:Albania))){t.wrapMode=TextureWrapMode.Clamp;return t;}UnityEngine.Object.Destroy(t);}
             const int W=144,H=96;var tex=new Texture2D(W,H,TextureFormat.RGB24,false);var data=new Color32[W*H];for(int y=0;y<H;y++)for(int x=0;x<W;x++)data[(H-1-y)*W+x]=Get(f,(x+.5f)/W,(y+.5f)/H);tex.SetPixels32(data);tex.Apply(false,true);tex.wrapMode=TextureWrapMode.Clamp;tex.filterMode=FilterMode.Bilinear;return tex;
         }
-        static Color32 C(uint c)=>new Color32((byte)(c>>16),(byte)(c>>8),(byte)c,255);
-        static uint H(float y,uint a,uint b,uint c)=>y<1f/3?a:y<2f/3?b:c;
-        static uint V(float x,uint a,uint b,uint c)=>x<1f/3?a:x<2f/3?b:c;
+        static Color32 C(int c)=>new Color32((byte)(c>>16),(byte)(c>>8),(byte)c,255);
+        static int H(float y,int a,int b,int c)=>y<1f/3?a:y<2f/3?b:c;
+        static int V(float x,int a,int b,int c)=>x<1f/3?a:x<2f/3?b:c;
         static bool Circle(float x,float y,float cx,float cy,float r){float a=(x-cx)*1.5f,b=y-cy;return a*a+b*b<r*r;}
         static bool Star(float x,float y,float cx,float cy,float r){float px=(x-cx)*1.5f,py=y-cy,a=Mathf.Atan2(py,px)+Mathf.PI*.5f;float q=Mathf.Repeat(a,Mathf.PI*.4f)/(.2f*Mathf.PI);float bound=r*Mathf.Lerp(1,.45f,1-Mathf.Abs(q-1));return px*px+py*py<bound*bound;}
-        static uint Crescent(float x,float y,float cx,float cy,float r,uint bg){return Circle(x,y,cx,cy,r)&&!Circle(x,y,cx+.045f,cy-.014f,r*.79f)?0xffffff:bg;}
-        static uint British(float x,float y){bool white=Mathf.Abs(y-.5f)<.15f||Mathf.Abs(x-.5f)<.105f||Mathf.Abs(y-x)<.095f||Mathf.Abs(y-(1-x))<.095f;bool red=Mathf.Abs(y-.5f)<.08f||Mathf.Abs(x-.5f)<.055f||Mathf.Abs(y-x)<.035f||Mathf.Abs(y-(1-x))<.035f;return red?0xc8102e:white?0xffffff:0x012169;}
-        static Color32 Get(int f,float x,float y){uint col=0xffffff;switch(f){
+        static int Crescent(float x,float y,float cx,float cy,float r,int bg){return Circle(x,y,cx,cy,r)&&!Circle(x,y,cx+.045f,cy-.014f,r*.79f)?0xffffff:bg;}
+        static int British(float x,float y){bool white=Mathf.Abs(y-.5f)<.15f||Mathf.Abs(x-.5f)<.105f||Mathf.Abs(y-x)<.095f||Mathf.Abs(y-(1-x))<.095f;bool red=Mathf.Abs(y-.5f)<.08f||Mathf.Abs(x-.5f)<.055f||Mathf.Abs(y-x)<.035f||Mathf.Abs(y-(1-x))<.035f;return red?0xc8102e:white?0xffffff:0x012169;}
+        static Color32 Get(int f,float x,float y){int col=0xffffff;switch(f){
             case 3:col=H(y,0x239f40,0xffffff,0xda0000);if(Circle(x,y,.5f,.5f,.10f)&&!Circle(x,y,.5f,.5f,.06f))col=0xda0000;break;
             case 4:col=y<.29f?0xcc0000:y>.72f?0x006600:0xffffff;if(Star(x,y,.5f,.5f,.075f))col=0xf8c300;break;
             case 5:col=x<.25f?0xffffff:Crescent(x,y,.60f,.52f,.29f,0x01411c);if(Star(x,y,.71f,.34f,.09f))col=0xffffff;break;
