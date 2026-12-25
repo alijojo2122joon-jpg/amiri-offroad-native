@@ -152,6 +152,10 @@ namespace AmiriOffroad.Native {
                     warm*=Mathf.Lerp(.86f,.52f,Mathf.Max(wa,vis));
                 }
                 float twilight=SkyCampaign?(1-S(.02f,.32f,Mathf.Abs(el)))*S(-.36f,-.04f,el)*(1-day*.6f):0;
+                // Readability lift only after the sun is well below the horizon.
+                // The earliest authored dawn (05:35), every daytime hour and
+                // the initial 06:10 forest retain the original lighting exactly.
+                float nightReadability=SkyCampaign?1-S(-.30f,-.15f,el):0;
                 Vector3 solar=new Vector3(Mathf.Cos(a),el,.35f).normalized;
                 Vector3 moon=-solar;float sunWeight=S(-.035f,.12f,el),moonWeight=S(.035f,.22f,-el);
                 Vector3 dir=el>=-.035f?solar:moon;
@@ -173,6 +177,15 @@ namespace AmiriOffroad.Native {
                     float dark=1-day;
                     upper=Color.Lerp(upper,new Color(Mathf.Max(.09f,upper.r),Mathf.Max(.12f,upper.g),Mathf.Max(.17f,upper.b)),dark);
                     lower=Color.Lerp(lower,new Color(Mathf.Max(.055f,lower.r),Mathf.Max(.077f,lower.g),Mathf.Max(.105f,lower.b)),dark);
+                    // Actual dark-route renders showed that the first ambient
+                    // floor was too low for dark rock and reddish canyon walls.
+                    // Lift indirect fill, not the sun/moon or headlamps. The
+                    // warm canyon floor keeps its red stone distinct at night;
+                    // the forest keeps a restrained blue-grey moonlit palette.
+                    Color nightSky=redCanyon?new Color(.21f,.19f,.205f):new Color(.16f,.205f,.265f);
+                    Color nightGround=redCanyon?new Color(.15f,.13f,.145f):new Color(.115f,.145f,.19f);
+                    upper=Color.Lerp(upper,new Color(Mathf.Max(upper.r,nightSky.r),Mathf.Max(upper.g,nightSky.g),Mathf.Max(upper.b,nightSky.b)),nightReadability);
+                    lower=Color.Lerp(lower,new Color(Mathf.Max(lower.r,nightGround.r),Mathf.Max(lower.g,nightGround.g),Mathf.Max(lower.b,nightGround.b)),nightReadability);
                     directColor=Color.Lerp(directColor,el>=-.035f?Hex("#c2d4dc"):Hex("#b4ccff"),.73f-warm*.45f);
                     sun.color=directColor;
                 }
@@ -216,6 +229,9 @@ namespace AmiriOffroad.Native {
                 if(SkyCampaign){
                     Color mist=redCanyon?Color.Lerp(Hex("#503830"),Hex("#cb9879"),day):Color.Lerp(Hex("#405560"),Hex("#9baeb1"),day);
                     if(!redCanyon)mist=Color.Lerp(mist,Hex("#8e796e"),Mathf.Clamp01(warm*.24f+twilight*.14f));
+                    // Slightly luminous night mist reveals silhouettes and
+                    // road margins without changing the fog range or density.
+                    mist=Color.Lerp(mist,redCanyon?Hex("#60504a"):Hex("#4e6377"),nightReadability*.7f);
                     RenderSettings.fogColor=mist;RenderSettings.fogMode=FogMode.Linear;RenderSettings.fog=true;
                     RenderSettings.fogStartDistance=12;RenderSettings.fogEndDistance=Mathf.Lerp(310,170,Mathf.Max(Mathf.Max(ra,fg),Mathf.Max(sa,sn*.65f))*.85f);
                     Shader.SetGlobalVector("_AmiriSkyMist",new Vector4(mist.r,mist.g,mist.b,1));
