@@ -26,7 +26,7 @@ namespace AmiriOffroad.Native {
         static readonly string[] StageNames={"MISTY FOREST","CLIFF WALK","ANCIENT RISE","HANGING PASS","WILD RIVER","FROZEN SUMMIT"};
         public string StageName=>SkyStageLayout.Added(CurrentStage)?SkyStageLayout.Name(CurrentStage):StageNames[Mathf.Clamp(CurrentStage,0,SkyStageLayout.OriginalCount-1)];
         // Explicit weather profiles of the six authored islands. New stages use a
-        // bounded deterministic cycle; adding islands never indexes this array out of bounds.
+        // bounded deterministic route profiles; no fixed-size indexing beyond the original map.
         public static IslandEnvironment.Weather WeatherForStage(int i){
             switch(i){
                 case 0:return IslandEnvironment.Weather.Fog;
@@ -35,14 +35,20 @@ namespace AmiriOffroad.Native {
                 case 3:return IslandEnvironment.Weather.Sand;
                 case 4:return IslandEnvironment.Weather.Rain;
                 case 5:return IslandEnvironment.Weather.Snow;
-                default:switch(Mathf.Max(0,i-6)%6){
-                    case 0:return IslandEnvironment.Weather.Clear;
-                    case 1:return IslandEnvironment.Weather.Rain;
-                    case 2:return IslandEnvironment.Weather.Fog;
-                    case 3:return IslandEnvironment.Weather.Snow;
-                    case 4:return IslandEnvironment.Weather.Sand;
-                    default:return IslandEnvironment.Weather.Snow;
-                }
+                default:
+                    // Assign each new stage a deterministic climate consistent
+                    // with its actual route hazards, not a player weather menu.
+                    int region=Mathf.Max(0,i-SkyStageLayout.OriginalCount)/8;
+                    switch(SkyStageLayout.Type(i)){
+                        case SkyStageLayout.Kind.Alpine:return IslandEnvironment.Weather.Snow;
+                        case SkyStageLayout.Kind.Ford:
+                        case SkyStageLayout.Kind.Mud:return IslandEnvironment.Weather.Rain;
+                        case SkyStageLayout.Kind.Shelf:return region%2==0?IslandEnvironment.Weather.Fog:IslandEnvironment.Weather.Sand;
+                        case SkyStageLayout.Kind.Broken:return region%2==0?IslandEnvironment.Weather.Sand:IslandEnvironment.Weather.Clear;
+                        case SkyStageLayout.Kind.Causeway:return region%2==0?IslandEnvironment.Weather.Fog:IslandEnvironment.Weather.Clear;
+                        case SkyStageLayout.Kind.Ridge:return region%2==0?IslandEnvironment.Weather.Clear:IslandEnvironment.Weather.Fog;
+                        default:return region%2==0?IslandEnvironment.Weather.Clear:IslandEnvironment.Weather.Fog;
+                    }
             }
         }
         public IslandEnvironment.Weather StageWeather=>WeatherForStage(CurrentStage);
