@@ -8,7 +8,7 @@ namespace AmiriOffroad.Native {
         SkyAdventureWorld world;SkyCloudSea cloud;VehicleMotor motor;Camera cam;IslandEnvironment environment;NativeWipers wipers;
         DrivingUI ui;CameraGestures gestures;Texture2D wheelImage;GUIStyle title,text,centerText;
         int stage=-1,camMode,quality=1,steerFinger=-1,gasFinger=-1,brakeFinger=-1,fastWindows;
-        EquipmentGaragePanel garage;bool paused,finished,settings;float wheelAngle,lastAngle,gas,brake,fps,frameAverage=1f/60f,qualityAt,noticeUntil;
+        EquipmentGaragePanel garage;bool paused,finished,settings,onlineDetails;float wheelAngle,lastAngle,gas,brake,fps,frameAverage=1f/60f,qualityAt,noticeUntil;
         string notice="";
         Vector3 lastCarPosition;
         float followHeading,legacyOrbit,cameraHoldAt=-1;
@@ -208,10 +208,11 @@ namespace AmiriOffroad.Native {
 #if UNITY_ANDROID && !UNITY_EDITOR
             if(Action(new Rect(px,py+h*.205f,Mathf.Min(pw,h*.25f),h*.07f),"RADIO"))OpenRadio();
 #endif
-            SkyFriendsSession.DrawHud(new Rect(px,py+h*.285f,pw,h*.068f));
+            if(SkyFriendsSession.DrawHud(new Rect(px,py+h*.285f,pw,h*.068f))){paused=true;onlineDetails=true;ClearPointers();}
         }
         void OnGUI(){
             if(!motor||NativeUpdateGate.IsBlocked)return;Layout();
+            if(onlineDetails){SkyFriendsSession.DrawDrivingPanel(()=>{onlineDetails=false;paused=false;ClearPointers();},ReturnToMenu);return;}
             if(garage!=null){if(garage.Draw()){garage.Dispose();garage=null;}return;}Rect safe=DrivingUI.SafeRect();float h=safe.height,w=safe.width;Styles(h);
             if(settings){if(ui.Page==DrivingUI.Panel.Settings)ui.SettingsMenu(q=>ApplyQuality(q<0?1:q),ApplySettings,()=>garage=new EquipmentGaragePanel(motor));else if(ui.Page==DrivingUI.Panel.Layout)ui.LayoutMenu();else if(ui.Page==DrivingUI.Panel.Environment)ui.EnvironmentMenu(ApplySettings);else{settings=false;ui.Page=DrivingUI.Panel.Drive;}return;}
             if(!paused&&!finished){DrawHud();return;}
