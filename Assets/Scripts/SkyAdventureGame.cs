@@ -99,7 +99,7 @@ namespace AmiriOffroad.Native {
                 if(world.Completed){finished=true;ClearPointers();if(!SkyFriendsSession.Driving){PlayerPrefs.SetInt(ProgressKey,0);PlayerPrefs.Save();}}
             }
             if(settings&&ui.Page==DrivingUI.Panel.Layout)ui.LayoutInput();
-            if(paused||finished||settings||NativeUpdateGate.IsBlocked){ClearPointers();gestures.Cancel();motor.InputSuspended=true;motor.Throttle=0;motor.Brake=1;motor.Steering=0;return;}
+            if(paused||finished||settings||NativeUpdateGate.IsBlocked||!world.RouteReady){ClearPointers();gestures.Cancel();motor.InputSuspended=true;motor.Throttle=0;motor.Brake=1;motor.Steering=0;return;}
             motor.InputSuspended=false;gestures.Update(camMode,ui);gestures.SaveIfDue();
             float keyGas=0,keyBrake=0,keySteer=0;
 #if ENABLE_LEGACY_INPUT_MANAGER
