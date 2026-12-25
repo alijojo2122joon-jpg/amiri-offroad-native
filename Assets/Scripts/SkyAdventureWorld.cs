@@ -15,15 +15,40 @@ namespace AmiriOffroad.Native {
         static readonly float[] RX={88f,98f,104f,106f,112f,110f},RZ={94f,96f,92f,95f,98f,96f};
         static readonly float[] RoadWidth={3.8f,3.3f,2.85f,2.7f,2.85f,2.65f};
         static readonly float[] RoadBend={13f,63f,21f,-48f,25f,34f},RoadHump={3f,5.5f,8f,0,0,0};
-        static readonly string[] AppearanceKeys={"_PhotoQuality","_Wet","_SnowAmount"};
+        // Stage weather is stored by renderer, never copied from the player's weather.
+        static readonly string[] AppearanceKeys={"_PhotoQuality"};
         readonly Island[] islands=new Island[Count];
         readonly Bridge[] bridges=new Bridge[Count-1];
-        Material terrainSource,roadSource,landMaterial,deckMaterial,stoneMaterial,crystalMaterial,timberMaterial;
+        Material terrainSource,roadSource,landMaterial,deckMaterial,stoneMaterial,crystalMaterial,timberMaterial,snowVolumeMaterial,weatherParticleMaterial;
         bool initialized;
         int bridgePhase,checkpointPhase;
         public int StageCount=>Count;
         static readonly string[] StageNames={"MISTY FOREST","CLIFF WALK","ANCIENT RISE","HANGING PASS","WILD RIVER","FROZEN SUMMIT"};
         public string StageName=>StageNames[Mathf.Clamp(CurrentStage,0,Count-1)];
+        // Explicit weather profiles of the six authored islands. New stages use a
+        // bounded deterministic cycle; adding islands never indexes this array out of bounds.
+        public static IslandEnvironment.Weather WeatherForStage(int i){
+            switch(i){
+                case 0:return IslandEnvironment.Weather.Fog;
+                case 1:return IslandEnvironment.Weather.Clear;
+                case 2:return IslandEnvironment.Weather.Rain;
+                case 3:return IslandEnvironment.Weather.Sand;
+                case 4:return IslandEnvironment.Weather.Rain;
+                case 5:return IslandEnvironment.Weather.Snow;
+                default:switch(Mathf.Max(0,i-6)%6){
+                    case 0:return IslandEnvironment.Weather.Clear;
+                    case 1:return IslandEnvironment.Weather.Rain;
+                    case 2:return IslandEnvironment.Weather.Fog;
+                    case 3:return IslandEnvironment.Weather.Snow;
+                    case 4:return IslandEnvironment.Weather.Sand;
+                    default:return IslandEnvironment.Weather.Snow;
+                }
+            }
+        }
+        public IslandEnvironment.Weather StageWeather=>WeatherForStage(CurrentStage);
+        static bool IsSnowy(int stage)=>WeatherForStage(stage)==IslandEnvironment.Weather.Snow;
+        static float StageSnow(int stage)=>IsSnowy(stage)?1f:0;
+        static float StageWet(int stage)=>WeatherForStage(stage)==IslandEnvironment.Weather.Rain?.82f:0;
         public int VisualQuality {get;set;}=1;
         // Zero-based index. UI may show CurrentStage+1.
         public int CurrentStage{get;private set;}
@@ -169,6 +194,8 @@ namespace AmiriOffroad.Native {
             else if(road)deckMaterial=new Material(road);
             if(deckMaterial){stoneMaterial=new Material(deckMaterial);stoneMaterial.SetFloat("_SkyMasonry",1);timberMaterial=new Material(deckMaterial);timberMaterial.SetFloat("_SkyTimber",1);}
             var waterTemplate=Resources.Load<Material>("Materials/SkyCrystalWater");if(waterTemplate)crystalMaterial=new Material(waterTemplate);
+            var snowTemplate=Resources.Load<Material>("Materials/VolumeSnow");if(snowTemplate){snowVolumeMaterial=new Material(snowTemplate);snowVolumeMaterial.SetFloat("_MudMode",0);}
+            weatherParticleMaterial=Resources.Load<Material>("Materials/WeatherParticle");
             initialized=true;
             ResetStage(0);
         }
@@ -230,7 +257,7 @@ namespace AmiriOffroad.Native {
                 if(a.Deck!=null&&a.Deck.Sample(x,z,out _,out _))return IslandTerrainPhysics.Surface.Rock;
                 // The final alpine island has genuine traction patches, but
                 // steep climbs retain rock grip so skill can complete the route.
-                if(i==5&&n.y>.975f&&Mathf.Sin(z*.17f+x*.11f)>.1f)return IslandTerrainPhysics.Surface.Snow;
+                if(IsSnowy(i)&&n.y>.975f&&a.SnowDepthAt(x,z)>.055f)return IslandTerrainPhysics.Surface.Snow;
                 if(n.y<.84f)return IslandTerrainPhysics.Surface.Rock;
                 return road?IslandTerrainPhysics.Surface.Gravel:IslandTerrainPhysics.Surface.Grass;
             }
@@ -289,7 +316,25 @@ namespace AmiriOffroad.Native {
                 CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;RetireUnused();
             }
         }
+        void ApplyLocalWeather(GameObject root,float wet,float snow){
+            // Preserve existing road-mask property blocks and material-specific values.
+            var block=new MaterialPropertyBlock();
+            foreach(var renderer in root.GetComponentsInChildren<Renderer>(true)){
+                var mat=renderer.sharedMaterial;if(!mat)continue;
+                bool hasWet=mat.HasProperty("_Wet"),hasSnow=mat.HasProperty("_SnowAmount"),rough=mat.HasProperty("_WaterRoughness");
+                if(!hasWet&&!hasSnow&&!rough)continue;
+                renderer.GetPropertyBlock(block);
+                if(hasWet)block.SetFloat("_Wet",wet);
+                if(hasSnow)block.SetFloat("_SnowAmount",snow);
+                if(rough)block.SetFloat("_WaterRoughness",Mathf.Clamp01(wet*.8f+snow*.25f));
+                renderer.SetPropertyBlock(block);block.Clear();
+            }
+        }
         void SyncAppearance(){
+            // A snowy destination already has snow before the car arrives.
+            foreach(var a in islands)if(a!=null&&a.Snowfall&&a.WeatherQuality!=VisualQuality){
+                a.WeatherQuality=VisualQuality;var em=a.Snowfall.emission;em.rateOverTime=SnowRate(VisualQuality);
+            }
             if(!terrainSource||!landMaterial)return;
             foreach(string k in AppearanceKeys){
                 if(terrainSource.HasProperty(k)){
@@ -305,7 +350,18 @@ namespace AmiriOffroad.Native {
         sealed class Island {
             public int Index,NX,NZ;
             public float MinX,MinZ;
-            public float[] H;
+            public float[] H,SnowDepth;
+            public ParticleSystem Snowfall;
+            public int WeatherQuality=-1;
+            public float SnowDepthAt(float x,float z){
+                if(SnowDepth==null)return 0;
+                float fx=(x-MinX)/Grid,fz=(z-MinZ)/Grid;
+                if(fx<0||fz<0||fx>NX-1||fz>NZ-1)return 0;
+                int ix=Mathf.Min(NX-2,Mathf.FloorToInt(fx)),iz=Mathf.Min(NZ-2,Mathf.FloorToInt(fz));
+                float u=fx-ix,v=fz-iz;int a=iz*NX+ix,b=a+NX,c=a+1,d=b+1;
+                return u+v<=1f?SnowDepth[a]+(SnowDepth[c]-SnowDepth[a])*u+(SnowDepth[b]-SnowDepth[a])*v
+                    :SnowDepth[d]+(SnowDepth[b]-SnowDepth[d])*(1-u)+(SnowDepth[c]-SnowDepth[d])*(1-v);
+            }
             public bool[] V;
             public GameObject Root;
             public Texture2D Mask;
@@ -447,7 +503,10 @@ namespace AmiriOffroad.Native {
                 px[j*M+k]=new Color32(m,grass,(byte)(255-grass),255);
             }
             a.Mask.SetPixels32(px);a.Mask.Apply(false,true);
-            var block=new MaterialPropertyBlock();block.SetTexture("_RoadMask",a.Mask);block.SetFloat("_SkyTrailMaskSize",M);if(i==5)block.SetFloat("_SnowAmount",.69f);else if(i==4)block.SetFloat("_SnowAmount",.20f);rend.SetPropertyBlock(block);
+            var block=new MaterialPropertyBlock();block.SetTexture("_RoadMask",a.Mask);block.SetFloat("_SkyTrailMaskSize",M);rend.SetPropertyBlock(block);
+            // Make snow a complete static cap at island creation, not a local
+            // patch rebuilt around the car. Physical samples use the same triangles.
+            if(IsSnowy(i))CreateIslandSnow(a,p,t);
             CreateCliff(a,p,boundary);
             a.Deck=SkyRidgeFeature.CreateBoardwalk(root.transform,i,timberMaterial,z=>RoadX(i,z),z=>RoadY(i,z),a.Meshes);
             SkyCrystalBasin.Create(root.transform,i,p,t,crystalMaterial,a.Meshes);
@@ -459,12 +518,60 @@ namespace AmiriOffroad.Native {
                 a.Mud.Init(this,landMaterial,begin,end,i==0?2.48f:2.55f,z=>RoadX(i,z),92771+i*1703);
             }
             CreateForest(a);
-            CreateTrailGrass(a);
+            if(!IsSnowy(i))CreateTrailGrass(a);
             CreateCheckpoints(a);
             SkyIslandDecor.Populate(root.transform,i,Center(i),RX[i],
                 landMaterial,(x,z)=>a.SampleTerrain(x,z,out _,out _),
                 (x,z)=>a.SampleTerrain(x,z,out float h,out _)?h:float.NaN);
             SkyRidgeFeature.Populate(root.transform,i,Center(i),RX[i],landMaterial,stoneMaterial,a.Meshes);
+            ApplyLocalWeather(root,StageWet(i),StageSnow(i));
+            if(IsSnowy(i))CreateIslandSnowfall(a);
+        }
+        void CreateIslandSnow(Island a,List<Vector3> baseTop,List<int> triangles){
+            if(!snowVolumeMaterial)return;
+            int i=a.Index,n=a.H.Length;var depths=new float[n];float cz=CenterZ(i);
+            // Compute depth from the unmodified cap, never from the car position.
+            // Shallow snow on the driveable strip and deep powder on open land.
+            for(int k=0;k<n;k++){
+                if(!a.V[k])continue;Vector3 p=baseTop[k];int x=k%a.NX,z=k/a.NX;
+                float dx=(a.H[z*a.NX+Mathf.Min(a.NX-1,x+1)]-a.H[z*a.NX+Mathf.Max(0,x-1)])/(2*Grid);
+                float dz=(a.H[Mathf.Min(a.NZ-1,z+1)*a.NX+x]-a.H[Mathf.Max(0,z-1)*a.NX+x])/(2*Grid);
+                float up=1/Mathf.Sqrt(1+dx*dx+dz*dz);
+                float rim=1-S(.86f,.99f,RadiusFactor(i,p.x,p.z));
+                // Protect the entire incoming/outgoing gate stripe and any water
+                // triangles from raised snow; their visible/physical seams stay exact.
+                float seam=1-S(Gate-13,Gate-4,Mathf.Abs(p.z-cz));
+                float water=S(1.30f,1.65f,SkyCrystalBasin.Radius(i,p.x,p.z))*S(1.32f,1.75f,SkyShallowFord.Radius(i,p.x,p.z));
+                float shoulder=S(TrailWidth(i,p.z)+.2f,TrailWidth(i,p.z)+5f,Mathf.Abs(p.x-RoadX(i,p.z)));
+                float wind=.78f+.22f*Mathf.Sin(p.x*.19f+p.z*.12f+i);
+                depths[k]=Mathf.Lerp(.10f,.30f,shoulder)*rim*seam*water*S(.60f,.89f,up)*wind;
+            }
+            var pSnow=new List<Vector3>(n);var color=new List<Color>(n);var ts=new List<int>(triangles.Count);
+            for(int k=0;k<n;k++){
+                float d=depths[k];Vector3 p=baseTop[k];p.y+=d;
+                // This is exactly the height the native suspension samples.
+                a.H[k]=p.y;pSnow.Add(p);
+                float shade=.92f+.08f*Mathf.Sin(p.x*.20f+p.z*.16f);
+                color.Add(new Color(shade*.88f,shade*.94f,shade*.98f,S(.008f,.06f,d)));
+            }
+            for(int k=0;k<triangles.Count;k+=3){int x=triangles[k],y=triangles[k+1],z=triangles[k+2];if(Mathf.Max(depths[x],Mathf.Max(depths[y],depths[z]))>.008f){ts.Add(x);ts.Add(y);ts.Add(z);}}
+            a.SnowDepth=depths;
+            if(ts.Count>0)MakeMesh(a.Root.transform,"Whole island volumetric snow cap",snowVolumeMaterial,pSnow,ts,color,null,a.Meshes);
+        }
+        static float SnowRate(int quality)=>quality<=0?55:quality==1?95:135;
+        void CreateIslandSnowfall(Island a){
+            if(!weatherParticleMaterial)return;
+            // Bounded world-space snowfall deck over the complete streamed island.
+            // It remains in place, visible no matter where the camera/car moves.
+            var go=new GameObject("Island-wide snowfall");go.transform.SetParent(a.Root.transform,false);
+            go.transform.position=Center(a.Index)+Vector3.up*39;go.transform.rotation=Quaternion.Euler(90,0,0);
+            var ps=go.AddComponent<ParticleSystem>();ps.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            var m=ps.main;m.loop=true;m.playOnAwake=false;m.maxParticles=1400;m.simulationSpace=ParticleSystemSimulationSpace.World;
+            m.startLifetime=10f;m.startSpeed=new ParticleSystem.MinMaxCurve(2.2f,4.2f);m.startSize=new ParticleSystem.MinMaxCurve(.14f,.28f);m.startColor=new Color(.93f,.97f,1,.78f);
+            var sh=ps.shape;sh.shapeType=ParticleSystemShapeType.Box;sh.scale=new Vector3(RX[a.Index]*2,RZ[a.Index]*2,86f);
+            var em=ps.emission;em.rateOverTime=SnowRate(VisualQuality);a.WeatherQuality=VisualQuality;
+            var r=go.GetComponent<ParticleSystemRenderer>();r.sharedMaterial=weatherParticleMaterial;r.renderMode=ParticleSystemRenderMode.Billboard;r.shadowCastingMode=ShadowCastingMode.Off;
+            ps.Simulate(10f,true,true,false);ps.Play();a.Snowfall=ps;
         }
         static Vector3 CliffPoint(int i,Vector3 top,float t){
             Vector3 center=Center(i);
@@ -544,12 +651,12 @@ namespace AmiriOffroad.Native {
             // and no per-tree GameObjects. The route and bridge entrances remain open.
             for(float zz=cz-84;zz<=cz+84;zz+=12.5f)
             for(float xx=-RX[a.Index];xx<=RX[a.Index];xx+=12.5f){
-                if(trees>=(a.Index==0?90:a.Index==1?66:a.Index==5?18:48))break;
+                if(trees>=(a.Index==0?90:a.Index==1?66:IsSnowy(a.Index)?18:48))break;
                 float x=xx+(Rand(ref seed)-.5f)*5f,z=zz+(Rand(ref seed)-.5f)*5f;
                 float r=RadiusFactor(a.Index,x,z),dx=Mathf.Abs(x-RoadX(a.Index,z));
                 if(SkyCrystalBasin.Radius(a.Index,x,z)<1.02f||SkyShallowFord.Radius(a.Index,x,z)<1.12f||r>.93f||dx<RoadWidth[a.Index]+5.6f||Mathf.Abs(z-cz)>76f&&Mathf.Abs(x)<20f)continue;
                 if(!a.SampleTerrain(x,z,out float h,out Vector3 n)||n.y<.69f)continue;
-                if(Rand(ref seed)<(a.Index==5?.55f:.10f)+S(.75f,.93f,r)*.5f)continue;
+                if(Rand(ref seed)<(IsSnowy(a.Index)?.55f:.10f)+S(.75f,.93f,r)*.5f)continue;
                 float s=Mathf.Lerp(1.55f,2.65f,Rand(ref seed)),yaw=Rand(ref seed)*Mathf.PI*2f,tint=Rand(ref seed);
                 int species=dx<16f?7:Rand(ref seed)<.72f?6:1;
                 if(species==7){
@@ -585,7 +692,7 @@ namespace AmiriOffroad.Native {
                 float jitter=(Rand(ref seed)-.5f)*.65f,zz=z+jitter;
                 float xx=RoadX(a.Index,zz)+(strip==0?(Rand(ref seed)-.5f)*.58f:strip*(TrailWidth(a.Index,zz)-.23f+Rand(ref seed)*1.02f));
                 if(a.Deck!=null&&a.Deck.Sample(xx,zz,out _,out _))continue;
-                if(a.Index==5&&Rand(ref seed)>.30f)continue;
+                if(IsSnowy(a.Index)&&Rand(ref seed)>.30f)continue;
                 if(SkyShallowFord.Radius(a.Index,xx,zz)<1.11f||!a.SampleTerrain(xx,zz,out float h,out Vector3 n)||n.y<.65f)continue;
                 int blades=strip==0?4:3;
                 for(int k=0;k<blades;k++){
@@ -673,6 +780,7 @@ namespace AmiriOffroad.Native {
                 }
             }
             MakeMesh(b.Root.transform,i%2==0?"Weathered narrow plank deck":"Ancient stone arch bridge",i%2==1&&stoneMaterial?stoneMaterial:timberMaterial,p,t,c,null,b.Meshes);
+            ApplyLocalWeather(b.Root,(StageWet(i)+StageWet(i+1))*.5f,(StageSnow(i)+StageSnow(i+1))*.5f);
         }
         static void AddStoneArch(Bridge b,List<Vector3> p,List<int> t,List<Color> c){
             for(int j=0;j<b.X.Length-1;j++){
@@ -719,6 +827,7 @@ namespace AmiriOffroad.Native {
             if(stoneMaterial)Destroy(stoneMaterial);
             if(crystalMaterial)Destroy(crystalMaterial);
             if(timberMaterial)Destroy(timberMaterial);
+            if(snowVolumeMaterial)Destroy(snowVolumeMaterial);
         }
     }
 }
