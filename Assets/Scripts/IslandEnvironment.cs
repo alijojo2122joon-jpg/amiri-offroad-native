@@ -11,6 +11,15 @@ namespace AmiriOffroad.Native {
         AudioSource rainAudio,rainRoofAudio,windAudio;public bool Cabin;public float VehicleSpeed;float rainGain,roofGain,windGain;public Weather Current{get;private set;}=Weather.Clear;public float Amount{get;private set;}public float Wet{get;private set;}public float SnowCover{get;private set;}
         public int WeatherChoice {get;set;}public int HourChoice{get;set;}public int Quality{get;set;}=1;public bool SkyCampaign{get;set;}
         public float Hour{get;private set;}
+        Weather skyWeather=Weather.Clear;
+        // Campaign weather is a map profile, not a preference. Set once on
+        // each verified stage transition; no altitude/noise rule in this mode.
+        public void SetSkyWeather(Weather target){
+            if(skyWeather==target&&Current==target)return;
+            skyWeather=target;Current=target;Amount=target==Weather.Clear?0:1;
+            Wet=target==Weather.Rain?.82f:0;SnowCover=target==Weather.Snow?1:0;
+            lightTick=tick=0;if(precipitation)precipitation.Clear();if(widePrecipitation)widePrecipitation.Clear();
+        }
         float snowThreshold;float tick,lightTick;bool blocked;float reflectionAt;Cubemap reflection;Color[] reflectionPixels;Color lastReflectionTop,lastReflectionHorizon;
         static void GlobalRgb(string id,Color c)=>Shader.SetGlobalVector(id,new Vector4(c.r,c.g,c.b,1));
         static Color Hex(string s){ColorUtility.TryParseHtmlString(s,out var c);return c;}
@@ -104,7 +113,7 @@ namespace AmiriOffroad.Native {
         void Apply(float dt){
             double clock=(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()/1000.0/1200+.371)*24;
             int hour=Mathf.Clamp(HourChoice,0,hours.Length-1);Hour=hour==0?(float)(clock%24):hours[hour];
-            Weather target=WeatherChoice==0?AutoWeather(player.position,clock):(Weather)Mathf.Clamp(WeatherChoice,1,5);
+            Weather target=SkyCampaign?skyWeather:WeatherChoice==0?AutoWeather(player.position,clock):(Weather)Mathf.Clamp(WeatherChoice,1,5);
             if(Current!=target){Amount=Mathf.MoveTowards(Amount,0,dt*.08f);if(Amount<=0)Current=target;}
             else Amount=Mathf.MoveTowards(Amount,Current==Weather.Clear?0:1,dt*.08f);
             float ra=Current==Weather.Rain?Amount:0,sn=Current==Weather.Snow?Amount:0,sa=Current==Weather.Sand?Amount:0,fg=Current==Weather.Fog?Amount:0;
@@ -158,7 +167,7 @@ namespace AmiriOffroad.Native {
                 if(SkyCampaign){
                     Color mist=Color.Lerp(Hex("#405560"),Hex("#9baeb1"),day);
                     RenderSettings.fogColor=mist;RenderSettings.fogMode=FogMode.Linear;RenderSettings.fog=true;
-                    RenderSettings.fogStartDistance=12;RenderSettings.fogEndDistance=Mathf.Lerp(185,104,Mathf.Max(ra,fg)*.85f);
+                    RenderSettings.fogStartDistance=12;RenderSettings.fogEndDistance=Mathf.Lerp(310,170,Mathf.Max(Mathf.Max(ra,fg),Mathf.Max(sa,sn*.65f))*.85f);
                     Shader.SetGlobalVector("_AmiriSkyMist",new Vector4(mist.r,mist.g,mist.b,1));
                 }else Shader.SetGlobalVector("_AmiriSkyMist",Vector4.zero);
             }
@@ -175,8 +184,11 @@ namespace AmiriOffroad.Native {
             Vector3 fw=Vector3.ProjectOnPlane(viewCamera?viewCamera.transform.forward:player.forward,Vector3.up);
             if(fw.sqrMagnitude<.01f)fw=player.forward;fw.Normalize();
             bool refresh=Time.unscaledTime>=tick;if(refresh)tick=Time.unscaledTime+.25f;
-            UpdateEmitter(precipitation,false,cp,fw,ra,sn,sa,refresh);
-            UpdateEmitter(widePrecipitation,true,cp,fw,ra,sn,sa,refresh);
+            // Sky snow belongs to the island's stationary streamed weather root.
+            // The near-car snowfall system remains only for the free-drive mode.
+            float nearSnow=SkyCampaign?0:sn;
+            UpdateEmitter(precipitation,false,cp,fw,ra,nearSnow,sa,refresh);
+            UpdateEmitter(widePrecipitation,true,cp,fw,ra,nearSnow,sa,refresh);
         }
         void OnDestroy(){if(SkyCampaign)Shader.SetGlobalVector("_AmiriSkyMist",Vector4.zero);Shader.SetGlobalFloat("_AmiriCabinClip",0);if(particleMat)Destroy(particleMat);if(reflection){RenderSettings.defaultReflectionMode=UnityEngine.Rendering.DefaultReflectionMode.Skybox;Destroy(reflection);}}
     }
