@@ -21,14 +21,16 @@ namespace AmiriOffroad.Native {
             QualitySettings.vSyncCount=0;Application.targetFrameRate=ui.FrameCap;Time.fixedDeltaTime=1f/50;Screen.sleepTimeout=SleepTimeout.NeverSleep;
             var terrain=Resources.Load<Material>("Materials/Terrain");var road=Resources.Load<Material>("Materials/Road");var water=Resources.Load<Material>("Materials/Water");
             BMWVehiclePack.PickVehicle(out var model,out var low);
+            if(SkyFriendsSession.Driving){model=Resources.Load<GameObject>("CarModels/CruiserMid");low=Resources.Load<GameObject>("CarModels/CruiserLow");}
             if(!terrain||!road||!model){Debug.LogError("Sky journey resources unavailable");ReturnToMenu();return;}
             world=Child("Floating islands and streamed bridges").AddComponent<SkyAdventureWorld>();world.Init(terrain,road);
-            stage=Mathf.Clamp(PlayerPrefs.GetInt(ProgressKey,0),0,world.StageCount-1);world.ResetStage(stage);
+            stage=Mathf.Clamp((SkyFriendsSession.Driving?SkyFriendsSession.StartingStage:PlayerPrefs.GetInt(ProgressKey,0)),0,world.StageCount-1);world.ResetStage(stage);
             var sun=Child("Sky journey sun").AddComponent<Light>();sun.type=LightType.Directional;sun.intensity=1.15f;sun.shadows=LightShadows.None;RenderSettings.sun=sun;
             RenderSettings.fog=true;RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogColor=new Color(.65f,.70f,.72f);RenderSettings.fogStartDistance=14;RenderSettings.fogEndDistance=182;
             var sky=Resources.Load<Material>("Materials/Sky");if(sky)RenderSettings.skybox=sky;
             cam=Child("Sky journey camera").AddComponent<Camera>();cam.tag="MainCamera";cam.nearClipPlane=.15f;cam.farClipPlane=700;cam.fieldOfView=65;cam.clearFlags=sky?CameraClearFlags.Skybox:CameraClearFlags.SolidColor;cam.backgroundColor=RenderSettings.fogColor;cam.gameObject.AddComponent<AudioListener>();
             motor=Child(BMWVehiclePack.IsBMW(model)?"BMW imported sky campaign":"Cruiser sky campaign").AddComponent<VehicleMotor>();motor.Init(null,null,world.Spawn,model,low,world);
+            SkyFriendsSession.Attach(motor,world);
             Child("Reactive water wake and tire splashes").AddComponent<SkyVehicleWaterFX>().Init(motor,world);
             var shadowMat=Resources.Load<Material>("Materials/CarShadow");
             if(shadowMat){var obj=Child("Sky journey contact shadow");obj.AddComponent<MeshFilter>();obj.AddComponent<MeshRenderer>();obj.AddComponent<CarContactShadow>().Init(null,motor.transform,shadowMat);}
@@ -45,6 +47,7 @@ namespace AmiriOffroad.Native {
         void ApplySettings(){if(ui==null)return;AudioListener.volume=ui.Sound?ui.Volume:0;PodcastGameRadio.SetVolume(AudioListener.volume);Application.targetFrameRate=ui.FrameCap;if(environment){environment.WeatherChoice=ui.Weather;environment.HourChoice=ui.Hour;PlayerPrefs.SetInt("amiri.sky.weather",ui.Weather);PlayerPrefs.SetInt("amiri.sky.hour",ui.Hour);}}
         void ShowStage(){notice=world.StageName+"  •  "+(stage+1)+"/"+world.StageCount;noticeUntil=Time.unscaledTime+3;}
         void ReturnToMenu(){
+            SkyFriendsSession.Close();
             PodcastGameRadio.Suspend();
             if(gestures!=null)gestures.Save();enabled=false;if(cam)cam.enabled=false;if(motor)motor.InputSuspended=true;
             Destroy(gameObject);WorldModeMenu.Open();
@@ -75,8 +78,8 @@ namespace AmiriOffroad.Native {
             if(dt>.0001f){frameAverage=Mathf.Lerp(frameAverage,dt,1-Mathf.Exp(-dt*2.5f));fps=1/Mathf.Max(.001f,frameAverage);}
             if(environment){environment.Cabin=camMode==4;environment.VehicleSpeed=motor.Speed;}motor.CabinAudio=camMode==4;
             if(!paused&&!finished&&!settings&&!NativeUpdateGate.IsBlocked){
-                world.Tick(motor.transform.position);if(world.CurrentStage!=stage){stage=world.CurrentStage;PlayerPrefs.SetInt(ProgressKey,stage);PlayerPrefs.Save();ShowStage();}
-                if(world.Completed){finished=true;ClearPointers();PlayerPrefs.SetInt(ProgressKey,0);PlayerPrefs.Save();}
+                world.Tick(motor.transform.position);if(world.CurrentStage!=stage){stage=world.CurrentStage;if(!SkyFriendsSession.Driving){PlayerPrefs.SetInt(ProgressKey,stage);PlayerPrefs.Save();}ShowStage();}
+                if(world.Completed){finished=true;ClearPointers();if(!SkyFriendsSession.Driving){PlayerPrefs.SetInt(ProgressKey,0);PlayerPrefs.Save();}}
             }
             if(settings&&ui.Page==DrivingUI.Panel.Layout)ui.LayoutInput();
             if(paused||finished||settings||NativeUpdateGate.IsBlocked){ClearPointers();gestures.Cancel();motor.InputSuspended=true;motor.Throttle=0;motor.Brake=1;motor.Steering=0;return;}
@@ -195,6 +198,7 @@ namespace AmiriOffroad.Native {
 #if UNITY_ANDROID && !UNITY_EDITOR
             if(Action(new Rect(px,py+h*.205f,Mathf.Min(pw,h*.25f),h*.07f),"RADIO"))OpenRadio();
 #endif
+            SkyFriendsSession.DrawHud(new Rect(px,py+h*.285f,pw,h*.068f));
         }
         void OnGUI(){
             if(!motor||NativeUpdateGate.IsBlocked)return;Layout();Rect safe=DrivingUI.SafeRect();float h=safe.height,w=safe.width;Styles(h);
