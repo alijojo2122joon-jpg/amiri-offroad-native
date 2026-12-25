@@ -7,14 +7,18 @@ namespace AmiriOffroad.Native {
     public static class SkyCrystalBasin {
         static readonly float[] X={-20,33,17,29,-46,43},Z={20,0,20,18,20,-12},RX={11,13,13,15,15,13},RZ={15,17,18,16,19,16},Water={181,199,214,239,258,286},Depth={3.5f,4f,4.7f,4.1f,4.2f,4.3f};
         static float S(float a,float b,float x){float t=Mathf.Clamp01((x-a)/(b-a));return t*t*(3-2*t);}
-        public static float Level(int i)=>Water[i];
+        public static float Level(int i)=>SkyStageLayout.Added(i)?(SkyStageLayout.HasLagoon(i)?SkyStageLayout.LagoonY(i):-10000f):Water[i];
         public static float Radius(int i,float x,float z){
-            float nx=(x-X[i])/RX[i],nz=(z-i*300f-Z[i])/RZ[i],a=Mathf.Atan2(nz,nx);
+            if(SkyStageLayout.Added(i)&&!SkyStageLayout.HasLagoon(i))return 999;
+            float lx=SkyStageLayout.Added(i)?SkyStageLayout.LagoonX(i):X[i],lz=SkyStageLayout.Added(i)?SkyStageLayout.LagoonZ(i):Z[i];
+            float rx=SkyStageLayout.Added(i)?SkyStageLayout.LagoonRX(i):RX[i],rz=SkyStageLayout.Added(i)?SkyStageLayout.LagoonRZ(i):RZ[i];
+            float nx=(x-lx)/rx,nz=(z-i*300f-lz)/rz,a=Mathf.Atan2(nz,nx);
             return Mathf.Sqrt(nx*nx+nz*nz)/(1+.085f*Mathf.Sin(3*a+i*.8f)+.055f*Mathf.Cos(5*a-i));
         }
         public static float Sculpt(int i,float x,float z,float original,float roadOffset,float roadWidth){
             float r=Radius(i,x,z);if(r>=1.42f)return original;
-            float target=Water[i]-Depth[i]*(1-S(.12f,.98f,r))+2.6f*S(.78f,1.12f,r);
+            float depth=SkyStageLayout.Added(i)?SkyStageLayout.LagoonDepth(i):Depth[i];
+            float target=Level(i)-depth*(1-S(.12f,.98f,r))+2.6f*S(.78f,1.12f,r);
             float mask=(1-S(1.13f,1.42f,r))*S(roadWidth+5,roadWidth+11,roadOffset);
             return Mathf.Lerp(original,target,mask);
         }
@@ -28,6 +32,7 @@ namespace AmiriOffroad.Native {
         }
         public static void Create(Transform parent,int stage,List<Vector3> ground,List<int> indices,Material material,List<Mesh> owned,bool ford=false){
             if(!material)return;
+            if(SkyStageLayout.Added(stage)&&!(ford?SkyStageLayout.HasFord(stage):SkyStageLayout.HasLagoon(stage)))return;
             var vertices=new List<Vector3>(1500);var colors=new List<Color>(1500);var uv=new List<Vector2>(1500);var n=new List<Vector3>(1500);var tris=new List<int>(2400);var poly=new List<Vector3>(4);
             float level=ford?SkyShallowFord.Level(stage):Level(stage);
             for(int j=0;j<indices.Count;j+=3){
