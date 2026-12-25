@@ -78,7 +78,7 @@ namespace AmiriOffroad.Native {
             if(dt>.0001f){frameAverage=Mathf.Lerp(frameAverage,dt,1-Mathf.Exp(-dt*2.5f));fps=1/Mathf.Max(.001f,frameAverage);}
             if(environment){environment.Cabin=camMode==4;environment.VehicleSpeed=motor.Speed;motor.BodyWetness=environment.Wet;}motor.CabinAudio=camMode==4;
             if(!paused&&!finished&&!settings&&!NativeUpdateGate.IsBlocked){
-                world.Tick(motor.transform.position);if(world.CurrentStage!=stage){stage=world.CurrentStage;if(!SkyFriendsSession.Driving){PlayerPrefs.SetInt(ProgressKey,stage);PlayerPrefs.Save();}ShowStage();}
+                world.Tick(motor.transform.position,motor);if(world.CurrentStage!=stage){stage=world.CurrentStage;if(!SkyFriendsSession.Driving){PlayerPrefs.SetInt(ProgressKey,stage);PlayerPrefs.Save();}ShowStage();}
                 if(world.Completed){finished=true;ClearPointers();if(!SkyFriendsSession.Driving){PlayerPrefs.SetInt(ProgressKey,0);PlayerPrefs.Save();}}
             }
             if(settings&&ui.Page==DrivingUI.Panel.Layout)ui.LayoutInput();
@@ -178,7 +178,7 @@ namespace AmiriOffroad.Native {
             Rect safe=DrivingUI.SafeRect();float h=safe.height,w=safe.width,px=safe.x+h*.025f,py=safe.y+h*.025f,pw=Mathf.Min(w*.29f,h*.60f);
             HudSkin.DrawCard(new Rect(px,py,pw,h*.19f));GUI.Label(new Rect(px,py+h*.009f,pw,h*.075f),Mathf.RoundToInt(Mathf.Abs(motor.Speed)*(ui.Mph?2.23694f:3.6f))+" "+(ui.Mph?"mph":"km/h")+"  "+motor.GearLabel,title);
             GUI.Label(new Rect(px,py+h*.085f,pw,h*.045f),"STAGE "+(stage+1)+"/"+world.StageCount+(ui.Fps?"  •  "+fps.ToString("0")+" FPS":""),text);
-            GUI.Label(new Rect(px,py+h*.13f,pw,h*.045f),(Time.unscaledTime<noticeUntil?notice:"Bridge / goal: "+Mathf.RoundToInt(Vector3.Distance(motor.transform.position,world.Exit))+" m"),text);
+            GUI.Label(new Rect(px,py+h*.13f,pw,h*.045f),(Time.unscaledTime<noticeUntil?notice:!string.IsNullOrEmpty(world.ChallengeInstruction)?world.ChallengeInstruction:"Bridge / goal: "+Mathf.RoundToInt(Vector3.Distance(motor.transform.position,world.Exit))+" m"),text);
             // A compact heading cue toward the next real checkpoint, not a
             // global map that would require loading distant stages.
             Vector3 goal=Vector3.ProjectOnPlane(world.Exit-motor.transform.position,Vector3.up),head=Vector3.ProjectOnPlane(cam.transform.forward,Vector3.up);
