@@ -7,7 +7,8 @@ This branch is for development only. Build 21 remains the public test release. D
 - 50 streamed stages, 49 traversable bridge connectors, 44 new deterministic destinations; original six retained. The offline reference test `node Tools/check_sky_campaign.js` covers 88,836 route and shoulder samples. This is a mathematical reference, not a Unity playtest.
 - Steering lock stays at 34.4° at all speeds; the existing contact-patch traction budget still governs slip. The original HTML game's five camera equations, width-normalized touch direction, pinch/pan controls and long-hold reset are reinstated in Sky Journey.
 - 89 precision gates across the 44 added destinations: slow slalom, forward/reverse gate and stop-and-hold parking. The 801 additional geometric samples support the marker and maneuver locations; actual driving remains untested.
-- Stages 7–16 use a Red Canyon biome from the old game: red sandstone, sparse bare trunks/pines, 14 circling vultures/crows per streamed stage, and warm sand/clear climates. Existing terrain geometry, route, ferries/waterfalls and bridge progression remain in place.
+- Stages 7–16 use a Red Canyon biome from the old game: red sandstone, sparse bare trunks/pines, 14 circling vultures/crows per streamed stage, and warm sand/clear climates. Existing terrain geometry, route, waterfalls and bridge progression remain in place.
+- English-only runtime controls. The garage is accessible from the main menu, pause menu and settings, with a live vehicle preview and per-car settings for rack/projectors, fuel cans, crate and bag, rear spare, bull bar, snorkel and 24 country flags on the antenna. Gear is attached to the vehicle and saved locally; remote accessory replication remains future online work.
 - Invite-only Internet co-drive pilot with 2–4 total players, Relay join codes, remote vehicle interpolation and independent offline saves. See [README-ONLINE.md](README-ONLINE.md) for project linking, package restore and two-device test instructions. No live rooms have been provisioned and no paid billing enabled. The online pilot uses the Cruiser for all players.
 - The public release remains Build 21. The next step is Unity compile, Play Mode, then independent test APK and real device/network testing.
 
@@ -27,6 +28,7 @@ This branch is for development only. Build 21 remains the public test release. D
 - Drive the mud incline. Test wheel support, traction, climbing, the bridge seams and checkpoint progression.
 - Compare camera movement side by side with the old browser version. Drag both directions, pinch, two-finger pan, switch all five camera modes, long-hold Camera to reset. Check camera clipping and cockpit alignment in both cars.
 - In stages 7–16 verify red rock shading, leafless trees, circling birds, no snow leakage and correct transitions to other biomes. Complete a slalom, reverse gate and precise parking stop. On stage transitions, check all original gates still count.
+- Open the garage from all three entry points. Fit and remove each equipment item, choose an antenna flag, switch vehicles and reopen the game to verify local persistence. Check paint, lights, attachment alignment and English controls. In multiplayer, only basic vehicle pose/paint are synchronized for this pilot.
 - Verify Console, FPS, mobile install and all visual effects before claiming a working APK.
 
 # Amiri Offroad – Native Unity: Island (Milestone 2 test candidate)
