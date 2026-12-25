@@ -131,7 +131,7 @@ namespace AmiriOffroad.Native {
             float minZ=CenterZ(i)-Gate,maxZ=i<Count-1?CenterZ(i+1)+Gate:CenterZ(i)+Gate;
             Vector3 nearest=RoutePoint(i,Mathf.Clamp(lastDriver.z,minZ,maxZ));
             float best=(new Vector2(nearest.x-lastDriver.x,nearest.z-lastDriver.z)).sqrMagnitude;
-            for(float z=Mathf.Max(minZ,lastDriver.z-18f);z<=Mathf.Min(maxZ,lastDriver.z+18f);z+=1.5f){
+            if(best>2.25f)for(float z=Mathf.Max(minZ,lastDriver.z-18f);z<=Mathf.Min(maxZ,lastDriver.z+18f);z+=1.5f){
                 Vector3 p=RoutePoint(i,z);float d=(new Vector2(p.x-lastDriver.x,p.z-lastDriver.z)).sqrMagnitude;
                 if(d<best){best=d;nearest=p;}
             }
@@ -204,7 +204,7 @@ namespace AmiriOffroad.Native {
                 if(!RouteReady)return !IslandReady(CurrentStage)?"LOADING STAGE "+(CurrentStage+1)+" - WAIT":!BridgeReady(CurrentStage)?"LOADING BRIDGE TO STAGE "+(CurrentStage+2)+" - WAIT":"LOADING STAGE "+(CurrentStage+2)+" - WAIT";
                 if(MudTargetFirst(CurrentStage)){
                     bool back=driverKnown&&lastDriver.z>islands[CurrentStage].MudGates[mudPhase]+3.8f;
-                    return (back?"RETURN TO YELLOW MARKER - ":"DRIVE THROUGH MUD - ")+MudCompletedCount(CurrentStage)+"/"+islands[CurrentStage].MudGates.Count+" PASSED";
+                    return "MUD "+MudCompletedCount(CurrentStage)+"/"+islands[CurrentStage].MudGates.Count+" PASSED - "+(back?"RETURN":"DRIVE");
                 }
                 int step=checkpointPhase-TrailGateCount(CurrentStage);
                 if(step<0)return "FOLLOW TRAIL - CHECKPOINT "+(checkpointPhase+1)+"/"+TrailGateCount(CurrentStage);
@@ -538,7 +538,10 @@ namespace AmiriOffroad.Native {
             int i=CurrentStage;
             while(checkpointPhase<TrailGateCount(i)){
                 Vector3 cp=CheckpointPoint(i,checkpointPhase);
-                if(Mathf.Abs(player.z-cp.z)>=6.5f||!OnLane(i,player,1.25f))break;
+                // Regular flags are advisory route milestones, not precision tests.
+                // If a driver rejoins the legal lane beyond a missed ordinary
+                // flag, do not send them back after completing a real mud task.
+                if(player.z<cp.z-6.5f||!OnLane(i,player,1.25f))break;
                 checkpointPhase++;precisionHold=0;
             }
             // Ordinary flags guide the driver; they must not create a hidden
