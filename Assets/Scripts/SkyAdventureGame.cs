@@ -5,7 +5,7 @@ namespace AmiriOffroad.Native {
     // First playable campaign prototype. Each stage and connector is sampled
     // by the same native motor as free-drive, but missing surface means void.
     public sealed class SkyAdventureGame : MonoBehaviour {
-        SkyAdventureWorld world;SkyCloudSea cloud;VehicleMotor motor;Camera cam;IslandEnvironment environment;
+        SkyAdventureWorld world;SkyCloudSea cloud;VehicleMotor motor;Camera cam;IslandEnvironment environment;NativeWipers wipers;
         DrivingUI ui;CameraGestures gestures;Texture2D wheelImage;GUIStyle title,text,centerText;
         int stage=-1,camMode,quality=1,steerFinger=-1,gasFinger=-1,brakeFinger=-1,fastWindows;
         EquipmentGaragePanel garage;bool paused,finished,settings;float wheelAngle,lastAngle,gas,brake,fps,frameAverage=1f/60f,qualityAt,noticeUntil;
@@ -13,7 +13,7 @@ namespace AmiriOffroad.Native {
         Vector3 lastCarPosition;
         float followHeading,legacyOrbit,cameraHoldAt=-1;
         int lastCameraMode=-1;bool cameraReady;
-        Rect wheelRect,gasRect,brakeRect,gearRect,pauseRect,cameraRect,rescueRect,lightRect,engineRect,hornRect;
+        Rect wheelRect,gasRect,brakeRect,gearRect,pauseRect,cameraRect,rescueRect,lightRect,engineRect,hornRect,wiperRect;
         const string ProgressKey="amiri.sky.stage";const float WheelLock=390f;
         GameObject Child(string name){var go=new GameObject(name);go.transform.SetParent(transform,false);return go;}
         void Start(){
@@ -36,6 +36,8 @@ namespace AmiriOffroad.Native {
             if(shadowMat){var obj=Child("Sky journey contact shadow");obj.AddComponent<MeshFilter>();obj.AddComponent<MeshRenderer>();obj.AddComponent<CarContactShadow>().Init(null,motor.transform,shadowMat);}
             cam.transform.position=motor.transform.position-motor.transform.forward*9+Vector3.up*4;cam.transform.LookAt(motor.transform.position+Vector3.up);
             environment=Child("Sky journey atmosphere").AddComponent<IslandEnvironment>();environment.SkyCampaign=true;environment.SetSkyCanyon(world.RedCanyon);environment.SetSkyWeather(world.StageWeather);environment.HourChoice=ui.Hour;environment.Init(sun,sky,terrain,road,water,motor.transform,cam);
+            wipers=Child("Front windshield wipers").AddComponent<NativeWipers>();wipers.Init(motor.transform,environment);
+            Child("Persistent rain and snow on windshield").AddComponent<WindshieldWeather>().Init(motor.transform,environment,wipers);
             cloud=Child("Sea of clouds").AddComponent<SkyCloudSea>();cloud.Init(motor.transform,cam,124);cloud.Tint=new Color(.86f,.91f,.94f,1);
             ApplyQuality(ui.Quality<0?1:ui.Quality);ApplySettings();ShowStage();
         }
@@ -71,6 +73,7 @@ namespace AmiriOffroad.Native {
             gearRect=ui.Control("Gear",R(w-group-m,h-maxHeight-m-h*.095f,group,h*.075f),R(w-2.45f*oldPw-m,h-oldPh-m-h*.095f,2.45f*oldPw,h*.075f));
             pauseRect=ui.Control("Pause",R(w-k-m,m,k,k));cameraRect=ui.Control("Camera",R(w-2.2f*k-m,m,k,k));rescueRect=ui.Control("Rescue",R(w-3.4f*k-m,m,k,k));
             lightRect=ui.Control("Lights",R(w-k-m,m+k*1.2f,k,k));engineRect=ui.Control("Engine",R(w-2.2f*k-m,m+k*1.2f,k,k));hornRect=ui.Control("Horn",R(w-3.4f*k-m,m+k*1.2f,k,k));
+            wiperRect=ui.Control("Wipers",R(w-3.4f*k-m,m+k*2.4f,3.4f*k,k*.67f));
             ui.EndControls();
         }
         float Angle(Vector2 p)=>Mathf.Atan2(p.y-wheelRect.center.y,p.x-wheelRect.center.x)*Mathf.Rad2Deg;
@@ -94,6 +97,7 @@ namespace AmiriOffroad.Native {
             motor.InputSuspended=false;gestures.Update(camMode,ui);gestures.SaveIfDue();
             float keyGas=0,keyBrake=0,keySteer=0;
 #if ENABLE_LEGACY_INPUT_MANAGER
+            if(wipers&&wipers.Available&&Input.GetKeyDown(KeyCode.V))wipers.Cycle();
             if(Input.GetKey(KeyCode.W)||Input.GetKey(KeyCode.UpArrow))keyGas=1;
             if(Input.GetKey(KeyCode.S)||Input.GetKey(KeyCode.DownArrow)||Input.GetKey(KeyCode.Space))keyBrake=1;
             if(Input.GetKey(KeyCode.A)||Input.GetKey(KeyCode.LeftArrow))keySteer=-1;
@@ -192,6 +196,7 @@ namespace AmiriOffroad.Native {
             if(ui.Icon(engineRect,3,"Engine",motor.EngineOn))motor.ToggleEngine();
             if(ui.Icon(lightRect,4,"Lights",motor.LightsOn))motor.ToggleLights();
             if(ui.Icon(hornRect,5,"Horn"))motor.Horn();
+            if(wipers&&wipers.Available&&Action(wiperRect,wipers.Label,wipers.Mode!=2))wipers.Cycle();
 #if UNITY_ANDROID && !UNITY_EDITOR
             if(Action(new Rect(px,py+h*.205f,Mathf.Min(pw,h*.25f),h*.07f),"RADIO"))OpenRadio();
 #endif
