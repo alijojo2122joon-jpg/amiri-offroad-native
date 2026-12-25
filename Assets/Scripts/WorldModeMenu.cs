@@ -34,7 +34,7 @@ namespace AmiriOffroad.Native {
             active.fontSize=action.fontSize;
             if(GUI.Button(new Rect(x+pw*.14f,y+h*.365f,pw*.72f,h*.15f),saved>0?"CONTINUE SKY JOURNEY  •  STAGE "+(saved+1):"START SKY JOURNEY",active)){Choose(false);return;}
             if(GUI.Button(new Rect(x+pw*.14f,y+h*.53f,pw*.72f,h*.085f),"RESTART JOURNEY",action)){Choose(true);return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.63f,pw*.72f,h*.075f),"PLAY WITH FRIENDS",action)){friends=true;return;}
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.63f,pw*.72f,h*.075f),"ONLINE  /  PLAY WITH FRIENDS",action)){friends=true;return;}
             if(GUI.Button(new Rect(x+pw*.14f,y+h*.72f,pw*.72f,h*.075f),"GARAGE",action)){garage=new EquipmentGaragePanel();return;}
             if(GUI.Button(new Rect(x+pw*.14f,y+h*.81f,pw*.72f,h*.06f),"EXIT",action))Application.Quit();
         }
