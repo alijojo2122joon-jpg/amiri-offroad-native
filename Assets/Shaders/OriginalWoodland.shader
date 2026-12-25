@@ -1,5 +1,5 @@
 Shader "Amiri/OriginalWoodland" {
- Properties { _MainTex("Original bark and foliage",2D)="white" {} _Cutoff("Leaf cutout",Range(.2,.65))=.40 }
+ Properties { _MainTex("Original bark and foliage",2D)="white" {} _Cutoff("Leaf cutout",Range(.2,.65))=.40 _SnowAmount("Island snow",Range(0,1))=0 }
  SubShader { Tags {"Queue"="AlphaTest" "RenderType"="TransparentCutout" "RenderPipeline"="UniversalPipeline"} Cull Off ZWrite On
  Pass { Tags {"LightMode"="UniversalForward"} HLSLPROGRAM
  #pragma vertex vert
@@ -11,7 +11,7 @@ Shader "Amiri/OriginalWoodland" {
  #include "WorldLighting.hlsl"
  TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
  CBUFFER_START(UnityPerMaterial)
- half _Cutoff;
+ half _Cutoff;half _SnowAmount;
  CBUFFER_END
  struct A {float4 pos:POSITION; float3 norm:NORMAL; float2 uv:TEXCOORD0; half4 color:COLOR;};
  struct V {float4 pos:SV_POSITION; float2 uv:TEXCOORD0; half3 norm:TEXCOORD1; half4 color:COLOR; half fog:TEXCOORD2; float3 world:TEXCOORD3;};
@@ -31,6 +31,9 @@ Shader "Amiri/OriginalWoodland" {
      half3 mossTint=lerp(half3(.63,.78,.66),half3(1.06,1.13,.85),sunSide*dapple);
      albedo*=lerp(half3(.80,.86,.83),mossTint,foliage);
    }
+   // Each streamed island supplies its own snow parameter. Bark remains dark.
+   half snowDust=saturate(_SnowAmount*foliage*smoothstep(.17,.67,leaf.g)*.82);
+   albedo=lerp(albedo,half3(.77,.84,.88)*(.86+.14*dapple),snowDust);
    half3 col=albedo*AmiriWorldLight(n);
    half transmission=saturate(-dot(n,_AmiriLightDirection.xyz))*(.08+.13*dapple);
    col+=albedo*_AmiriDirectLight.rgb*transmission*foliage*(1+_AmiriSkyMist.w*.85);
