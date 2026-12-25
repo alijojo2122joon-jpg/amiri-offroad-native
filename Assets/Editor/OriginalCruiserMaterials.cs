@@ -14,6 +14,19 @@ namespace AmiriOffroad.Native.Editor {
             public string name,texture;public float[] rgba;public float roughness,metallic;public bool transparent,doubleSided;
         }
         static string Normalize(string name)=>name.Replace(".", "_").Replace(" ", "_").ToLowerInvariant();
+        // The original door map is albedo/decal only. A uniform satin
+        // clearcoat keeps its graphic and authentic panel seams but prevents
+        // a sharp sky/ground highlight from making the side look dented.
+        internal static void ConfigurePaintMaterial(Material mat){
+            mat.SetFloat("_Metallic",.19f);mat.SetFloat("_Smoothness",.39f);
+            mat.SetFloat("_EnvironmentReflections",1);mat.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+            foreach(string name in new[]{"_BumpMap","_ParallaxMap","_DetailNormalMap","_MetallicGlossMap"})
+                if(mat.HasProperty(name))mat.SetTexture(name,null);
+            foreach(string name in new[]{"_BumpScale","_Parallax","_DetailNormalMapScale","_SmoothnessTextureChannel","_ClearCoatMask"})
+                if(mat.HasProperty(name))mat.SetFloat(name,0);
+            foreach(string key in new[]{"_NORMALMAP","_PARALLAXMAP","_METALLICSPECGLOSSMAP","_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A","_CLEARCOAT","_CLEARCOATMAP"})
+                mat.DisableKeyword(key);
+        }
         public static void Apply(ModelImporter importer,string model){
             string src="Assets/Resources/CarTextures/"+model+"/";
             var profileAsset=AssetDatabase.LoadAssetAtPath<TextAsset>(src+"materials.json");
@@ -34,7 +47,7 @@ namespace AmiriOffroad.Native.Editor {
                 bool glass=p.transparent;Color baseColor=p.rgba!=null&&p.rgba.Length==4?new Color(p.rgba[0],p.rgba[1],p.rgba[2],p.rgba[3]):Color.white;
                 // glTF factors are linear; keep the corresponding sRGB inspector value.
                 baseColor=baseColor.gamma;
-                if(paint){ColorUtility.TryParseHtmlString("#1d5fc4",out baseColor);mat.SetFloat("_Metallic",.22f);mat.SetFloat("_Smoothness",.62f);mat.SetFloat("_EnvironmentReflections",1);mat.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");}
+                if(paint){ColorUtility.TryParseHtmlString("#1d5fc4",out baseColor);ConfigurePaintMaterial(mat);}
                 else{mat.SetFloat("_Metallic",Mathf.Clamp01(p.metallic));mat.SetFloat("_Smoothness",Mathf.Clamp01(1-p.roughness));}
                 if(glass){ColorUtility.TryParseHtmlString("#5d7380",out baseColor);baseColor.a=.30f;mat.SetFloat("_Metallic",.08f);mat.SetFloat("_Smoothness",.86f);mat.SetFloat("_EnvironmentReflections",1);mat.DisableKeyword("_ENVIRONMENTREFLECTIONS_OFF");}
                 else baseColor.a=1;
