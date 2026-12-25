@@ -21,6 +21,7 @@ namespace AmiriOffroad.Native {
         readonly Bridge[] bridges=new Bridge[Count-1];
         Material terrainSource,roadSource,landMaterial,deckMaterial,stoneMaterial,crystalMaterial,timberMaterial,snowVolumeMaterial,weatherParticleMaterial;
         bool initialized;
+        float streamRetryAt,appearanceRetryAt;
         int bridgePhase,checkpointPhase,mudPhase;float precisionHold;
         bool driverKnown;Vector3 lastDriver;
         public int StageCount=>Count;
@@ -63,6 +64,7 @@ namespace AmiriOffroad.Native {
         // Zero-based index. UI may show CurrentStage+1.
         public int CurrentStage{get;private set;}
         public bool Completed{get;private set;}
+        public bool RouteReady=>IslandReady(CurrentStage)&&(CurrentStage==Count-1||(BridgeReady(CurrentStage)&&IslandReady(CurrentStage+1)));
         public Vector3 Spawn {
             get {
                 float z=CenterZ(CurrentStage)-64f;
@@ -170,6 +172,7 @@ namespace AmiriOffroad.Native {
         }
         public string ChallengeInstruction {
             get {
+                if(!RouteReady)return !IslandReady(CurrentStage)?"LOADING STAGE "+(CurrentStage+1)+" - WAIT":!BridgeReady(CurrentStage)?"LOADING BRIDGE TO STAGE "+(CurrentStage+2)+" - WAIT":"LOADING STAGE "+(CurrentStage+2)+" - WAIT";
                 if(MudTargetFirst(CurrentStage)){
                     bool back=driverKnown&&lastDriver.z>islands[CurrentStage].MudGates[mudPhase]+2.5f;
                     return (back?"RETURN - ":"")+"DRIVE THROUGH MUD "+(mudPhase+1)+"/"+islands[CurrentStage].MudGates.Count;
@@ -431,13 +434,27 @@ namespace AmiriOffroad.Native {
         public void ResetStage(int index){
             if(!initialized)return;
             CurrentStage=Mathf.Clamp(index,0,Count-1);bridgePhase=0;checkpointPhase=0;mudPhase=0;precisionHold=0;driverKnown=false;Completed=false;
-            // Dispose unrelated islands before creating a reset destination, so
-            // a long campaign can never accumulate a third loaded cap.
-            RetireUnused(false);
-            EnsureIsland(CurrentStage);
-            // The lightweight connector is visible from the start; only the
-            // expensive destination island is streamed on approach.
-            EnsureBridge(CurrentStage);
+            // Retain the valid current+destination pair on rescue/restart, and
+            // dispose unrelated stages before generating a newly selected pair.
+            RetireUnused();
+            streamRetryAt=appearanceRetryAt=0;
+            MaintainRoutePair();
+        }
+        bool IslandReady(int i)=>i>=0&&i<Count&&islands[i]!=null&&islands[i].Ready&&islands[i].Root&&islands[i].Root.activeSelf&&islands[i].DriveRenderer&&islands[i].DriveRenderer.enabled;
+        bool BridgeReady(int i)=>i>=0&&i<Count-1&&bridges[i]!=null&&bridges[i].Ready&&bridges[i].Root&&bridges[i].Root.activeSelf&&bridges[i].DriveRenderer&&bridges[i].DriveRenderer.enabled;
+        // Exactly two cap roots and one bridge, independent of which flags,
+        // precision maneuver or side of the island the player is approaching.
+        // A reset, rescue or stage transition must never leave a visible bridge
+        // pointing into an unloaded destination.
+        void MaintainRoutePair(){
+            if(RouteReady||Time.unscaledTime<streamRetryAt)return;
+            int i=CurrentStage;
+            EnsureIsland(i);
+            if(i<Count-1){EnsureBridge(i);EnsureIsland(i+1);}
+            if(!RouteReady)streamRetryAt=Time.unscaledTime+1f;
+        }
+        static void TryVisual(string name,Action action){
+            try{action();}catch(Exception error){Debug.LogWarning("Sky optional "+name+": "+error);}
         }
         void RetireUnused(bool keepNext=true){
             for(int i=0;i<Count;i++)
@@ -511,15 +528,19 @@ namespace AmiriOffroad.Native {
         }
         public void Tick(Vector3 player,VehicleMotor vehicle=null){
             if(!initialized)return;
-            SyncAppearance();
-            if(Completed)return;
+            MaintainRoutePair();
+            // Optional birds, weather and appearance updates must not suppress
+            // core creation/progression if an individual visual has a problem.
+            if(Time.unscaledTime>=appearanceRetryAt){
+                try{SyncAppearance();}catch(Exception error){appearanceRetryAt=Time.unscaledTime+3f;Debug.LogWarning("Sky appearance retry: "+error);}
+            }
+            if(!RouteReady||Completed)return;
             Vector3 previous=lastDriver;
             int steps=1;
             if(driverKnown&&Vector3.Distance(previous,player)<=25f)steps=Mathf.Max(1,Mathf.CeilToInt(Vector3.Distance(previous,player)/1.5f));
             else previous=player;
             lastDriver=player;driverKnown=true;
             int i=CurrentStage;
-            if(i<Count-1&&player.z>CenterZ(i)-48f){EnsureBridge(i);EnsureIsland(i+1);}
             // Sweep ordinary gates only. Actual signed speed, alignment, wheel
             // contact and parking hold are still required for every precision gate.
             for(int k=1;k<=steps;k++){
@@ -550,7 +571,8 @@ namespace AmiriOffroad.Native {
                 // Use the entire supported incoming road rather than a fragile
                 // 20m trigger window. Require the three actual deck zones first.
                 if(bridgePhase==3&&p.z>=b.End+4f&&p.z<=CenterZ(i+1)+48f&&OnLane(i+1,p,1.6f)){
-                    CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;mudPhase=0;precisionHold=0;RetireUnused();EnsureBridge(CurrentStage);
+                    CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;mudPhase=0;precisionHold=0;RetireUnused();
+                    streamRetryAt=0;MaintainRoutePair();
                     break;
                 }
             }
@@ -589,7 +611,7 @@ namespace AmiriOffroad.Native {
             }
         }
         sealed class Island {
-            public int Index,NX,NZ;
+            public int Index,NX,NZ;public bool Ready;public MeshRenderer DriveRenderer;
             public float MinX,MinZ;
             public float[] H,SnowDepth;
             public ParticleSystem Snowfall;
@@ -650,7 +672,7 @@ namespace AmiriOffroad.Native {
             }
         }
         sealed class Bridge {
-            public int Index;
+            public int Index;public bool Ready;public MeshRenderer DriveRenderer;
             public float Start,End,Step,HalfWidth;
             public float[] X,H;
             public GameObject Root;
@@ -697,12 +719,22 @@ namespace AmiriOffroad.Native {
             t.Add(a);t.Add(b);t.Add(c);UseEdge(edge,a,b);UseEdge(edge,b,c);UseEdge(edge,c,a);
         }
         void EnsureIsland(int i){
-            if(i<0||i>=Count||islands[i]!=null)return;
-            Island a=new Island();a.Index=i;
+            if(i<0||i>=Count||IslandReady(i))return;
+            // A half-built array entry is not a completed world. Clear and
+            // retry rather than permanently suppressing generation.
+            if(islands[i]!=null){islands[i].Dispose();islands[i]=null;}
+            try{BuildIsland(i);}
+            catch(Exception error){
+                Debug.LogError("Sky island "+(i+1)+" generation failed; will retry: "+error);
+                if(islands[i]!=null){islands[i].Dispose();islands[i]=null;}
+            }
+        }
+        void BuildIsland(int i){
+            Island a=new Island();a.Index=i;islands[i]=a;
             var root=new GameObject("Sky island "+(i+1));root.transform.SetParent(transform,false);a.Root=root;
             float ex=Mathf.Ceil(RX[i]*1.12f/Grid)*Grid,ez=Mathf.Ceil(RZ[i]*1.12f/Grid)*Grid;
             a.MinX=-ex;a.MinZ=CenterZ(i)-ez;a.NX=Mathf.RoundToInt(ex*2/Grid)+1;a.NZ=Mathf.RoundToInt(ez*2/Grid)+1;
-            int vertices=a.NX*a.NZ;a.H=new float[vertices];a.V=new bool[vertices];islands[i]=a;
+            int vertices=a.NX*a.NZ;a.H=new float[vertices];a.V=new bool[vertices];
             var p=new List<Vector3>(vertices);var col=new List<Color>(vertices);var uv=new List<Vector2>(vertices);var t=new List<int>();
             var boundary=new Dictionary<ulong,BoundaryEdge>();
             for(int j=0;j<a.NZ;j++)for(int k=0;k<a.NX;k++){
@@ -729,7 +761,7 @@ namespace AmiriOffroad.Native {
                 if(a.V[m]&&a.V[b]&&a.V[c])AddTri(t,boundary,m,b,c);
                 if(a.V[c]&&a.V[b]&&a.V[d])AddTri(t,boundary,c,b,d);
             }
-            var rend=MakeMesh(root.transform,"Grassy sculpted canopy cap",landMaterial,p,t,col,uv,a.Meshes);
+            var rend=MakeMesh(root.transform,"Grassy sculpted canopy cap",landMaterial,p,t,col,uv,a.Meshes);a.DriveRenderer=rend;
             // Same terrain triangles carry the dirt path; no raised ribbon to clip wheels.
             const int M=386;
             a.Mask=new Texture2D(M,M,TextureFormat.RGBA32,false,true){name="Sky trail mask "+i,wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
@@ -767,17 +799,20 @@ namespace AmiriOffroad.Native {
                 a.Mud.Init(this,landMaterial,begin,end,2.95f,z=>RoadX(i,z),92771+i*1703,z=>MudHalfWidth(i,z));
                 PrepareMudGates(a,begin,end);
             }
-            CreateForest(a);
-            if(!IsSnowy(i)&&!IsRedCanyon(i))CreateTrailGrass(a);
-            if(IsRedCanyon(i))CreateCanyonBirds(a);
-            CreateCheckpoints(a);
-            if(SkyStageLayout.Added(i))CreateTrailBreadcrumbs(a);
-            SkyIslandDecor.Populate(root.transform,i,Center(i),RX[i],
+            // Core sampled driving terrain is complete. Optional art failures can
+            // never leave an invisible destination or block campaign progression.
+            a.Ready=true;
+            TryVisual("forest "+(i+1),()=>CreateForest(a));
+            if(!IsSnowy(i)&&!IsRedCanyon(i))TryVisual("grass "+(i+1),()=>CreateTrailGrass(a));
+            if(IsRedCanyon(i))TryVisual("canyon birds "+(i+1),()=>CreateCanyonBirds(a));
+            TryVisual("checkpoints "+(i+1),()=>CreateCheckpoints(a));
+            if(SkyStageLayout.Added(i))TryVisual("waymarkers "+(i+1),()=>CreateTrailBreadcrumbs(a));
+            TryVisual("rim decor "+(i+1),()=>SkyIslandDecor.Populate(root.transform,i,Center(i),RX[i],
                 landMaterial,(x,z)=>a.SampleTerrain(x,z,out _,out _),
-                (x,z)=>a.SampleTerrain(x,z,out float h,out _)?h:float.NaN);
-            SkyRidgeFeature.Populate(root.transform,i,Center(i),RX[i],landMaterial,stoneMaterial,a.Meshes);
-            ApplyLocalWeather(root,StageWet(i),StageSnow(i),IsRedCanyon(i)?1:0);
-            if(IsSnowy(i))CreateIslandSnowfall(a);
+                (x,z)=>a.SampleTerrain(x,z,out float h,out _)?h:float.NaN));
+            TryVisual("ridge decor "+(i+1),()=>SkyRidgeFeature.Populate(root.transform,i,Center(i),RX[i],landMaterial,stoneMaterial,a.Meshes));
+            TryVisual("weather material "+(i+1),()=>ApplyLocalWeather(root,StageWet(i),StageSnow(i),IsRedCanyon(i)?1:0));
+            if(IsSnowy(i))TryVisual("snowfall "+(i+1),()=>CreateIslandSnowfall(a));
         }
         void CreateIslandSnow(Island a,List<Vector3> baseTop,List<int> triangles){
             if(!snowVolumeMaterial)return;
@@ -1053,12 +1088,20 @@ namespace AmiriOffroad.Native {
             if(p.Count>0)MakeMesh(a.Root.transform,"Sequential trail gate flags",deckMaterial,p,t,c,null,a.Meshes);
         }
         void EnsureBridge(int i){
-            if(i<0||i>=Count-1||bridges[i]!=null)return;
-            Bridge b=new Bridge();b.Index=i;b.Start=CenterZ(i)+Gate;b.End=CenterZ(i+1)-Gate;
+            if(i<0||i>=Count-1||BridgeReady(i))return;
+            if(bridges[i]!=null){bridges[i].Dispose();bridges[i]=null;}
+            try{BuildBridge(i);}
+            catch(Exception error){
+                Debug.LogError("Sky bridge "+(i+1)+" generation failed; will retry: "+error);
+                if(bridges[i]!=null){bridges[i].Dispose();bridges[i]=null;}
+            }
+        }
+        void BuildBridge(int i){
+            Bridge b=new Bridge();b.Index=i;bridges[i]=b;b.Start=CenterZ(i)+Gate;b.End=CenterZ(i+1)-Gate;
             b.HalfWidth=SkyStageLayout.Added(i)?SkyStageLayout.BridgeHalfWidth(i):i==0?2.75f:i==1?1.72f:i==2?1.95f:i==3?1.72f:i==4?1.60f:1.72f;
             int rows=BridgeRows;b.Step=BridgeLength/(rows-1);
             b.X=new float[rows];b.H=new float[rows];
-            b.Root=new GameObject("Driveable suspended bridge "+(i+1));b.Root.transform.SetParent(transform,false);bridges[i]=b;
+            b.Root=new GameObject("Driveable suspended bridge "+(i+1));b.Root.transform.SetParent(transform,false);
             for(int j=0;j<rows;j++){
                 Vector3 point=BridgeRow(i,j);b.X[j]=point.x;b.H[j]=point.y;
             }
@@ -1096,8 +1139,9 @@ namespace AmiriOffroad.Native {
                     }
                 }
             }
-            MakeMesh(b.Root.transform,i%2==0?"Weathered narrow plank deck":"Ancient stone arch bridge",i%2==1&&stoneMaterial?stoneMaterial:timberMaterial,p,t,c,null,b.Meshes);
-            ApplyLocalWeather(b.Root,(StageWet(i)+StageWet(i+1))*.5f,(StageSnow(i)+StageSnow(i+1))*.5f);
+            b.DriveRenderer=MakeMesh(b.Root.transform,i%2==0?"Weathered narrow plank deck":"Ancient stone arch bridge",i%2==1&&stoneMaterial?stoneMaterial:timberMaterial,p,t,c,null,b.Meshes);
+            b.Ready=true;
+            TryVisual("bridge weather "+(i+1),()=>ApplyLocalWeather(b.Root,(StageWet(i)+StageWet(i+1))*.5f,(StageSnow(i)+StageSnow(i+1))*.5f));
         }
         static void AddStoneArch(Bridge b,List<Vector3> p,List<int> t,List<Color> c){
             for(int j=0;j<b.X.Length-1;j++){
