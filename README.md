@@ -1,3 +1,23 @@
+# Local playtest candidate — December 25, 2026
+
+This branch is for development only. Build 21 remains the public test release. Do not enable the mandatory update feed from this candidate.
+
+## Open and build on your laptop
+
+- Use Unity Hub and Unity 6 LTS matching ProjectSettings/ProjectVersion.txt (6000.0.87f1). Android Build Support, Android SDK & NDK Tools, and OpenJDK are required for Android; Play Mode needs the editor and imported URP packages.
+- Download this branch as ZIP or clone the repository and switch to it. Open the folder containing Assets, Packages, and ProjectSettings in Unity Hub.
+- Allow asset import and C# compilation to finish. Choose **Amiri Offroad → 1. Prepare test project**, then **Play** in landscape view.
+- To test on Android, choose **Amiri Offroad → 3. Build independent local test APK**. The output is Builds/AmiriOffroad-LocalTest.apk. This creates a distinct app ID, com.amiri.offroadnative.localtest, so the installed public build and its data remain untouched. It uses local debug signing and is not for publication.
+- The local test APK alone skips the public update gate. The public package continues its existing mandatory updater. No Unity Cloud minutes are required.
+
+## Test checklist
+
+- Drive out of shallow water slowly, then fast and sideways. The runoff should remain connected, extend up to 4.72 m at high speed, and retract over approximately 2.8 s without appearing through cliffs.
+- Examine Cruiser and BMW doors at several light angles and under rain. Check both rear running lamps, brake lamps and reverse lights stay on their actual lenses.
+- Enter wet, foggy, clear and snowy floating islands. Check the snow is present on the entire island, including its approach from the previous bridge, and that the car traverses its real surface without floating.
+- Drive the mud incline. Test wheel support, traction, climbing, the bridge seams and checkpoint progression.
+- Verify Console, FPS, mobile install and all visual effects before claiming a working APK.
+
 # Amiri Offroad – Native Unity: Island (Milestone 2 test candidate)
 
 **Status: native source prototype. Cloud Build #4 succeeded and the owner confirmed the app opens on a Realme GT3; Stage 2 changes below still require compilation and device testing.** The original HTML game remains unchanged. This is a separate offline, native C# Unity 6 project. No WebView or browser is used at runtime. The Unity Editor, Android toolchain, and device execution are not available on the machine that prepared this package. C# syntax and data integrity were checked; actual Unity compilation, material rendering, touch behavior, physics feel and FPS must still be verified.
