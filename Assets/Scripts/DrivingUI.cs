@@ -11,6 +11,7 @@ namespace AmiriOffroad.Native {
         public float Sensitivity=Mathf.Clamp(PlayerPrefs.GetFloat(Prefix+"steering",1),.6f,1.6f);
         public bool Sound=PlayerPrefs.GetInt(Prefix+"sound",1)!=0,Fps=PlayerPrefs.GetInt(Prefix+"fps",1)!=0,Mph=PlayerPrefs.GetInt(Prefix+"mph",0)!=0;
         public int Weather=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"weather",0),0,5),Hour=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"hour",0),0,5);
+        public bool WeatherLocked{get;set;}
         public int Quality=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"quality",-1),-1,2);
         public int FrameCap=PlayerPrefs.GetInt(Prefix+"fpscap",60)==30?30:60;
         public enum Panel {Drive,Pause,Settings,Layout,Environment,MainMenu,Help}
@@ -23,7 +24,7 @@ namespace AmiriOffroad.Native {
         public void OpenSettings(Panel from){settingsBack=from;Page=Panel.Settings;}
         public void Save(){
             PlayerPrefs.SetFloat(Prefix+"volume",Volume);PlayerPrefs.SetFloat(Prefix+"steering",Sensitivity);
-            PlayerPrefs.SetInt(Prefix+"sound",Sound?1:0);PlayerPrefs.SetInt(Prefix+"fps",Fps?1:0);PlayerPrefs.SetInt(Prefix+"mph",Mph?1:0);PlayerPrefs.SetInt(Prefix+"quality",Quality);PlayerPrefs.SetInt(Prefix+"fpscap",FrameCap);PlayerPrefs.SetInt(Prefix+"weather",Weather);PlayerPrefs.SetInt(Prefix+"hour",Hour);
+            PlayerPrefs.SetInt(Prefix+"sound",Sound?1:0);PlayerPrefs.SetInt(Prefix+"fps",Fps?1:0);PlayerPrefs.SetInt(Prefix+"mph",Mph?1:0);PlayerPrefs.SetInt(Prefix+"quality",Quality);PlayerPrefs.SetInt(Prefix+"fpscap",FrameCap);if(!WeatherLocked){PlayerPrefs.SetInt(Prefix+"weather",Weather);PlayerPrefs.SetInt(Prefix+"hour",Hour);}
             foreach(var p in centers){PlayerPrefs.SetFloat(Prefix+"layout."+p.Key+".x",p.Value.x);PlayerPrefs.SetFloat(Prefix+"layout."+p.Key+".y",p.Value.y);}PlayerPrefs.Save();
         }
         public Rect Control(string id,Rect def){
@@ -78,7 +79,8 @@ namespace AmiriOffroad.Native {
             Label(R(0),11,"Graphics quality");if(Button(RC(0),Quality<0?19:16+Quality,Quality<0?"Auto":Quality==0?"Low":Quality==1?"Medium":"High")){Quality=Quality>=2?-1:Quality+1;quality(Quality);}
             Label(R(1),13,"FPS display");if(Button(RC(1),Fps?14:15,Fps?"On":"Off"))Fps=!Fps;
             Label(R(2),44,"FPS limit");if(GUI.Button(RC(2),FrameCap+" FPS",menuAction)){FrameCap=FrameCap==60?30:60;apply();}
-            if(Button(new Rect(right+m*.6f,top+3*row,pw-1.2f*m,row*.82f),28,"Weather & time"))Page=Panel.Environment;
+            if(WeatherLocked){if(GUI.Button(new Rect(right+m*.6f,top+3*row,pw-1.2f*m,row*.82f),"Time of day",menuAction))Page=Panel.Environment;}
+            else if(Button(new Rect(right+m*.6f,top+3*row,pw-1.2f*m,row*.82f),28,"Weather & time"))Page=Panel.Environment;
             if(Button(new Rect(right+m*.6f,top+4*row,pw-1.2f*m,row*.82f),22,"Reset controls"))ResetLayout();
             if(Button(new Rect(safe.center.x-w*.19f,safe.y+h*.865f,w*.38f,h*.105f),20,"Save & close")){Save();apply();Page=settingsBack;}
         }
@@ -128,9 +130,12 @@ namespace AmiriOffroad.Native {
         }
         public void EnvironmentMenu(Action apply){
             float w=Screen.width,h=Screen.height;Fill(new Rect(0,0,w,h),new Color(.018f,.035f,.043f,.81f));HudSkin.DrawCard(new Rect(w*.09f,h*.025f,w*.82f,h*.92f));
-            Label(new Rect(w*.30f,h*.045f,w*.40f,h*.12f),28,"Weather and time");
-            Label(new Rect(w*.13f,h*.19f,w*.34f,h*.16f),29,"Weather");
-            string[] wx={"Auto","Clear","Rain","Snow","Fog","Sand"};if(Button(new Rect(w*.54f,h*.19f,w*.32f,h*.16f),Weather==0?19:29+Weather,wx[Weather])){Weather=(Weather+1)%6;apply();}
+            if(WeatherLocked){MenuStyles(h);GUI.Label(new Rect(w*.30f,h*.045f,w*.40f,h*.12f),"TIME OF DAY",menuTitle);}
+            else{
+                Label(new Rect(w*.30f,h*.045f,w*.40f,h*.12f),28,"Weather and time");
+                Label(new Rect(w*.13f,h*.19f,w*.34f,h*.16f),29,"Weather");
+                string[] wx={"Auto","Clear","Rain","Snow","Fog","Sand"};if(Button(new Rect(w*.54f,h*.19f,w*.32f,h*.16f),Weather==0?19:29+Weather,wx[Weather])){Weather=(Weather+1)%6;apply();}
+            }
             Label(new Rect(w*.13f,h*.41f,w*.34f,h*.16f),35,"Time");
             string[] time={"Auto","Sunrise","Day","Sunset","Dusk","Midnight"};if(Button(new Rect(w*.54f,h*.41f,w*.32f,h*.16f),Hour==0?19:35+Hour,time[Hour])){Hour=(Hour+1)%6;apply();}
             if(Button(new Rect(w*.33f,h*.73f,w*.34f,h*.13f),20,"Save & close")){Save();Page=Panel.Settings;}
