@@ -15,7 +15,22 @@ Shader "Amiri/OriginalWoodland" {
  CBUFFER_END
  struct A {float4 pos:POSITION; float3 norm:NORMAL; float2 uv:TEXCOORD0; half4 color:COLOR;};
  struct V {float4 pos:SV_POSITION; float2 uv:TEXCOORD0; half3 norm:TEXCOORD1; half4 color:COLOR; half fog:TEXCOORD2; float3 world:TEXCOORD3;};
- V vert(A i){V o;o.pos=TransformObjectToHClip(i.pos.xyz);o.norm=TransformObjectToWorldNormal(i.norm);o.world=TransformObjectToWorld(i.pos.xyz);o.uv=i.uv;o.color=i.color;o.fog=ComputeFogFactor(o.pos.z);return o;}
+ V vert(A i){
+   V o;float3 p=TransformObjectToWorld(i.pos.xyz);o.color=i.color;
+   // Moving leaves, fixed trunk and physical collision geometry. Seasonal
+   // accents are computed per vertex, with no extra texture or varying.
+   if(_AmiriSkyMist.w>.5&&i.color.a>.5){
+     float stage=floor((p.z+150.0)/300.0);
+     float breeze=sin(p.x*.13+p.z*.07+_Time.y*1.65);
+     p.xz+=float2(breeze,breeze*.46)*(.038-.016*_SnowAmount);
+     if(stage>=16){
+       half season=smoothstep(.12,.90,frac(stage*.381966));
+       half3 palette=lerp(half3(.91,1.055,.95),half3(1.095,.96,.76),season);
+       o.color.rgb*=lerp(half3(1,1,1),palette,(1-_SnowAmount)*.72);
+     }
+   }
+   o.world=p;o.pos=TransformWorldToHClip(p);o.norm=TransformObjectToWorldNormal(i.norm);o.uv=i.uv;o.fog=ComputeFogFactor(o.pos.z);return o;
+ }
  half4 frag(V i):SV_Target {
    half4 leaf=SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,i.uv);clip(leaf.a-_Cutoff);
    half3 n=normalize(i.norm);
