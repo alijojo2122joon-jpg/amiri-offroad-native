@@ -8,6 +8,17 @@ import android.content.SharedPreferences;
 import android.content.ClipData;
 import android.content.res.AssetFileDescriptor;
 import android.content.res.AssetManager;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
+import android.os.Build;
+import android.text.TextUtils;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
 import android.database.Cursor;
 import android.media.AudioAttributes;
 import android.media.MediaExtractor;
@@ -49,12 +60,15 @@ public final class PodcastRadioBridge {
     private static int selected=0, position=0, duration=0;
     private static volatile int sourceGeneration=0;
     private static final ExecutorService radioCache=Executors.newSingleThreadExecutor();
-    private static boolean ready=false, wantsPlay=false, importing=false;
+    private static boolean ready=false, importing=false;
+    private static volatile boolean wantsPlay=false;
+    public static boolean isRequestedPlaying(){return wantsPlay;}
     private static float radioVolume=.75f, gameVolume=1f;
     private static String message="";
     private static AlertDialog dialog;
     private static ListView list;
-    private static TextView state;
+    private static TextView state,trackTitle;
+    private static final int INK=Color.rgb(34,51,44),MUTED=Color.rgb(82,98,86),PINE=Color.rgb(43,100,76),CREAM=Color.rgb(238,237,226),MINT=Color.rgb(181,225,200);
     private static Button toggle, add;
     private static SeekBar seek;
     private static boolean tracking=false;
@@ -214,7 +228,8 @@ public final class PodcastRadioBridge {
     private static void refresh(){
         if(dialog==null||!dialog.isShowing())return;
         if(ready&&player!=null)try{position=player.getCurrentPosition();}catch(Exception ignored){}
-        toggle.setText(wantsPlay?"Pause":"Play");
+        toggle.setText(wantsPlay?"Pause":"Play");toggle.setSelected(wantsPlay);
+        if(trackTitle!=null)trackTitle.setText(tracks.isEmpty()?"Your radio is ready":tracks.get(selected).name);
         toggle.setEnabled(!importing&&!tracks.isEmpty());
         add.setEnabled(!importing&&importedCount()<MAX_TRACKS);
         seek.setEnabled(ready&&!importing);
@@ -226,7 +241,19 @@ public final class PodcastRadioBridge {
         if(list==null)return;
         ArrayList<String> names=new ArrayList<>();
         for(Track t:tracks)names.add(t.name);
-        list.setAdapter(new ArrayAdapter<String>(activity,android.R.layout.simple_list_item_single_choice,names));
+        list.setAdapter(new ArrayAdapter<String>(activity,android.R.layout.simple_list_item_single_choice,names){
+            @Override public View getView(int position,View convertView,ViewGroup parent){
+                View row=super.getView(position,convertView,parent);
+                if(row instanceof CheckedTextView){
+                    CheckedTextView t=(CheckedTextView)row;
+                    t.setTextColor(INK);t.setTextSize(13);t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+                    t.setMaxLines(2);t.setEllipsize(TextUtils.TruncateAt.END);t.setMinHeight(dp(44));
+                    t.setCheckMarkTintList(ColorStateList.valueOf(PINE));
+                    if(convertView==null)t.setBackground(tiles());
+                }
+                return row;
+            }
+        });
         list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);refresh();
     }
     private static final Runnable tick=new Runnable(){
@@ -235,45 +262,91 @@ public final class PodcastRadioBridge {
             refresh();if(dialog!=null||(player!=null&&wantsPlay))handler.postDelayed(this,750);
         }
     };
-    private static Button button(LinearLayout row,String label,Runnable action){
-        Button b=new Button(activity);b.setText(label);b.setAllCaps(false);row.addView(b,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));b.setOnClickListener(v->action.run());return b;
+    private static int dp(float n){return Math.round(n*activity.getResources().getDisplayMetrics().density);}
+    private static GradientDrawable ceramic(int top,int bottom,int edge,float radius){
+        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{top,bottom});
+        d.setCornerRadius(dp(radius));d.setStroke(Math.max(1,dp(1)),edge);return d;
     }
-    private static LinearLayout row(LinearLayout root){LinearLayout r=new LinearLayout(activity);r.setOrientation(LinearLayout.HORIZONTAL);root.addView(r);return r;}
+    private static StateListDrawable tiles(){
+        StateListDrawable d=new StateListDrawable();
+        d.addState(new int[]{-android.R.attr.state_enabled},ceramic(0xffe8e7df,0xffd7d8cf,0xffbec2b6,10));
+        d.addState(new int[]{android.R.attr.state_pressed},ceramic(0xffc6d9ca,0xffe1eee1,0xff96b3a0,10));
+        d.addState(new int[]{android.R.attr.state_checked},ceramic(0xffe4f4e7,MINT,0xff8bb59c,10));
+        d.addState(new int[]{android.R.attr.state_selected},ceramic(0xffe4f4e7,MINT,0xff8bb59c,10));
+        d.addState(new int[]{},ceramic(0xfffaf9f0,0xffdbdcd0,0xffaeb8ab,10));
+        return d;
+    }
+    private static TextView text(String title,int size,boolean bold){
+        TextView v=new TextView(activity);v.setText(title);v.setTextSize(size);v.setTextColor(bold?INK:MUTED);
+        v.setTypeface(Typeface.create(bold?"sans-serif-medium":"sans-serif",Typeface.NORMAL));v.setGravity(Gravity.CENTER_VERTICAL);
+        return v;
+    }
+    private static Button button(LinearLayout row,String label,Runnable action){
+        Button b=new Button(activity);b.setText(label);b.setAllCaps(false);
+        b.setTextColor(new ColorStateList(new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},new int[]{0xff818a7e,INK}));
+        b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setTextSize(13);b.setSingleLine(true);b.setEllipsize(TextUtils.TruncateAt.END);
+        if(Build.VERSION.SDK_INT>=26)b.setAutoSizeTextTypeUniformWithConfiguration(10,13,1,TypedValue.COMPLEX_UNIT_SP);
+        b.setMinimumWidth(0);b.setMinWidth(0);b.setMinimumHeight(dp(42));b.setMinHeight(dp(42));
+        b.setPadding(dp(3),0,dp(3),0);b.setBackground(tiles());b.setElevation(dp(1));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(43),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(b,lp);
+        b.setOnClickListener(v->action.run());return b;
+    }
+    private static LinearLayout row(LinearLayout root){LinearLayout r=new LinearLayout(activity);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);root.addView(r);return r;}
+    private static void tint(SeekBar bar){
+        bar.setProgressTintList(ColorStateList.valueOf(PINE));bar.setThumbTintList(ColorStateList.valueOf(MINT));bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xffa6b5a8));
+        bar.setMinimumHeight(dp(34));bar.setPadding(dp(10),0,dp(10),0);
+    }
     public static void show(Activity a){
         a.runOnUiThread(()->{
             init(a);
             if(dialog!=null&&dialog.isShowing())return;
+            int width=a.getResources().getDisplayMetrics().widthPixels,height=a.getResources().getDisplayMetrics().heightPixels;
+            int ww=(int)(width*.89),hh=(int)(height*.90);boolean wide=width>height*1.28&&ww>=dp(460);
             LinearLayout root=new LinearLayout(a);root.setOrientation(LinearLayout.VERTICAL);
-            int pad=(int)(16*a.getResources().getDisplayMetrics().density);root.setPadding(pad,0,pad,0);
-            state=new TextView(a);state.setTextSize(15);root.addView(state);
-            list=new ListView(a);list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
-            root.addView(list,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,Math.max(pad*4,(int)(a.getResources().getDisplayMetrics().heightPixels*.24f))));
+            int pad=dp(12);root.setPadding(pad,pad,pad,pad);
+            root.setBackground(ceramic(0xfffaf9ef,CREAM,0xffa8b4a8,16));
+            TextView heading=text("PODCAST RADIO",19,true);heading.setTextColor(PINE);heading.setLetterSpacing(.06f);
+            root.addView(heading,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(28)));
+            TextView sub=text("OFFLINE LIBRARY  /  PERSONAL AUDIO",11,false);
+            root.addView(sub,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(22)));
+            LinearLayout body=new LinearLayout(a);body.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+            root.addView(body,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,wide?Math.max(dp(260),hh-dp(80)):ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout library=new LinearLayout(a);library.setOrientation(LinearLayout.VERTICAL);library.setPadding(dp(3),dp(4),dp(5),dp(4));
+            body.addView(library,wide?new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.MATCH_PARENT,1):new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+            list=new ListView(a);list.setChoiceMode(ListView.CHOICE_MODE_SINGLE);list.setDivider(new ColorDrawable(0xffc9cfc2));list.setDividerHeight(dp(2));
+            library.addView(list,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,wide?ViewGroup.LayoutParams.MATCH_PARENT:Math.max(dp(132),Math.min(dp(220),hh/2))));
             list.setOnItemClickListener((parent,view,idx,id)->{if(!importing){if(idx==selected&&player!=null){if(!wantsPlay)toggle();}else select(idx,true,idx==selected&&player==null);}});
-            seek=new SeekBar(a);root.addView(seek);
+            LinearLayout controls=new LinearLayout(a);controls.setOrientation(LinearLayout.VERTICAL);controls.setPadding(dp(4),dp(4),dp(3),dp(4));
+            body.addView(controls,wide?new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1.2f):new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView now=text("NOW PLAYING",11,false);now.setTextColor(PINE);controls.addView(now,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(18)));
+            trackTitle=text("",15,true);trackTitle.setMaxLines(2);trackTitle.setEllipsize(TextUtils.TruncateAt.END);controls.addView(trackTitle,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(38)));
+            state=text("",12,false);state.setSingleLine(true);state.setEllipsize(TextUtils.TruncateAt.END);controls.addView(state,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(22)));
+            seek=new SeekBar(a);tint(seek);controls.addView(seek,new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,dp(34)));
             seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                 public void onStartTrackingTouch(SeekBar bar){tracking=true;}
                 public void onProgressChanged(SeekBar bar,int value,boolean fromUser){if(fromUser&&tracking)state.setText(fmt(value)+" / "+fmt(duration));}
                 public void onStopTrackingTouch(SeekBar bar){tracking=false;seekTo(bar.getProgress());}
             });
-            LinearLayout transport=row(root);
+            LinearLayout transport=row(controls);
             button(transport,"-30s",()->seekTo(position-30000));
             button(transport,"Prev",()->{if(selected>0)select(selected-1,true,false);});
             toggle=button(transport,"Play",PodcastRadioBridge::toggle);
             button(transport,"Next",()->{if(selected+1<tracks.size())select(selected+1,true,false);});
             button(transport,"+30s",()->seekTo(position+30000));
-            LinearLayout volume=row(root);TextView volumeLabel=new TextView(a);volumeLabel.setText("Radio volume");volume.addView(volumeLabel);
-            SeekBar loud=new SeekBar(a);loud.setMax(100);loud.setProgress(Math.round(radioVolume*100));
-            volume.addView(loud,new LinearLayout.LayoutParams(0,ViewGroup.LayoutParams.WRAP_CONTENT,1));
+            LinearLayout volume=row(controls);TextView volumeLabel=text("Radio volume",12,false);volume.addView(volumeLabel);
+            SeekBar loud=new SeekBar(a);tint(loud);loud.setMax(100);loud.setProgress(Math.round(radioVolume*100));
+            volume.addView(loud,new LinearLayout.LayoutParams(0,dp(36),1));
             loud.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
                 public void onStartTrackingTouch(SeekBar bar){}
                 public void onStopTrackingTouch(SeekBar bar){save();}
                 public void onProgressChanged(SeekBar bar,int value,boolean user){if(user){radioVolume=value/100f;applyVolume();}}
             });
-            add=button(row(root),"Import audio",PodcastRadioBridge::openPicker);
-            ScrollView scroll=new ScrollView(a);scroll.addView(root);
-            dialog=new AlertDialog.Builder(a).setTitle("Podcast Radio").setView(scroll).setPositiveButton("Close",null).create();
-            dialog.setOnDismissListener(d->{dialog=null;list=null;seek=null;toggle=null;add=null;state=null;save();});
-            dialog.show();if(dialog.getWindow()!=null)dialog.getWindow().setLayout((int)(a.getResources().getDisplayMetrics().widthPixels*.85), (int)(a.getResources().getDisplayMetrics().heightPixels*.86));
+            LinearLayout footer=row(controls);add=button(footer,"Import audio",PodcastRadioBridge::openPicker);
+            button(footer,"Close",()->{if(dialog!=null)dialog.dismiss();});
+            ScrollView scroll=new ScrollView(a);scroll.setFillViewport(true);scroll.addView(root);
+            dialog=new AlertDialog.Builder(a).setView(scroll).create();
+            dialog.setOnDismissListener(d->{dialog=null;list=null;seek=null;toggle=null;add=null;state=null;trackTitle=null;save();});
+            dialog.show();if(dialog.getWindow()!=null){dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));dialog.getWindow().setLayout(ww,hh);}
             refreshList();handler.removeCallbacks(tick);handler.post(tick);
         });
     }
