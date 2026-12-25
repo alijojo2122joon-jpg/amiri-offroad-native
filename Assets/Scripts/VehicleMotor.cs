@@ -160,11 +160,15 @@ namespace AmiriOffroad.Native {
         void CacheLamps(GameObject primary){
             lampBlock=new MaterialPropertyBlock();
             foreach(var r in GetComponentsInChildren<Renderer>(true)){
-                string rn=r.name.ToLowerInvariant();if(IsBMW&&rn.Contains("headlightglass"))continue;int kind=IsBMW&&rn.Contains("midbrakelight")?4:rn.Contains("headlight")?1:rn.Contains("taillight_lightback")?3:rn.Contains("taillight")?2:0;
-                if(kind==0)continue;
+                string rn=r.name.ToLowerInvariant();if(IsBMW&&rn.Contains("headlightglass"))continue;
+                int kind=IsBMW&&rn.Contains("midbrakelight")?4:rn.Contains("headlight")?1:rn.Contains("taillight_lightback")?3:rn.Contains("taillight_left2")||rn.Contains("taillight_right2")?4:rn.Contains("taillight")?2:0;
+                var mf=r.GetComponent<MeshFilter>();
+                bool highSplit=!IsBMW&&mf&&mf.sharedMesh&&mf.sharedMesh.name.EndsWith("_HighBrakeSplit",StringComparison.Ordinal);
+                if(kind==0&&!highSplit)continue;
                 var materials=r.sharedMaterials;for(int i=0;i<materials.Length;i++){
-                    var m=materials[i];if(!m||!m.HasProperty(Emission))continue;
-                    m.EnableKeyword("_EMISSION");lamps.Add(new LampSurface{Renderer=r,Slot=i,Kind=kind});
+                    int slotKind=highSplit&&i==mf.sharedMesh.subMeshCount-1?4:kind;
+                    var m=materials[i];if(slotKind==0||!m||!m.HasProperty(Emission))continue;
+                    m.EnableKeyword("_EMISSION");lamps.Add(new LampSurface{Renderer=r,Slot=i,Kind=slotKind});
                 }
             }
             // The inexpensive unlit lens shares the original bulb geometry
