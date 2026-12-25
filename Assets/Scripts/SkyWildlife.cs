@@ -30,6 +30,7 @@ namespace AmiriOffroad.Native {
         }
         readonly List<Animal> animals=new List<Animal>(MaxAnimals);
         static readonly Dictionary<Species,Template> prototypes=new Dictionary<Species,Template>();
+        static Material wildlifeMaterial;static int wildlifeUsers;bool ownsWildlifeMaterial;
         Mesh mesh;MeshRenderer render;Vector3[] vertices,normals;SkyAdventureWorld world;
         VehicleMotor player;Transform viewer;Vector3 center;float radius,at,lastTick,nextPlayerLookup;
         uint randomState;int stage;
@@ -149,7 +150,8 @@ namespace AmiriOffroad.Native {
             Pose();
             mesh.vertices=vertices;mesh.normals=normals;mesh.colors32=colors;mesh.SetTriangles(indices,0);mesh.bounds=b;
             gameObject.AddComponent<MeshFilter>().sharedMesh=mesh;render=gameObject.AddComponent<MeshRenderer>();
-            render.sharedMaterial=terrain;render.shadowCastingMode=ShadowCastingMode.Off;render.receiveShadows=false;
+            render.sharedMaterial=AcquireWildlifeMaterial(terrain,out ownsWildlifeMaterial);
+            render.shadowCastingMode=ShadowCastingMode.Off;render.receiveShadows=false;
             lastTick=Time.time;
         }
         bool Goal(Animal a,Vector2 away,bool fleeing){
@@ -235,7 +237,25 @@ namespace AmiriOffroad.Native {
             foreach(var a in animals)Tick(a,dt,cp,player!=null,speed);
             Pose();mesh.vertices=vertices;mesh.normals=normals;
         }
-        void OnDestroy(){if(mesh)Destroy(mesh);}
+        // Resources retains this shader in editor and Android builds. All
+        // active islands share one material; the last streamed island releases
+        // it. If the dedicated shader cannot load/compile, preserve terrain.
+        static Material AcquireWildlifeMaterial(Material fallback,out bool acquired){
+            acquired=false;
+            if(!wildlifeMaterial){
+                Shader shader=Resources.Load<Shader>("Shaders/SkyWildlife");
+                if(!shader||!shader.isSupported)return fallback;
+                wildlifeMaterial=new Material(shader){name="Shared diffuse wildlife fur"};
+                wildlifeUsers=0;
+            }
+            wildlifeUsers++;acquired=true;return wildlifeMaterial;
+        }
+        void OnDestroy(){
+            if(mesh)Destroy(mesh);
+            if(!ownsWildlifeMaterial)return;
+            ownsWildlifeMaterial=false;wildlifeUsers=Mathf.Max(0,wildlifeUsers-1);
+            if(wildlifeUsers==0&&wildlifeMaterial){Destroy(wildlifeMaterial);wildlifeMaterial=null;}
+        }
         static Color32 RGB(int r,int g,int b)=>new Color32((byte)r,(byte)g,(byte)b,0);
         static Template GetTemplate(Species s){
             if(prototypes.TryGetValue(s,out Template t))return t;
@@ -243,7 +263,7 @@ namespace AmiriOffroad.Native {
             Color32 hoof=RGB(49,43,39),nose=RGB(43,36,32),eye=RGB(20,22,20),horn=RGB(137,120,94);
             if(s==Species.Sheep){
                 l=1.30f;walk=.60f;run=4f;graze=43f;
-                Color32 wool=RGB(217,210,188),light=RGB(237,230,208),skin=RGB(98,86,71);
+                Color32 wool=RGB(232,227,210),light=RGB(246,242,229),skin=RGB(98,86,71);
                 b.Oval(new Vector3(0,.65f,-.12f),new Vector3(.30f,.34f,.49f),wool,0,6,10);
                 // Wool curls remain geometric silhouettes; no procedural noise shader.
                 for(int k=0;k<8;k++){float a=k*Mathf.PI*.25f;b.Oval(new Vector3(Mathf.Sin(a)*.19f,.80f+Mathf.Cos(a)*.10f,-.12f+(k%2==0?.20f:-.20f)),new Vector3(.19f,.19f,.25f),k%3==0?light:wool,0,4,6);}
@@ -256,7 +276,7 @@ namespace AmiriOffroad.Native {
                 Legs(b,.22f,.58f,.28f,-.42f,.105f,.055f,.07f,skin,hoof);
                 b.Pivots[6]=new Vector3(0,.66f,-.53f);b.Oval(new Vector3(0,.59f,-.57f),new Vector3(.09f,.15f,.12f),wool,6,4,6);
             }else if(s==Species.Goat){
-                l=1.35f;walk=.90f;run=6f;graze=42f;Color32 fur=RGB(145,133,112),dark=RGB(88,79,66),beard=RGB(173,159,128);
+                l=1.35f;walk=.90f;run=6f;graze=42f;Color32 fur=RGB(161,142,117),dark=RGB(98,80,63),beard=RGB(184,167,137);
                 b.Oval(new Vector3(0,.70f,-.08f),new Vector3(.24f,.28f,.48f),fur);
                 b.Oval(new Vector3(0,.74f,.28f),new Vector3(.23f,.28f,.28f),fur);
                 b.Pivots[5]=new Vector3(0,.74f,.33f);
@@ -304,7 +324,7 @@ namespace AmiriOffroad.Native {
                 Legs(b,.24f,1.08f,.50f,-.65f,.105f,.055f,.09f,coat,hoof);
                 b.Pivots[6]=new Vector3(0,1.18f,-1.01f);b.Tube(b.Pivots[6],new Vector3(0,.86f,-1.15f),.10f,.085f,mane,6);b.Tube(new Vector3(0,.86f,-1.15f),new Vector3(0,.46f,-1.30f),.085f,.065f,mane,6);
             }else if(s==Species.Camel){
-                l=3.20f;walk=.8f;run=5f;graze=38f;Color32 fur=RGB(178,135,82),tan=RGB(199,160,102),dark=RGB(113,83,54);
+                l=3.20f;walk=.8f;run=5f;graze=38f;Color32 fur=RGB(194,134,75),tan=RGB(211,161,98),dark=RGB(129,83,50);
                 b.Oval(new Vector3(0,1.37f,-.29f),new Vector3(.40f,.38f,.89f),fur,0,6,10);
                 b.Oval(new Vector3(0,1.44f,.38f),new Vector3(.36f,.39f,.35f),fur);
                 b.Oval(new Vector3(0,1.84f,-.28f),new Vector3(.34f,.58f,.51f),tan,0,6,9);
@@ -318,7 +338,7 @@ namespace AmiriOffroad.Native {
                 Legs(b,.25f,1.29f,.44f,-.81f,.10f,.053f,.09f,fur,dark);
                 b.Pivots[6]=new Vector3(0,1.47f,-1.10f);b.Tube(b.Pivots[6],new Vector3(0,1.06f,-1.35f),.065f,.026f,dark,6);b.Oval(new Vector3(0,1.02f,-1.39f),new Vector3(.062f,.12f,.08f),dark,6,4,6);
             }else{
-                l=2.10f;walk=1f;run=6f;graze=8f;Color32 fur=RGB(96,70,49),light=RGB(125,91,60),dark=RGB(65,47,36);
+                l=2.10f;walk=1f;run=6f;graze=8f;Color32 fur=RGB(107,72,48),light=RGB(139,95,58),dark=RGB(73,48,36);
                 b.Oval(new Vector3(0,.80f,-.18f),new Vector3(.42f,.40f,.67f),fur,0,6,10);
                 b.Oval(new Vector3(0,.93f,.35f),new Vector3(.42f,.45f,.43f),fur);
                 b.Oval(new Vector3(0,.76f,-.56f),new Vector3(.39f,.36f,.37f),dark);
