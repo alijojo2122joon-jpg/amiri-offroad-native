@@ -187,7 +187,8 @@ Shader "Amiri/MobileVertexColor" {
     half3 canyonRock=lerp(half3(.525,.271,.173),half3(.698,.376,.227),macro.g)*band;
     half3 canyon=lerp(earth,canyonRock,wr);
     canyon=lerp(canyon,half3(.65,.38,.23)*(.82+.18*macro.r),roadMix);
-    dc=lerp(dc,canyon,_RedCanyon);rel=lerp(rel,clamp(dot(rel,half3(.25,.60,.15)),.52,1.55).xxx,_RedCanyon*.85);
+    half canyonGrain=clamp(dot(rel,half3(.25,.60,.15)),.52,1.55);
+    dc=lerp(dc,canyon,_RedCanyon);rel=lerp(rel,canyonGrain.xxx,_RedCanyon*.85);
    }
    half3 col=dc*rel*_Tint.rgb*AmiriWorldLight(n)*(1-.30*_Wet*i.color.a);
    col+=dc*rel*_Tint.rgb*AmiriHeadlamps(i.world,n);
