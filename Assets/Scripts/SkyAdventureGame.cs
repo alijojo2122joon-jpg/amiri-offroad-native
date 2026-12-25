@@ -7,7 +7,8 @@ namespace AmiriOffroad.Native {
     public sealed class SkyAdventureGame : MonoBehaviour {
         SkyAdventureWorld world;SkyCloudSea cloud;VehicleMotor motor;Camera cam;IslandEnvironment environment;NativeWipers wipers;
         DrivingUI ui;CameraGestures gestures;Texture2D wheelImage;GUIStyle title,text,centerText,speedText,smallText;
-        int shownSpeed=-1,shownStage=-1,shownFps=-1,shownDistance=-1;bool shownMph,shownFpsEnabled;
+        int shownSpeed=-1,shownStage=-1,shownFps=-1,shownDistance=-1,shownTrip=-1;bool shownMph,shownFpsEnabled,shownTripMph;
+        Rigidbody tripBody;readonly TripMeter trip=new TripMeter();string tripCaption="";
         string speedCaption="",stageCaption="",distanceCaption="",flatDistanceCaption="";int shownFlatDistance=-1;
         static readonly string[] CameraBadges={"CAM 1/5","CAM 2/5","CAM 3/5","CAM 4/5","CAM 5/5"};
         int stage=-1,camMode,quality=1,steerFinger=-1,gasFinger=-1,brakeFinger=-1,fastWindows;
@@ -20,6 +21,39 @@ namespace AmiriOffroad.Native {
         const string ProgressKey="amiri.sky.stage";const float WheelLock=390f;
         int layoutWidth=-1,layoutHeight=-1,layoutRevision=-1;Rect layoutSafe;float layoutGas,layoutBrake;bool layoutOnline;
         static readonly int[] HudGears={2,-1,0,1};static readonly string[] HudGearNames={"P","R","N","D"};
+        // Session trip distance: physical horizontal path, not a completion percentage.
+        // Grounded motion only; no mileage added for rescue, teleport, falling,
+        // pause, loading, or a long/inconsistent physics sample. Never touches saves.
+        sealed class TripMeter {
+            Vector2 previous;float previousSpeed;bool known;
+            public double Metres{get;private set;}
+            public void Rebase(){known=false;previousSpeed=0;}
+            public void Reset(){Metres=0;Rebase();}
+            public void Sample(Vector3 position,float speed,float dt,bool allowed){
+                if(!allowed||!float.IsFinite(position.x)||!float.IsFinite(position.z)||!float.IsFinite(speed)||speed<0||!float.IsFinite(dt)||dt<=0||dt>.15f){Rebase();return;}
+                Vector2 current=new Vector2(position.x,position.z);
+                if(!known){known=true;previous=current;previousSpeed=speed;return;}
+                float moved=Vector2.Distance(current,previous),maxSpeed=Mathf.Max(previousSpeed,speed);
+                float limit=Mathf.Min(8f,maxSpeed*Mathf.Max(dt,Time.fixedDeltaTime)+.22f);
+                previous=current;previousSpeed=speed;
+                if(moved>.0005f&&maxSpeed>.05f&&moved<=limit&&!(speed<.03f&&moved>.35f))Metres+=moved;
+            }
+        }
+        void SampleTrip(float dt){
+            if(!tripBody){trip.Rebase();return;}
+            Vector3 velocity=tripBody.linearVelocity;float speed=Mathf.Sqrt(velocity.x*velocity.x+velocity.z*velocity.z);
+            bool allowed=!paused&&!finished&&!settings&&!NativeUpdateGate.IsBlocked&&world.RouteReady&&motor.GroundedWheels>=2&&!tripBody.isKinematic;
+            trip.Sample(tripBody.position,speed,dt,allowed);
+        }
+        string TripCaption(){
+            bool miles=ui.Mph;double unit=miles?1609.344:1000.0;
+            int hundredths=(int)System.Math.Min(int.MaxValue,System.Math.Floor(trip.Metres*100.0/unit));
+            if(shownTrip!=hundredths||shownTripMph!=miles){
+                shownTrip=hundredths;shownTripMph=miles;
+                tripCaption="TRIP "+(hundredths/100.0).ToString("0.00",System.Globalization.CultureInfo.InvariantCulture)+(miles?" mi":" km");
+            }
+            return tripCaption;
+        }
         GameObject Child(string name){var go=new GameObject(name);go.transform.SetParent(transform,false);return go;}
         void Start(){
             ui=new DrivingUI{WeatherLocked=true};ui.Page=DrivingUI.Panel.Drive;gestures=new CameraGestures();wheelImage=Resources.Load<Texture2D>("HUD/SteeringWheel");
@@ -34,7 +68,7 @@ namespace AmiriOffroad.Native {
             RenderSettings.fog=true;RenderSettings.fogMode=FogMode.Linear;RenderSettings.fogColor=new Color(.65f,.70f,.72f);RenderSettings.fogStartDistance=14;RenderSettings.fogEndDistance=182;
             var sky=Resources.Load<Material>("Materials/Sky");if(sky)RenderSettings.skybox=sky;
             cam=Child("Sky journey camera").AddComponent<Camera>();cam.tag="MainCamera";cam.nearClipPlane=.15f;cam.farClipPlane=700;cam.fieldOfView=65;cam.clearFlags=sky?CameraClearFlags.Skybox:CameraClearFlags.SolidColor;cam.backgroundColor=RenderSettings.fogColor;cam.gameObject.AddComponent<AudioListener>();
-            motor=Child(BMWVehiclePack.IsBMW(model)?"BMW imported sky campaign":"Cruiser sky campaign").AddComponent<VehicleMotor>();motor.Init(null,null,world.Spawn,model,low,world);
+            motor=Child(BMWVehiclePack.IsBMW(model)?"BMW imported sky campaign":"Cruiser sky campaign").AddComponent<VehicleMotor>();motor.Init(null,null,world.Spawn,model,low,world);tripBody=motor.GetComponent<Rigidbody>();
             SkyFriendsSession.Attach(motor,world);
             Child("Reactive water wake and tire splashes").AddComponent<SkyVehicleWaterFX>().Init(motor,world);
             var shadowMat=Resources.Load<Material>("Materials/CarShadow");
@@ -61,9 +95,9 @@ namespace AmiriOffroad.Native {
             if(gestures!=null)gestures.Save();enabled=false;if(cam)cam.enabled=false;if(motor)motor.InputSuspended=true;
             Destroy(gameObject);WorldModeMenu.Open();
         }
-        void ClearPointers(){steerFinger=gasFinger=brakeFinger=-1;gas=brake=wheelAngle=0;}
+        void ClearPointers(){steerFinger=gasFinger=brakeFinger=-1;gas=brake=wheelAngle=0;trip.Rebase();}
         void OnApplicationFocus(bool hasFocus){if(!hasFocus)ClearPointers();}
-        void OnApplicationPause(bool pause){if(pause)PodcastGameRadio.Suspend();}
+        void OnApplicationPause(bool pause){if(pause){trip.Rebase();PodcastGameRadio.Suspend();}}
         void OpenRadio(){paused=true;ClearPointers();PodcastGameRadio.Open();}
         void Layout(){
             Rect safe=DrivingUI.SafeRect();int swidth=Screen.width,sheight=Screen.height;
@@ -104,7 +138,7 @@ namespace AmiriOffroad.Native {
             if(id==brakeFinger)brake=Mathf.Clamp((brakeRect.yMax-p.y)/brakeRect.height,.08f,1);
         }
         void Update(){
-            if(!motor||!world)return;Layout();float dt=Time.unscaledDeltaTime;
+            if(!motor||!world)return;Layout();float dt=Time.unscaledDeltaTime;SampleTrip(dt);
             if(dt>.0001f){frameAverage=Mathf.Lerp(frameAverage,dt,1-Mathf.Exp(-dt*2.5f));fps=1/Mathf.Max(.001f,frameAverage);}
             if(environment){environment.Cabin=camMode==4;environment.VehicleSpeed=motor.Speed;motor.BodyWetness=environment.Wet;}motor.CabinAudio=camMode==4;
             if(!paused&&!finished&&!settings&&!NativeUpdateGate.IsBlocked){
@@ -216,7 +250,7 @@ namespace AmiriOffroad.Native {
             HudSkin.TextLabel(speedR,speedCaption,speedText,h*.068f,9);
             HudSkin.TextLabel(new Rect(r.x+pw*.045f,r.y+h*.091f,pw*.54f,h*.032f),ui.Mph?"mph":"km/h",smallText,h*.023f,7);
             HudSkin.Chip(new Rect(r.x+pw*.62f,r.y+h*.020f,pw*.29f,h*.083f),motor.GearLabel,true);
-            HudSkin.TextLabel(new Rect(r.x+pw*.60f,r.y+h*.100f,pw*.33f,h*.024f),"GEAR",smallText,h*.019f,7);
+            HudSkin.TextLabel(new Rect(r.x+pw*.57f,r.y+h*.099f,pw*.38f,h*.026f),pw>=h*.30f?TripCaption():"GEAR",smallText,h*.0185f,6);
             HudSkin.SectionLine(new Rect(r.x+pw*.08f,r.y+h*.127f,pw*.84f,1));
             HudSkin.TextLabel(new Rect(r.x+pw*.04f,r.y+h*.133f,pw*.92f,h*.035f),stageCaption,text,h*.023f,7);
             string instruction=Time.unscaledTime<noticeUntil?notice:!string.IsNullOrEmpty(world.ChallengeInstruction)?world.ChallengeInstruction:distanceCaption;
@@ -228,7 +262,7 @@ namespace AmiriOffroad.Native {
             if(goal.sqrMagnitude>.01f&&head.sqrMagnitude>.01f)GUIUtility.RotateAroundPivot(Vector3.SignedAngle(head,goal,Vector3.up),arrow.center);
             HudSkin.TextLabel(arrow,"▲",centerText,cue.height*.47f,7);GUI.matrix=previous;
             Rect cueLabel=new Rect(cue.x+cue.width*.34f,cue.y+cue.height*.07f,cue.width*.61f,cue.height*.34f);
-            HudSkin.TextLabel(cueLabel,"NEXT",smallText,cue.height*.26f,6);
+            HudSkin.TextLabel(cueLabel,"TARGET",smallText,cue.height*.26f,6);
             int flatDistance=Mathf.RoundToInt(Vector3.ProjectOnPlane(world.Target-motor.transform.position,Vector3.up).magnitude);
             if(flatDistance!=shownFlatDistance){shownFlatDistance=flatDistance;flatDistanceCaption=flatDistance+" m";}
             HudSkin.TextLabel(new Rect(cueLabel.x,cue.y+cue.height*.41f,cueLabel.width,cue.height*.43f),flatDistanceCaption,centerText,cue.height*.35f,7);
@@ -262,9 +296,9 @@ namespace AmiriOffroad.Native {
             HudSkin.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.025f,.05f,.055f,.60f));
             float pw=Mathf.Min(w*.6f,h*1.05f),x=safe.center.x-pw*.5f,y=safe.y;
             HudSkin.DrawCard(new Rect(x,y+h*.12f,pw,h*.76f));GUI.Label(new Rect(x,y+h*.16f,pw,h*.11f),finished?"JOURNEY COMPLETE":"SKY JOURNEY  /  PAUSED",title);
-            GUI.Label(new Rect(x,y+h*.27f,pw,h*.08f),finished?world.StageCount+" floating worlds crossed.":"Checkpoint on stage "+(stage+1),text);
+            HudSkin.TextLabel(new Rect(x,y+h*.27f,pw,h*.08f),(finished?world.StageCount+" floating worlds crossed.":"Checkpoint on stage "+(stage+1))+"  •  "+TripCaption(),text,h*.024f,7);
             if(Action(new Rect(x+pw*.12f,y+h*.37f,pw*.76f,h*.12f),finished?"NEW JOURNEY":"CONTINUE",true)){
-                if(finished){world.ResetStage(0);stage=0;motor.RescueSky(false);finished=false;ShowStage();}paused=false;ClearPointers();return;}
+                if(finished){world.ResetStage(0);stage=0;motor.RescueSky(false);trip.Reset();finished=false;ShowStage();}paused=false;ClearPointers();return;}
             if(!finished&&Action(new Rect(x+pw*.12f,y+h*.51f,pw*.76f,h*.105f),"RESTART STAGE")){world.ResetStage(stage);motor.RescueSky(false);paused=false;ClearPointers();ShowStage();return;}
             if(!finished&&Action(new Rect(x+pw*.09f,y+h*.635f,pw*.26f,h*.105f),"SETTINGS")){settings=true;ui.OpenSettings(DrivingUI.Panel.Drive);return;}
             if(!finished&&Action(new Rect(x+pw*.37f,y+h*.635f,pw*.26f,h*.105f),"GARAGE")){garage=new EquipmentGaragePanel(motor);return;}
