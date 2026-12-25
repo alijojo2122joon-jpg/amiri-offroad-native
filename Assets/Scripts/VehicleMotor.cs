@@ -47,6 +47,7 @@ namespace AmiriOffroad.Native {
             body=gameObject.AddComponent<Rigidbody>();body.mass=IsBMW?BMWVehiclePack.Mass:2200;body.centerOfMass=IsBMW?BMWVehiclePack.CenterOfMass:new Vector3(0,.55f,0);body.automaticInertiaTensor=false;body.inertiaTensorRotation=Quaternion.identity;
             // A colliderless Rigidbody otherwise uses (1,1,1) kg*m². Match original vehicle's normalized inertia, scaled by mass.
             body.inertiaTensor=IsBMW?BMWVehiclePack.Inertia:new Vector3(4780,4525,1760);body.isKinematic=true;body.useGravity=false;body.interpolation=RigidbodyInterpolation.Interpolate;body.linearDamping=IslandTerrainPhysics.LinearDamping;body.angularDamping=.12f;body.maxAngularVelocity=3.5f;
+            if(Sky)SkyScenicCollision.AttachVehicle(transform,body,IsBMW);
             var visual=Instantiate(model,transform);if(IsBMW)visual.SetActive(true);visual.name=IsBMW?"BMW imported model":"Cruiser original model";OrientAndWheels(visual,true);MeasureCamera(visual);var renderers=visual.GetComponentsInChildren<Renderer>();BuildCabinSteering(visual);
             if(IsBMW){DriverCamera=(cabinSteering?cabinSteering.localPosition:new Vector3(.434f,.802f,.366f))+new Vector3(0,.265f,-.33f);HoodCamera=new Vector3(0,.84f,1.33f);}
             foreach(string k in Keys)if(!wheels.Exists(w=>w.key==k))wheels.Add(new Wheel{key=k,at=IsBMW?new Vector3(k.EndsWith("r")?.81855f:-.81855f,.31749f,k.Contains("_f")?1.48634f:-1.30759f):new Vector3(k.EndsWith("r")?-.88f:.88f,.43f,k.Contains("_f")?1.45f:-1.35f),radius=IsBMW?BMWVehiclePack.WheelRadius:.43f});
