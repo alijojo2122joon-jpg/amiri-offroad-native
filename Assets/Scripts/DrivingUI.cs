@@ -5,7 +5,8 @@ namespace AmiriOffroad.Native {
     // Original icon artwork and properly shaped Dari text; no system-font RTL assumption.
     public sealed class DrivingUI {
         readonly Texture2D icons=Resources.Load<Texture2D>("HUD/DrivingIcons");
-        readonly Texture2D labels=Resources.Load<Texture2D>("HUD/DrivingLabels");
+        // English-only controls; the old Dari raster atlas is never loaded.
+        readonly Texture2D labels=null;
         const string Prefix="amiri.native.settings.";
         public float Volume=Mathf.Clamp01(PlayerPrefs.GetFloat(Prefix+"volume",1));
         public float Sensitivity=Mathf.Clamp(PlayerPrefs.GetFloat(Prefix+"steering",1),.6f,1.6f);
@@ -59,7 +60,7 @@ namespace AmiriOffroad.Native {
             if(Button(new Rect(x,h*.74f,bw,bh),41,"Main menu"))menu();
             if(Button(new Rect(x+bw+gap,h*.74f,bw,bh),7,"Quit"))quit();
         }
-        public void SettingsMenu(Action<int> quality,Action apply){
+        public void SettingsMenu(Action<int> quality,Action apply,Action garage=null){
             Rect safe=SafeRect();float w=safe.width,h=safe.height,m=h*.032f;MenuStyles(h);
             Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.86f,.86f,.82f,.98f));
             Label(new Rect(safe.center.x-w*.16f,safe.y+h*.015f,w*.32f,h*.095f),5,"Settings");
@@ -82,7 +83,8 @@ namespace AmiriOffroad.Native {
             if(WeatherLocked){if(GUI.Button(new Rect(right+m*.6f,top+3*row,pw-1.2f*m,row*.82f),"Time of day",menuAction))Page=Panel.Environment;}
             else if(Button(new Rect(right+m*.6f,top+3*row,pw-1.2f*m,row*.82f),28,"Weather & time"))Page=Panel.Environment;
             if(Button(new Rect(right+m*.6f,top+4*row,pw-1.2f*m,row*.82f),22,"Reset controls"))ResetLayout();
-            if(Button(new Rect(safe.center.x-w*.19f,safe.y+h*.865f,w*.38f,h*.105f),20,"Save & close")){Save();apply();Page=settingsBack;}
+            if(garage!=null&&Button(new Rect(safe.x+w*.12f,safe.y+h*.865f,w*.34f,h*.105f),4,"Garage")){Save();apply();garage();}
+            if(Button(garage!=null?new Rect(safe.x+w*.54f,safe.y+h*.865f,w*.34f,h*.105f):new Rect(safe.center.x-w*.19f,safe.y+h*.865f,w*.38f,h*.105f),20,"Save & close")){Save();apply();Page=settingsBack;}
         }
         // Use the device's safe region; reserve the left view for the live car preview.
         public static Rect SafeRect(){
