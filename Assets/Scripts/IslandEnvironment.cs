@@ -11,7 +11,8 @@ namespace AmiriOffroad.Native {
         AudioSource rainAudio,rainRoofAudio,windAudio;public bool Cabin;public float VehicleSpeed;float rainGain,roofGain,windGain;public Weather Current{get;private set;}=Weather.Clear;public float Amount{get;private set;}public float Wet{get;private set;}public float SnowCover{get;private set;}
         public int WeatherChoice {get;set;}public int HourChoice{get;set;}public int Quality{get;set;}=1;public bool SkyCampaign{get;set;}
         public float Hour{get;private set;}
-        Weather skyWeather=Weather.Clear;
+        Weather skyWeather=Weather.Clear;bool redCanyon;
+        public void SetSkyCanyon(bool enabled){if(redCanyon==enabled)return;redCanyon=enabled;lightTick=tick=reflectionAt=0;}
         // Campaign weather is a map profile, not a preference. Set once on
         // each verified stage transition; no altitude/noise rule in this mode.
         public void SetSkyWeather(Weather target){
@@ -161,11 +162,12 @@ namespace AmiriOffroad.Native {
                 Color tint=Current==Weather.Rain?rain:Current==Weather.Snow?snow:Current==Weather.Sand?sand:fog;
                 tint*=.40f+.60f*day;float amount=Amount*(Current==Weather.Clear?0:1);top=Color.Lerp(top,tint,amount*.65f);mid=Color.Lerp(mid,tint,amount*.80f);hor=Color.Lerp(hor,tint,amount*.9f);
                 if(SkyCampaign){top=Color.Lerp(top,Color.Lerp(Hex("#283642"),Hex("#697b86"),day),.87f);mid=Color.Lerp(mid,Color.Lerp(Hex("#3e4f5a"),Hex("#a4b0b7"),day),.92f);hor=Color.Lerp(hor,Color.Lerp(Hex("#4b5e68"),Hex("#bfc7ca"),day),.94f);}
+                if(SkyCampaign&&redCanyon){top=Color.Lerp(top,Color.Lerp(Hex("#34202b"),Hex("#557e97"),day),.62f);mid=Color.Lerp(mid,Color.Lerp(Hex("#56352d"),Hex("#d1a580"),day),.70f);hor=Color.Lerp(hor,Color.Lerp(Hex("#604037"),Hex("#e2ae81"),day),.78f);}
                 UpdateReflection(top,mid,hor,day,wa);
                 if(sky){sky.SetColor("_Top",top);sky.SetColor("_Mid",mid);sky.SetColor("_Horizon",hor);sky.SetVector("_SunDirection",solar);sky.SetFloat("_SunVisible",S(-.02f,.04f,el)*(1-overcast*.94f));sky.SetFloat("_MoonVisible",moonWeight*(1-overcast*.94f));sky.SetColor("_SunTint",Color.Lerp(Hex("#fff7d9"),Hex("#ffb36b"),warm));sky.SetColor("_CloudLight",Color.Lerp(Color.Lerp(Hex("#3b4a68"),Hex("#f5f2e7"),day),Hex("#ffe0b5"),warm*.80f));sky.SetColor("_CloudShade",SkyCampaign?Color.Lerp(Hex("#263541"),Hex("#667982"),day):Color.Lerp(Hex("#162641"),Hex("#698eaa"),day));sky.SetFloat("_CloudCoverage",Mathf.Lerp(.37f,.91f,overcast));sky.SetFloat("_SkyQuality",Quality);}
                 if(water){water.SetColor("_SkyHorizon",hor);water.SetColor("_SkyMid",mid);water.SetFloat("_PhotoQuality",Quality);water.SetFloat("_WaterRoughness",Mathf.Clamp01(ra*.8f+sa*.5f+sn*.25f));}RenderSettings.fogColor=Color.Lerp(haze,hor,Mathf.Lerp(.68f,.92f,overcast));float far=Quality==0?430:Quality==1?630:1180;RenderSettings.fogStartDistance=Mathf.Lerp(Mathf.Lerp(Quality==0?190:Quality==1?260:420,12,wa),2,vis);RenderSettings.fogEndDistance=Mathf.Lerp(Mathf.Lerp(far,Mathf.Lerp(190,170,sn),wa),sa>fg?95:80,vis);
                 if(SkyCampaign){
-                    Color mist=Color.Lerp(Hex("#405560"),Hex("#9baeb1"),day);
+                    Color mist=redCanyon?Color.Lerp(Hex("#503830"),Hex("#cb9879"),day):Color.Lerp(Hex("#405560"),Hex("#9baeb1"),day);
                     RenderSettings.fogColor=mist;RenderSettings.fogMode=FogMode.Linear;RenderSettings.fog=true;
                     RenderSettings.fogStartDistance=12;RenderSettings.fogEndDistance=Mathf.Lerp(310,170,Mathf.Max(Mathf.Max(ra,fg),Mathf.Max(sa,sn*.65f))*.85f);
                     Shader.SetGlobalVector("_AmiriSkyMist",new Vector4(mist.r,mist.g,mist.b,1));
