@@ -22,6 +22,7 @@ namespace AmiriOffroad.Native {
         readonly Dictionary<string,Rect> rectangles=new();
         readonly HashSet<string> customCenters=new();
         bool packControls;
+        public int LayoutRevision{get;private set;}
         public void BeginControls(){rectangles.Clear();packControls=true;}
         public void EndControls(){if(PlayerPrefs.GetInt(Prefix+"pedal-layout-v2",0)==0){PlayerPrefs.SetInt(Prefix+"pedal-layout-v2",1);PlayerPrefs.Save();}}
         string moving;int finger=-1;Vector2 delta;
@@ -77,7 +78,7 @@ namespace AmiriOffroad.Native {
             if(packControls)def=FindFree(def,safe);
             rectangles[id]=def;return def;
         }
-        public void ResetLayout(){foreach(string k in rectangles.Keys){PlayerPrefs.DeleteKey(Prefix+"layout."+k+".x");PlayerPrefs.DeleteKey(Prefix+"layout."+k+".y");}centers.Clear();customCenters.Clear();PlayerPrefs.Save();}
+        public void ResetLayout(){foreach(string k in rectangles.Keys){PlayerPrefs.DeleteKey(Prefix+"layout."+k+".x");PlayerPrefs.DeleteKey(Prefix+"layout."+k+".y");}centers.Clear();customCenters.Clear();LayoutRevision++;PlayerPrefs.Save();}
         void ResetControls(){GasScale=BrakeScale=1;ResetLayout();Save();}
         void PedalSlider(Rect r,float row,ref float scale){
             scale=GUI.HorizontalSlider(new Rect(r.x,r.y+row*.42f,r.width,Mathf.Max(8,row*.20f)),scale,.85f,1.4f);
@@ -194,7 +195,7 @@ namespace AmiriOffroad.Native {
         void Drag(int id,Vector2 p,bool start,bool end){
             if(end){if(id==finger){finger=-1;moving=null;}return;}
             if(start&&finger==-1)foreach(var a in rectangles){if(!a.Value.Contains(p))continue;finger=id;moving=a.Key;delta=a.Value.center-p;break;}
-            if(id==finger&&moving!=null){var q=p+delta;customCenters.Add(moving);centers[moving]=new Vector2(Mathf.Clamp01(q.x/Screen.width),Mathf.Clamp01(q.y/Screen.height));}
+            if(id==finger&&moving!=null){var q=p+delta;customCenters.Add(moving);Vector2 next=new Vector2(Mathf.Clamp01(q.x/Screen.width),Mathf.Clamp01(q.y/Screen.height));if(!centers.TryGetValue(moving,out Vector2 before)||!before.Equals(next)){centers[moving]=next;LayoutRevision++;}}
         }
         public void LayoutInput(){
 #if ENABLE_LEGACY_INPUT_MANAGER
