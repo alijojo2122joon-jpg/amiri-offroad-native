@@ -6,6 +6,8 @@ import android.app.Fragment;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.ClipData;
+import android.content.res.AssetFileDescriptor;
+import android.content.res.AssetManager;
 import android.database.Cursor;
 import android.media.AudioAttributes;
 import android.media.MediaExtractor;
@@ -21,12 +23,22 @@ import android.widget.*;
 import java.io.*;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Offline playback of audio selected by the player, never downloaded or bundled. */
+/** Offline radio: packaged spoken audio (private builds) and locally imported files. */
 public final class PodcastRadioBridge {
     private static final int REQUEST=925, MAX_TRACKS=20;
+    private static final String RADIO_DIR="Radio";
+    private static final String[][] BUNDLED={
+        {"01-aramesh.m4a","Aramash"},
+        {"02-dharma.m4a","Velgardhaye Dharma"},
+        {"03-nazy-part2.m4a","Ghesmate Dovom - Nazi Entezari"},
+        {"04-simone.m4a","Cheshmhaye Simone"},
+        {"05-tosari-khor.m4a","Toosari Khor"}
+    };
     private static final long MAX_FILE=250L*1024*1024, MAX_LIBRARY=800L*1024*1024;
     private static final Handler handler=new Handler(Looper.getMainLooper());
     private static final ArrayList<Track> tracks=new ArrayList<>();
@@ -35,6 +47,8 @@ public final class PodcastRadioBridge {
     private static File directory;
     private static MediaPlayer player;
     private static int selected=0, position=0, duration=0;
+    private static volatile int sourceGeneration=0;
+    private static final ExecutorService radioCache=Executors.newSingleThreadExecutor();
     private static boolean ready=false, wantsPlay=false, importing=false;
     private static float radioVolume=.75f, gameVolume=1f;
     private static String message="";
@@ -46,8 +60,20 @@ public final class PodcastRadioBridge {
     private static boolean tracking=false;
     private static long lastSaved=0;
     private static final class Track {
-        final String id,name; final long bytes;
-        Track(String id,String name,long bytes){this.id=id;this.name=name;this.bytes=bytes;}
+        final String id,name,asset; final long bytes;
+        Track(String id,String name,long bytes){this(id,name,bytes,null);}
+        Track(String id,String name,long bytes,String asset){this.id=id;this.name=name;this.bytes=bytes;this.asset=asset;}
+        boolean builtin(){return asset!=null;}
+    }
+    private static int importedCount(){int n=0;for(Track t:tracks)if(!t.builtin())n++;return n;}
+    private static void locateBundled(){
+        try{
+            String[] names=activity.getAssets().list(RADIO_DIR);
+            if(names==null)return;
+            HashSet<String> available=new HashSet<>(Arrays.asList(names));
+            for(String[] item:BUNDLED)if(available.contains(item[0]))
+                tracks.add(new Track("builtin:"+item[0],item[1]+" (Offline)",0,RADIO_DIR+"/"+item[0]));
+        }catch(IOException ignored){}
     }
     private static void init(Activity a){
         activity=a;
@@ -55,25 +81,31 @@ public final class PodcastRadioBridge {
         prefs=a.getSharedPreferences("amiri_podcast_radio",Activity.MODE_PRIVATE);
         directory=new File(a.getFilesDir(),"podcast_radio");
         directory.mkdirs();
+        locateBundled();int builtinCount=tracks.size();
         try{
             JSONArray data=new JSONArray(prefs.getString("tracks","[]"));
-            for(int i=0;i<data.length()&&tracks.size()<MAX_TRACKS;i++){
+            for(int i=0;i<data.length()&&tracks.size()-builtinCount<MAX_TRACKS;i++){
                 JSONObject t=data.getJSONObject(i);
                 String id=t.getString("id");
                 if(id.matches("[0-9a-f]{64}")&&new File(directory,id+".media").isFile())
                     tracks.add(new Track(id,t.getString("name"),t.getLong("bytes")));
             }
         }catch(Exception ignored){}
-        selected=Math.max(0,Math.min(tracks.size()-1,prefs.getInt("selected",0)));
-        position=Math.max(0,prefs.getInt("position",0));
+        // Prefer stable IDs; legacy numeric positions indexed only the imported list.
+        String priorId=prefs.getString("selected_id",null);
+        int priorIndex=-1;
+        if(priorId!=null){for(int i=0;i<tracks.size();i++)if(tracks.get(i).id.equals(priorId)){priorIndex=i;break;}}
+        else if(prefs.contains("selected")&&builtinCount<tracks.size())priorIndex=Math.max(builtinCount,Math.min(tracks.size()-1,builtinCount+prefs.getInt("selected",0)));
+        selected=priorIndex>=0?priorIndex:0;
+        position=priorIndex>=0?Math.max(0,prefs.getInt("position",0)):0;
         radioVolume=Math.max(0,Math.min(1,prefs.getFloat("volume",.75f)));
     }
     private static void save(){
         if(prefs==null)return;
         if(player!=null&&ready)try{position=player.getCurrentPosition();}catch(Exception ignored){}
         JSONArray data=new JSONArray();
-        for(Track t:tracks)try{JSONObject item=new JSONObject();item.put("id",t.id);item.put("name",t.name);item.put("bytes",t.bytes);data.put(item);}catch(Exception ignored){}
-        prefs.edit().putString("tracks",data.toString()).putInt("selected",selected).putInt("position",position).putFloat("volume",radioVolume).apply();
+        for(Track t:tracks)if(!t.builtin())try{JSONObject item=new JSONObject();item.put("id",t.id);item.put("name",t.name);item.put("bytes",t.bytes);data.put(item);}catch(Exception ignored){}
+        prefs.edit().putString("tracks",data.toString()).putInt("selected",selected).putString("selected_id",tracks.isEmpty()?"":tracks.get(selected).id).putInt("position",position).putFloat("volume",radioVolume).apply();
     }
     private static void applyVolume(){
         if(player!=null)try{float v=radioVolume*gameVolume;player.setVolume(v,v);}catch(Exception ignored){}
@@ -89,6 +121,7 @@ public final class PodcastRadioBridge {
         if(player!=null&&ready)try{player.pause();position=player.getCurrentPosition();}catch(Exception ignored){}
     }
     private static void release(){
+        sourceGeneration++;
         if(player!=null){try{player.release();}catch(Exception ignored){}player=null;}
         ready=false;duration=0;
     }
@@ -96,11 +129,53 @@ public final class PodcastRadioBridge {
         if(index<0||index>=tracks.size())return;
         release();
         if(!resume||index!=selected)position=0;
-        selected=index;wantsPlay=play;message="Loading...";
+        selected=index;wantsPlay=play;message="Loading...";save();refresh();
+        Track track=tracks.get(index);int ticket=sourceGeneration;
+        if(!track.builtin()){openSource(ticket,track,new File(directory,track.id+".media"),null);return;}
+        try{
+            // Uncompressed APK entries are played directly: no extra file or full audio buffer.
+            AssetFileDescriptor fd=activity.getAssets().openFd(track.asset);
+            openSource(ticket,track,null,fd);
+        }catch(IOException compressed){
+            // Compressed APK entries need a seekable file. Copy only the current episode on
+            // a worker thread, with a bounded buffer and atomic completion marker.
+            final Activity current=activity;
+            radioCache.execute(()->{
+                if(ticket!=sourceGeneration)return;
+                File pending=null;
+                try{
+                    File cache=new File(current.getCacheDir(),"podcast_bundled");
+                    if(!cache.isDirectory()&&!cache.mkdirs())throw new IOException("Cache unavailable");
+                    long stamp=current.getPackageManager().getPackageInfo(current.getPackageName(),0).lastUpdateTime;
+                    String base=new File(track.asset).getName();
+                    File target=new File(cache,stamp+"-"+base);
+                    if(!target.isFile()){
+                        pending=File.createTempFile("radio-",".pending",cache);
+                        long count=0;
+                        try(InputStream in=current.getAssets().open(track.asset,AssetManager.ACCESS_STREAMING);
+                            FileOutputStream out=new FileOutputStream(pending)){
+                            byte[] buf=new byte[65536];
+                            for(int n;(n=in.read(buf))!=-1;){if(ticket!=sourceGeneration)throw new IOException("Cancelled");count+=n;if(count>MAX_FILE)throw new IOException("Audio size limit");out.write(buf,0,n);}
+                            out.getFD().sync();
+                        }
+                        if(count==0)throw new IOException("Empty audio");
+                        if(!pending.renameTo(target)&&!target.isFile())throw new IOException("Cache save failed");
+                    }
+                    final File cached=target;
+                    handler.post(()->openSource(ticket,track,cached,null));
+                }catch(Exception e){
+                    handler.post(()->{if(ticket==sourceGeneration){wantsPlay=false;message="Cannot open offline audio";refresh();}});
+                }finally{if(pending!=null)pending.delete();}
+            });
+        }
+    }
+    private static void openSource(int ticket,Track track,File file,AssetFileDescriptor fd){
         try {
+            if(ticket!=sourceGeneration||tracks.isEmpty()||!tracks.get(selected).id.equals(track.id))return;
             MediaPlayer p=new MediaPlayer();player=p;
             p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
-            p.setDataSource(new File(directory,tracks.get(index).id+".media").getAbsolutePath());
+            if(fd!=null)p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());
+            else p.setDataSource(file.getAbsolutePath());
             p.setOnPreparedListener(m->{
                 if(m!=player)return;ready=true;duration=m.getDuration();
                 if(position>0)m.seekTo(Math.min(position,Math.max(0,duration-1000)));
@@ -120,9 +195,11 @@ public final class PodcastRadioBridge {
             });
             applyVolume();p.prepareAsync();save();
         }catch(Exception e){release();wantsPlay=false;message="Cannot open audio";refresh();}
+        finally{if(fd!=null)try{fd.close();}catch(IOException ignored){}}
     }
     private static void toggle(){
         if(tracks.isEmpty()){openPicker();return;}
+        if(player==null&&message.equals("Loading...")){wantsPlay=!wantsPlay;refresh();return;}
         if(player==null){select(selected,true,true);return;}
         if(!ready){wantsPlay=!wantsPlay;return;}
         if(wantsPlay){pause();save();}
@@ -139,10 +216,10 @@ public final class PodcastRadioBridge {
         if(ready&&player!=null)try{position=player.getCurrentPosition();}catch(Exception ignored){}
         toggle.setText(wantsPlay?"Pause":"Play");
         toggle.setEnabled(!importing&&!tracks.isEmpty());
-        add.setEnabled(!importing&&tracks.size()<MAX_TRACKS);
+        add.setEnabled(!importing&&importedCount()<MAX_TRACKS);
         seek.setEnabled(ready&&!importing);
         if(!tracking){seek.setMax(Math.max(1,duration));seek.setProgress(position);}
-        state.setText(message.isEmpty()?(tracks.isEmpty()?"Select your podcasts from phone storage":fmt(position)+" / "+(ready?fmt(duration):"--:--")):message);
+        state.setText(message.isEmpty()?(tracks.isEmpty()?"Import audio from phone storage":fmt(position)+" / "+(ready?fmt(duration):"--:--")):message);
         if(!tracks.isEmpty())list.setItemChecked(selected,true);
     }
     private static void refreshList(){
@@ -192,7 +269,7 @@ public final class PodcastRadioBridge {
                 public void onStopTrackingTouch(SeekBar bar){save();}
                 public void onProgressChanged(SeekBar bar,int value,boolean user){if(user){radioVolume=value/100f;applyVolume();}}
             });
-            add=button(row(root),"Add podcasts",PodcastRadioBridge::openPicker);
+            add=button(row(root),"Import audio",PodcastRadioBridge::openPicker);
             ScrollView scroll=new ScrollView(a);scroll.addView(root);
             dialog=new AlertDialog.Builder(a).setTitle("Podcast Radio").setView(scroll).setPositiveButton("Close",null).create();
             dialog.setOnDismissListener(d->{dialog=null;list=null;seek=null;toggle=null;add=null;state=null;save();});
@@ -223,7 +300,7 @@ public final class PodcastRadioBridge {
             if(clip!=null){for(int i=0;i<clip.getItemCount()&&uris.size()<MAX_TRACKS;i++)uris.add(clip.getItemAt(i).getUri());}
             else if(data.getData()!=null)uris.add(data.getData());
             long used=0;HashSet<String> ids=new HashSet<>();for(Track t:tracks){used+=t.bytes;ids.add(t.id);}
-            final long existing=used; final int slots=MAX_TRACKS-tracks.size();
+            final long existing=used; final int slots=MAX_TRACKS-importedCount();
             message="Importing audio...";refresh();
             new Thread(()->{
                 ArrayList<Track> added=new ArrayList<>();long total=existing;int errors=0;
