@@ -25,11 +25,10 @@ namespace AmiriOffroad.Native {
             float alpha=Mathf.Atan2(lateral,Mathf.Max(.70f,Mathf.Abs(longitudinal)));
             float x=alpha*stiffness;return -grip*x/Mathf.Sqrt(1+x*x);
         }
+        // Steering lock is a mechanical limit, not a speed-dependent assist.
+        // The existing contact-patch friction circle controls grip and slip at speed.
         public static float SteeringLimit(float wheelbase,float speed,float grip){
-            // Approximate lateral acceleration bound a = v² tan(delta)/L.
-            // At parking speeds keep full authentic 34-degree wheel lock.
-            float maxAcceleration=Mathf.Clamp(grip*9.81f*.75f,2.0f,6.0f);
-            return Mathf.Min(.60f,Mathf.Atan(wheelbase*maxAcceleration/Mathf.Max(1,speed*speed)));
+            return .60f;
         }
         public static float DriveAcceleration(float speed,float throttle,float grade,int gear){
             if(gear==0||gear==2) return 0;
