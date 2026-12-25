@@ -12,6 +12,105 @@ namespace AmiriOffroad.Native {
         readonly List<Color> wc=new List<Color>(650),rc=new List<Color>(500),lc=new List<Color>(480),pc=new List<Color>(100);
         readonly List<Vector3> ln=new List<Vector3>(480);
         readonly List<int> wt=new List<int>(3300),rt=new List<int>(2500),lt=new List<int>(800),pt=new List<int>(400);
+        // Scenic silhouettes only: terrain, route, collisions and source water
+        // mouths are unchanged. Themes repeat as motifs, not identical islands.
+        enum RimTheme { Classic, Braided, Needles, Terraces, Veil, Verdant, Alpine, TwinTowers, Crescent }
+        RimTheme theme;
+        static RimTheme Theme(int s){
+            if(s<6)return RimTheme.Classic;
+            if(SkyAdventureWorld.IsRedCanyon(s)){
+                switch((s-6)%5){case 0:return RimTheme.Needles;case 1:return RimTheme.Terraces;case 2:return RimTheme.TwinTowers;case 3:return RimTheme.Crescent;default:return RimTheme.Braided;}
+            }
+            if(SkyAdventureWorld.WeatherForStage(s)==IslandEnvironment.Weather.Snow)return RimTheme.Alpine;
+            switch((s-6)%8){
+                case 0:return RimTheme.Braided;case 1:return RimTheme.Terraces;case 2:return RimTheme.Needles;
+                case 3:return RimTheme.Veil;case 4:return RimTheme.Verdant;case 5:return RimTheme.Alpine;
+                case 6:return RimTheme.TwinTowers;default:return RimTheme.Crescent;
+            }
+        }
+        float CurtainWidth(float t,int index){
+            // At the source t=0 every profile is exactly the old mouth width.
+            float f=Mathf.SmoothStep(0,1,t);
+            switch(theme){
+                case RimTheme.Braided:return Mathf.Lerp(1,1.36f,f);
+                case RimTheme.Needles:return Mathf.Lerp(1,index==0?.54f:.76f,f);
+                case RimTheme.Terraces:return 1+.24f*f*Mathf.Sin(t*6.283f);
+                case RimTheme.Veil:return Mathf.Lerp(1,1.56f,f);
+                case RimTheme.Verdant:return Mathf.Lerp(1,.87f,f);
+                case RimTheme.Alpine:return Mathf.Lerp(1,.68f,f);
+                case RimTheme.TwinTowers:return Mathf.Lerp(1,index==0?1.23f:.77f,f);
+                case RimTheme.Crescent:return Mathf.Lerp(1,.91f,f);
+                default:return 1;
+            }
+        }
+        float CurtainAlpha(float u,float t){
+            // Braided curtains separate progressively after leaving the lip.
+            if(theme==RimTheme.Braided||theme==RimTheme.Alpine)
+                return 1-(1-Mathf.SmoothStep(0,1,Mathf.Clamp01(Mathf.Abs(u-.5f)*4)))*Mathf.SmoothStep(0,1,t)*.68f;
+            return 1;
+        }
+        // A detached geological formation is rooted far below the rim. Its
+        // whole cross-section is beyond the actual cap; no collider is added.
+        void Pendant(float angle,float size,float rise,float lean,int salt,bool terraced){
+            if(!Rim(angle,out Vector2 rim,out float top))return;
+            Vector2 dir=Dir(angle),side=new Vector2(-dir.y,dir.x);
+            Vector2 anchor=rim+dir*(size+11.5f);
+            // Never introduce visual stone over the sampled playable surface.
+            for(int j=0;j<8;j++)if(Top(anchor+Dir(j*Mathf.PI*.25f)*(size+2),out _))return;
+            if(Top(anchor,out _))return;
+            const int rows=6,around=7;
+            int start=rocks.Count;
+            float y0=top-43f-size*1.4f;
+            float phase=(stage*1.79f+salt*2.31f);
+            // Validate every exact proposed XY sample before appending any mesh data.
+            var points=new Vector2[rows*around];var heights=new float[rows*around];var colors=new Color[rows*around];
+            for(int j=0;j<rows;j++){
+                float t=j/(rows-1f);
+                float r=terraced?(j==0?.32f:j==1?.77f:j==2?1:j==3?.82f:j==4?.56f:.25f):Mathf.Lerp(.25f,.025f,t)+Mathf.Sin(Mathf.PI*t)*.77f;
+                // Only small angular fluting; all points remain outside the margin.
+                Vector2 c=anchor+side*(Mathf.Sin(t*2.4f+phase)-Mathf.Sin(phase))*lean*.5f;
+                for(int k=0;k<around;k++){
+                    float a=k*2*Mathf.PI/around+phase*.19f;
+                    float f=1+.10f*Mathf.Sin(phase+k*3.8f+j*.71f);
+                    Vector2 p=c+Dir(a)*size*r*f;
+                    float y=Mathf.Lerp(y0,top+rise,t)+(j==rows-1?0:Mathf.Sin(k*2.3f+phase)*.72f);
+                    if(Top(p,out _))return;int id=j*around+k;points[id]=p;heights[id]=y;
+                    float value=.80f+.12f*Mathf.Sin(j*2.5f+k*.52f+phase);
+                    Color low=theme==RimTheme.Alpine?new Color(.48f,.59f,.66f):new Color(.22f,.25f,.25f);
+                    Color high=theme==RimTheme.Alpine?new Color(.73f,.82f,.88f):new Color(.39f,.42f,.39f);
+                    colors[id]=Color.Lerp(low,high,t)*value+new Color(0,0,0,1-value);
+                }
+            }
+            Vector2 peak=anchor+side*(Mathf.Sin(2.4f+phase)-Mathf.Sin(phase))*lean*.5f;if(Top(peak,out _))return;
+            for(int v=0;v<points.Length;v++){rocks.Add(Local(points[v],heights[v]));ru.Add(Vector2.zero);rc.Add(colors[v]);}
+            for(int j=0;j<rows-1;j++)for(int k=0;k<around;k++){
+                int a=start+j*around+k,b=a+around,c=start+j*around+(k+1)%around,d=c+around;
+                rt.Add(a);rt.Add(b);rt.Add(c);rt.Add(c);rt.Add(b);rt.Add(d);
+            }
+            int end=rocks.Count;rocks.Add(Local(peak,top+rise+.28f));
+            ru.Add(Vector2.zero);rc.Add(new Color(.37f,.40f,.38f,1));
+            for(int k=0;k<around;k++){rt.Add(end);rt.Add(start+(rows-1)*around+(k+1)%around);rt.Add(start+(rows-1)*around+k);}
+        }
+        void BuildLandmarks(){
+            if(theme==RimTheme.Classic||theme==RimTheme.Verdant||theme==RimTheme.Veil)return;
+            // Move the motif from one flank to another, while keeping clear
+            // of the two connector gates. At most three small batched forms.
+            float a=(stage%2==0?0:Mathf.PI)+.12f+.125f*Mathf.Sin(stage*1.31f);
+            switch(theme){
+                case RimTheme.Needles:
+                    Pendant(a-.22f,2.9f,19f,1.1f,0,false);Pendant(a+.06f,2.1f,24f,1.1f,1,false);Pendant(a+.29f,3.1f,12f,.8f,2,false);break;
+                case RimTheme.Terraces:
+                    Pendant(a-.18f,5.2f,8f,.4f,0,true);Pendant(a+.18f,4.6f,16f,.4f,1,true);break;
+                case RimTheme.TwinTowers:
+                    Pendant(a-.22f,4.2f,20f,.4f,0,true);Pendant(a+.20f,4.2f,20f,.4f,1,true);break;
+                case RimTheme.Alpine:
+                    Pendant(a-.20f,2.0f,11f,.5f,0,false);Pendant(a+.02f,2.8f,22f,.5f,1,false);Pendant(a+.22f,1.8f,15f,.5f,2,false);break;
+                case RimTheme.Crescent:
+                    Pendant(a-.27f,3.8f,13f,2.2f,0,false);Pendant(a,5.0f,21f,2.2f,1,false);Pendant(a+.27f,3.9f,13f,2.2f,2,false);break;
+                default:
+                    Pendant(a,3.2f,17f,1.2f,0,false);break;
+            }
+        }
         const int Cols=5,FeederRows=8,FallRows=34;
         Vector3 center; float radius;int stage;bool solidRocks;Func<float,float,bool> onIsland;Func<float,float,float> topHeight;
         public static void Populate(Transform parent,int stage,Vector3 center,float radius,Material terrain,Func<float,float,bool> onIsland,Func<float,float,float> topHeight){
@@ -111,18 +210,19 @@ namespace AmiriOffroad.Native {
             // it bows outward and narrows, then breaks into soft cloud at 80m.
             float bottom=78f;
             for(int j=0;j<FallRows;j++){
-                float t=j/(FallRows-1f),ww=Mathf.Lerp(1,.70f,Mathf.Sin(t*Mathf.PI*.70f))+.25f*t*t*t;
+                float t=j/(FallRows-1f),ww=(Mathf.Lerp(1,.70f,Mathf.Sin(t*Mathf.PI*.70f))+.25f*t*t*t)*CurtainWidth(t,index);
                 float meanLip=0;for(int k=0;k<Cols;k++)meanLip+=lipHeight[k]/Cols;
                 float y=Mathf.Lerp(meanLip-.45f,bottom,t);
                 float forward=1.20f+Mathf.Lerp(0,5.3f,Mathf.SmoothStep(0,1,t));
                 float wiggle=Mathf.Sin(t*5.7f+stage*.75f+index)*1.6f*t;
+                if(theme==RimTheme.Crescent)wiggle+=(index==0?1:-1)*Mathf.Sin(t*Mathf.PI)*2.1f;
                 for(int i=0;i<Cols;i++){
                     float u=i/(Cols-1f);
                     Vector2 p=Vector2.Lerp(rim,lip[i],ww)+dir*(forward+Mathf.Sin(u*Mathf.PI)*(.16f+.55f*t))+side*wiggle;
                     float h=y+(lipHeight[i]-meanLip)*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(0,.18f,t)));
                     float alpha=Mathf.SmoothStep(0,1,Mathf.InverseLerp(80,107,h));
                     // Broken lower edge across the width, never a hard endpoint.
-                    alpha*=Mathf.Lerp(1,.72f+.28f*Mathf.Sin(u*11+stage),t*t*t);
+                    alpha*=Mathf.Lerp(1,.72f+.28f*Mathf.Sin(u*11+stage),t*t*t)*CurtainAlpha(u,t);
                     WaterVertex(p,h,u,(length+Mathf.Max(0,meanLip-h))/7,.68f+.28f*t,alpha);
                 }
                 rows++;
@@ -182,6 +282,7 @@ namespace AmiriOffroad.Native {
         void AddVine(float angle,int seed){
             if(!Rim(angle,out Vector2 rim,out float h))return;
             Vector2 dir=Dir(angle),side=new Vector2(-dir.y,dir.x);float length=19+Mathf.Abs(Mathf.Sin(seed*2.1f))*18;
+            if(theme==RimTheme.Verdant)length*=1.34f;else if(theme==RimTheme.Veil)length*=.83f;else if(theme==RimTheme.Terraces||theme==RimTheme.Needles)length*=.68f;
             const int rows=9,around=5;int start=rocks.Count;Vector2 p=rim;
             for(int j=0;j<rows;j++){
                 float t=j/(rows-1f),y=h+.17f-length*t;
@@ -222,13 +323,21 @@ namespace AmiriOffroad.Native {
             mr.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;mr.receiveShadows=false;
         }
         void Build(Material terrain){
+            theme=Theme(stage);
             float offset=(stage%3-1)*.067f;
             float a=stage==1?.86f:.43f+offset,b=Mathf.PI+.49f-offset;
             AddFall(a,0);AddFall(b,1);
             if(!SkyAdventureWorld.IsRedCanyon(stage))for(int k=0;k<2;k++){
                 float ang=k==0?a:b;
-                foreach(float d in new[]{-.16f,-.095f,.095f,.16f})AddVine(ang+d,stage*15+k*7+Mathf.RoundToInt(d*100+16));
+                // A snow island has little hanging growth; verdant cliffs keep
+                // full lattice. The count never exceeds the old eight vines.
+                int count=theme==RimTheme.Alpine?0:theme==RimTheme.Needles||theme==RimTheme.Terraces?2:4;
+                for(int v=0;v<count;v++){
+                    float d=count==2?(v==0?-.12f:.12f):v==0?-.16f:v==1?-.095f:v==2?.095f:.16f;
+                    AddVine(ang+d,stage*15+k*7+Mathf.RoundToInt(d*100+16));
+                }
             }
+            BuildLandmarks();
             var fallMaterial=Resources.Load<Material>("Materials/Waterfall");
             MeshPart("Cliff water flowing into clouds",water,wu,wc,wt,fallMaterial);
             if(fallMaterial){mistMaterial=new Material(fallMaterial);mistMaterial.SetFloat("_Mist",1);
