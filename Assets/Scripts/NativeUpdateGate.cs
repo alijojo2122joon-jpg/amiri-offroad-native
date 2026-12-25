@@ -36,6 +36,8 @@ namespace AmiriOffroad.Native {
         
         public static void CheckThenLaunch(Action start) {
 #if UNITY_ANDROID && !UNITY_EDITOR
+            // Independent developer APK only; the public package keeps its mandatory update gate.
+            if (Application.identifier == "com.amiri.offroadnative.localtest") { start(); return; }
             var gate = new GameObject("Required update gate").AddComponent<NativeUpdateGate>();
             gate.launch = start;
             DontDestroyOnLoad(gate.gameObject);
