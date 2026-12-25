@@ -179,14 +179,16 @@ namespace AmiriOffroad.Native {
             Rect safe=DrivingUI.SafeRect();float h=safe.height,w=safe.width,px=safe.x+h*.025f,py=safe.y+h*.025f,pw=Mathf.Min(w*.29f,h*.60f);
             HudSkin.DrawCard(new Rect(px,py,pw,h*.19f));GUI.Label(new Rect(px,py+h*.009f,pw,h*.075f),Mathf.RoundToInt(Mathf.Abs(motor.Speed)*(ui.Mph?2.23694f:3.6f))+" "+(ui.Mph?"mph":"km/h")+"  "+motor.GearLabel,title);
             GUI.Label(new Rect(px,py+h*.085f,pw,h*.045f),"STAGE "+(stage+1)+"/"+world.StageCount+(ui.Fps?"  •  "+fps.ToString("0")+" FPS":""),text);
-            GUI.Label(new Rect(px,py+h*.13f,pw,h*.045f),(Time.unscaledTime<noticeUntil?notice:!string.IsNullOrEmpty(world.ChallengeInstruction)?world.ChallengeInstruction:"Bridge / goal: "+Mathf.RoundToInt(Vector3.Distance(motor.transform.position,world.Exit))+" m"),text);
+            GUI.Label(new Rect(px,py+h*.13f,pw,h*.045f),(Time.unscaledTime<noticeUntil?notice:!string.IsNullOrEmpty(world.ChallengeInstruction)?world.ChallengeInstruction:"Bridge / goal: "+Mathf.RoundToInt(Vector3.Distance(motor.transform.position,world.Target))+" m"),text);
             // A compact heading cue toward the next real checkpoint, not a
             // global map that would require loading distant stages.
             Vector3 goal=Vector3.ProjectOnPlane(world.Exit-motor.transform.position,Vector3.up),head=Vector3.ProjectOnPlane(cam.transform.forward,Vector3.up);
             Rect cue=new Rect(safe.center.x-h*.11f,safe.y+h*.025f,h*.22f,h*.095f);HudSkin.DrawCard(cue);
             Rect arrow=new Rect(cue.x+h*.012f,cue.y+h*.01f,h*.075f,h*.075f);var previous=GUI.matrix;
             if(goal.sqrMagnitude>.01f&&head.sqrMagnitude>.01f)GUIUtility.RotateAroundPivot(Vector3.SignedAngle(head,goal,Vector3.up),arrow.center);
-            GUI.Label(arrow,"▲",centerText);GUI.matrix=previous;GUI.Label(new Rect(cue.x+h*.075f,cue.y+h*.014f,cue.width-h*.084f,h*.068f),Mathf.RoundToInt(goal.magnitude)+" m",centerText);
+            GUI.Label(arrow,"▲",centerText);GUI.matrix=previous;
+            float actualDistance=Vector3.ProjectOnPlane(world.Target-motor.transform.position,Vector3.up).magnitude;
+            GUI.Label(new Rect(cue.x+h*.075f,cue.y+h*.014f,cue.width-h*.084f,h*.068f),Mathf.RoundToInt(actualDistance)+" m",centerText);
             if(wheelImage){var old=GUI.matrix;GUIUtility.RotateAroundPivot(wheelAngle,wheelRect.center);GUI.DrawTexture(wheelRect,wheelImage,ScaleMode.ScaleToFit,true);GUI.matrix=old;}
             Pedal(gasRect,gas,22,"GAS",new Color(.27f,.65f,.47f));Pedal(brakeRect,brake,7,"BRAKE",new Color(.85f,.30f,.24f));
             float gw=gearRect.width/4;HudSkin.DrawCard(gearRect);for(int i=0;i<4;i++)if(Action(new Rect(gearRect.x+i*gw+2,gearRect.y+2,gw-4,gearRect.height-4),HudGearNames[i],motor.Gear==HudGears[i]))motor.SelectGear(HudGears[i]);
