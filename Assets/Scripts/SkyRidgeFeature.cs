@@ -354,7 +354,7 @@ namespace AmiriOffroad.Native {
                 float sign=stage==1?1:-1;
                 if(i==1)sign=-sign;
                 float offset=radius+(i==0?31f:46f),zoff=i==0?28f:-34f;
-                Vector3 summit=new Vector3(center.x+sign*offset,center.y+(i==0?66f+stage*5f:38f+stage*4f),center.z+zoff);
+                Vector3 summit=new Vector3(center.x+sign*offset,center.y+(i==0?66f+Mathf.Min(stage,8)*5f:38f+Mathf.Min(stage,8)*4f),center.z+zoff);
                 float r=i==0?15.6f:12.4f;
                 StoneSpire(towers,summit,r,57f,stage*17+3+i*5);
                 if(i==0||stage==1)Pagoda(towers,masonry,summit,stage*.55f+i*.65f,i==0?1.12f:.92f);
