@@ -82,6 +82,12 @@ namespace AmiriOffroad.Native {
             int i=Mathf.FloorToInt(gx),j=Mathf.FloorToInt(gz);k=j*nx+i;u=gx-i;v=gz-j;return true;
         }
         float Interp(float[] a,int k,float u,float v)=>u+v<=1?a[k]+(a[k+1]-a[k])*u+(a[k+nx]-a[k])*v:a[k+nx+1]+(a[k+nx]-a[k+nx+1])*(1-u)+(a[k+1]-a[k+nx+1])*(1-v);
+        // Challenge evidence only needs the exact depth triangle, not a
+        // second stone-support search for every swept contact point.
+        public bool SampleDepth(float x,float z,out float depth){
+            depth=0;if(!Locate(x,z,out int k,out float u,out float v))return false;
+            depth=Interp(baseDepth,k,u,v);return depth>=.012f;
+        }
         // Mud is soft: contact settles below the visible uncompressed top.
         // The protruding stone support is sampled from exact rock triangles.
         public bool Sample(float x,float z,out float depth,out float support,out float stoneMix){
