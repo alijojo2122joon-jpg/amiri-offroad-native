@@ -28,6 +28,7 @@ namespace AmiriOffroad.Native {
         sealed class VisualWheel {public Wheel wheel; public Transform steer,roll;public Vector3 neutralAt;public Quaternion neutral;public bool front;}
         public Vector3 DriverCamera{get;private set;}=new Vector3(-.40f,1.52f,.05f);public Vector3 HoodCamera{get;private set;}=new Vector3(0,1.38f,1.10f);
         public float WeatherGrip=1;public float BodyWetness;int effectsQuality=1;public int EffectsQuality{get=>effectsQuality;set{effectsQuality=value;if(tracks)tracks.SetVisible(value>=2);if(tireSpray&&value==0)tireSpray.Clear();}}public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
+        VehicleEquipment equipment;public void RefreshEquipment(){if(equipment){equipment.Reload();equipment.SetLights(LightsOn);}}
         Light[] headlights;AudioSource effects;Transform cabinSteering;ParticleSystem tireSpray;TireTrail tracks;uint sprayRandom=7319;
         readonly List<LampSurface> lamps=new();readonly List<LampSurface> rearLens=new();readonly List<LampSurface> paintedSurfaces=new();MaterialPropertyBlock lampBlock;int lampState=-1,wetnessStep=-1;
         sealed class LampSurface{public Renderer Renderer;public int Slot,Kind;}
@@ -56,7 +57,7 @@ namespace AmiriOffroad.Native {
             audioMixer=gameObject.AddComponent<DriveAudioMixer>();audioMixer.Init();
             effects=gameObject.AddComponent<AudioSource>();effects.spatialBlend=0;effects.playOnAwake=false;CreateTireSpray();var trackObject=new GameObject("Cruiser tire tracks");tracks=trackObject.AddComponent<TireTrail>();tracks.Init();
             headlights=new Light[2];for(int i=0;i<2;i++){var go=new GameObject("Cruiser headlight");go.transform.SetParent(transform,false);go.transform.localPosition=IsBMW?BMWVehiclePack.Headlight(i):new Vector3(i==0?-.78f:.78f,.88f,2.35f);go.transform.localRotation=Quaternion.Euler(4,0,0);var light=go.AddComponent<Light>();light.type=LightType.Spot;light.range=38;light.spotAngle=52;light.intensity=2.5f;light.color=new Color(1,.92f,.77f);light.shadows=LightShadows.None;light.enabled=false;headlights[i]=light;}
-            CacheLamps(visual);CachePaint();UpdateLamps();
+            equipment=VehicleEquipment.Attach(transform,visual.transform,IsBMW);CacheLamps(visual);CachePaint();UpdateLamps();
 
             Settle(spawn,Sky&&Sky.Forward.sqrMagnitude>.01f?Quaternion.LookRotation(Sky.Forward).eulerAngles.y:0);ApplyTuning();
         }
@@ -231,7 +232,7 @@ namespace AmiriOffroad.Native {
                 Shader.SetGlobalVector(BeamDir,new Vector4(d.x,d.y,d.z,0));
             }
         }
-        void LateUpdate(){UpdateLamps();UpdatePaintWetness();}
+        void LateUpdate(){UpdateLamps();if(equipment)equipment.SetLights(LightsOn);UpdatePaintWetness();}
         void OnDestroy(){Shader.SetGlobalVector(BeamLeft,Vector4.zero);if(tracks)Destroy(tracks.gameObject);}
         float WheelSteer(Wheel w){float angle=steeringDemand;if(Mathf.Abs(angle)<.001f)return angle;float wb=wheelbase;float radius=wb/Mathf.Tan(Mathf.Abs(angle));float actual=Mathf.Atan(wb/Mathf.Max(1.2f,radius-Mathf.Sign(angle)*w.at.x))*Mathf.Sign(angle);return Mathf.Clamp(actual,-.71f,.71f);}
         void Update(){bool blocked=NativeUpdateGate.IsBlocked;if(effects)effects.mute=blocked;if(audioMixer&&(!Ready||blocked))audioMixer.Tick(780,0,0,EngineOn,CabinAudio,IslandTerrainPhysics.Surface.Grass,false,blocked,Time.unscaledDeltaTime);}
@@ -248,7 +249,7 @@ namespace AmiriOffroad.Native {
             Quaternion rot=body.rotation;Vector3 up=rot*Vector3.up,forward=rot*Vector3.forward,right=rot*Vector3.right;
             if(!Sky)body.linearVelocity=Stream.ClipObstacleMotion(p,forward,body.linearVelocity,dt);
             Speed=Vector3.Dot(body.linearVelocity,forward);
-            if(Sky&&Sky.TryWater(p.x,p.z,out float deepLevel,out float deepWater)&&deepWater>(IsBMW?.68f:1.0f)&&deepLevel>p.y+(IsBMW?.37f:.55f)){submergedTime+=dt;if(submergedTime>.85f){RescueSky();return;}}else submergedTime=0;
+            if(Sky&&Sky.TryWater(p.x,p.z,out float deepLevel,out float deepWater)&&deepWater>(IsBMW?.68f:equipment&&equipment.Config.Has(6)?1.38f:1.0f)&&deepLevel>p.y+(IsBMW?.37f:equipment&&equipment.Config.Has(6)?.93f:.55f)){submergedTime+=dt;if(submergedTime>.85f){RescueSky();return;}}else submergedTime=0;
             float gas=EngineOn?Mathf.Clamp01(Throttle):0,brake=Mathf.Clamp01(Brake);
             // Same easy automatic reverse convention as the old game. The gear button still selects explicitly.
             if(!InputSuspended&&gas>.3f&&(Gear==0||Gear==2)){Gear=1;autoReverse=false;}
