@@ -12,7 +12,9 @@ namespace AmiriOffroad.Native {
         readonly bool bmw;
         Vector2 scroll;
         int tab;
-        GUIStyle label,title,button,selected;
+        GUIStyle label,title,small,button,selected;
+        static readonly string[] Tabs={"Equipment","Flag","Tuning"},UpgradeNames={"ENGINE","SUSPENSION","TYRES","BRAKES"},LevelNames={"0 / 3 +","1 / 3 +","2 / 3 +","MAX"};
+        Color[] paints,rims;
         readonly Rect view=new Rect(.47f,0,.53f,1);
         const int PreviewLayer=31;
         public EquipmentGaragePanel(VehicleMotor motor=null){
@@ -30,7 +32,7 @@ namespace AmiriOffroad.Native {
                 ApplyPaint();SetLayer();
             }
             var cameraObj=new GameObject("Garage camera");cameraObj.transform.SetParent(root.transform,false);
-            previewCamera=cameraObj.AddComponent<Camera>();previewCamera.rect=view;previewCamera.depth=100;previewCamera.cullingMask=1<<PreviewLayer;previewCamera.clearFlags=CameraClearFlags.SolidColor;previewCamera.backgroundColor=new Color(.15f,.20f,.20f);previewCamera.nearClipPlane=.05f;previewCamera.farClipPlane=50;previewCamera.fieldOfView=44;
+            previewCamera=cameraObj.AddComponent<Camera>();previewCamera.rect=view;previewCamera.depth=100;previewCamera.cullingMask=1<<PreviewLayer;previewCamera.clearFlags=CameraClearFlags.SolidColor;previewCamera.backgroundColor=new Color(.18f,.24f,.23f);previewCamera.nearClipPlane=.05f;previewCamera.farClipPlane=50;previewCamera.fieldOfView=44;
             var light=new GameObject("Garage studio light");light.transform.SetParent(root.transform,false);light.transform.localRotation=Quaternion.Euler(50,130,0);var l=light.AddComponent<Light>();l.type=LightType.Directional;l.intensity=1.4f;l.cullingMask=1<<PreviewLayer;l.shadows=LightShadows.None;
         }
         void SetLayer(){foreach(var t in root.GetComponentsInChildren<Transform>(true))t.gameObject.layer=PreviewLayer;foreach(var l in root.GetComponentsInChildren<Light>(true))l.cullingMask=1<<PreviewLayer;}
@@ -40,39 +42,82 @@ namespace AmiriOffroad.Native {
         }
         void ChangedEquipment(){if(equipment){equipment.Reload();SetLayer();}if(live)live.RefreshEquipment();}
         void ChangedTuning(){ApplyPaint();if(live)live.ApplyTuning();}
+        static Color[] ParseColors(string[] values){
+            Color[] colors=new Color[values.Length];for(int i=0;i<values.Length;i++)ColorUtility.TryParseHtmlString(values[i],out colors[i]);return colors;
+        }
+        bool Option(Rect r,string caption,string status,bool on){
+            bool pressed=GUI.Button(r,GUIContent.none,on?selected:button);
+            Rect l=new Rect(r.x+r.width*.055f,r.y,r.width*.61f,r.height);
+            HudSkin.TextLabel(l,caption,label,r.height*.31f,8);
+            HudSkin.Chip(new Rect(r.x+r.width*.69f,r.y+r.height*.18f,r.width*.26f,r.height*.64f),status,on);
+            return pressed;
+        }
+        bool Swatch(Rect r,Color c,bool chosen){
+            // Full cell is the tap target; the colored inner ceramic tile is the affordance.
+            bool hit=GUI.Button(r,GUIContent.none,chosen?selected:button);
+            float pad=Mathf.Max(2,r.width*.14f);
+            Rect sample=new Rect(r.x+pad,r.y+pad,r.width-2*pad,r.height-2*pad);
+            HudSkin.Fill(sample,c);
+            if(chosen){
+                float edge=Mathf.Max(2,sample.width*.08f);Color line=c.grayscale>.45f?HudSkin.Pine:HudSkin.Mint;
+                HudSkin.Fill(new Rect(sample.x,sample.y,sample.width,edge),line);HudSkin.Fill(new Rect(sample.x,sample.yMax-edge,sample.width,edge),line);
+                HudSkin.Fill(new Rect(sample.x,sample.y,edge,sample.height),line);HudSkin.Fill(new Rect(sample.xMax-edge,sample.y,edge,sample.height),line);
+            }return hit;
+        }
         public bool Draw(){
             if(!root)return true;
             float orbit=Time.unscaledTime*.32f;Vector3 aim=root.transform.position+Vector3.up*1.12f;previewCamera.transform.position=aim+new Vector3(Mathf.Sin(orbit)*6.4f,2.6f,Mathf.Cos(orbit)*6.4f);previewCamera.transform.LookAt(aim);
             var safe=DrivingUI.SafeRect();float h=safe.height,w=safe.width;
-            if(label==null){label=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleLeft,normal={textColor=HudSkin.Text}};title=new GUIStyle(label){fontStyle=FontStyle.Bold};button=new GUIStyle(HudSkin.Button()){alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};selected=new GUIStyle(HudSkin.Button(true)){alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};}
-            title.fontSize=Mathf.RoundToInt(Mathf.Clamp(h*.043f,18,34));label.fontSize=Mathf.RoundToInt(Mathf.Clamp(h*.030f,12,23));button.fontSize=selected.fontSize=Mathf.RoundToInt(Mathf.Clamp(h*.029f,12,22));
-            float gap=h*.015f,pw=w*.45f,x=safe.x+gap,y=safe.y+gap,inner=pw-gap*2;HudSkin.DrawCard(new Rect(x,y,pw,h-2*gap));
-            GUI.Label(new Rect(x+gap,y,pw-gap*2,h*.075f), "GARAGE  /  "+(bmw?"BMW":"CRUISER"),title);
-            string[] tabs={"EQUIPMENT","FLAG","TUNING"};float tw=inner/3;
-            for(int i=0;i<tabs.Length;i++)if(GUI.Button(new Rect(x+gap+i*tw,y+h*.085f,tw-3,h*.075f),tabs[i],tab==i?selected:button)){tab=i;scroll=Vector2.zero;}
-            Rect viewport=new Rect(x+gap,y+h*.177f,inner,h*.685f);float row=Mathf.Max(32,h*.087f);
-            int count=tab==0?GarageEquipmentConfig.Items.Length:tab==1?GarageEquipmentConfig.Countries.Length:9;
-            scroll=GUI.BeginScrollView(viewport,scroll,new Rect(0,0,viewport.width-21,Mathf.Max(viewport.height,row*count+4)));
-            float rw=viewport.width-22;
+            if(label==null){
+                label=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleLeft,normal={textColor=HudSkin.Text},clipping=TextClipping.Clip};
+                title=new GUIStyle(label){fontStyle=FontStyle.Bold};
+                small=new GUIStyle(label){normal={textColor=HudSkin.Muted}};
+                button=new GUIStyle(HudSkin.Button()){alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};
+                selected=new GUIStyle(HudSkin.Button(true)){alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};
+                paints=ParseColors(CarTuning.Paints);rims=ParseColors(CarTuning.Rims);
+            }
+            float gap=h*.018f,pw=w*.45f,x=safe.x+gap,y=safe.y+gap,inner=pw-gap*2;
+            HudSkin.DrawCard(new Rect(x,y,pw,h-2*gap));
+            HudSkin.TextLabel(new Rect(x+gap,y+h*.011f,inner*.59f,h*.069f),"GARAGE",title,h*.047f,9);
+            HudSkin.Chip(new Rect(x+gap+inner*.60f,y+h*.014f,inner*.39f,h*.061f),bmw?"BMW":"CRUISER",true);
+            HudSkin.SectionLine(new Rect(x+gap,y+h*.086f,inner,1));
+            float tw=inner/3;
+            for(int i=0;i<Tabs.Length;i++)if(HudSkin.TextButton(new Rect(x+gap+i*tw,y+h*.097f,tw-2,h*.077f),Tabs[i],tab==i,h*.027f)){tab=i;scroll=Vector2.zero;}
+            Rect viewport=new Rect(x+gap,y+h*.186f,inner,h*.675f);
+            float row=Mathf.Max(32,h*.093f),rw=Mathf.Max(1,viewport.width-Mathf.Max(17,h*.027f)),sp=Mathf.Max(3,h*.008f);
+            int cols=Mathf.Clamp(Mathf.FloorToInt((rw+sp)/Mathf.Max(32,h*.070f)),3,6);
+            float cell=(rw-(cols-1)*sp)/cols,gridStep=cell+sp;
+            int paintRows=Mathf.CeilToInt((float)paints.Length/cols),rimRows=Mathf.CeilToInt((float)rims.Length/cols);
+            float paintStart=row*5.52f,rimHeading=paintStart+paintRows*gridStep+row*.13f,rimStart=rimHeading+row*.52f;
+            float contentHeight=tab==0?row*GarageEquipmentConfig.Items.Length:tab==1?row*GarageEquipmentConfig.Countries.Length:rimStart+rimRows*gridStep;
+            scroll=GUI.BeginScrollView(viewport,scroll,new Rect(0,0,rw,Mathf.Max(viewport.height,contentHeight+4)));
             if(tab==0){
                 for(int i=0;i<GarageEquipmentConfig.Items.Length;i++){
-                    bool on=config.Has(i);if(GUI.Button(new Rect(0,i*row,rw,row-3),GarageEquipmentConfig.Items[i].ToUpperInvariant()+"  "+(on?"✓ ON":"OFF"),on?selected:button)){config.Toggle(i);ChangedEquipment();}
+                    bool on=config.Has(i);
+                    if(Option(new Rect(0,i*row,rw,row-sp),GarageEquipmentConfig.Items[i],on?"ON":"OFF",on)){config.Toggle(i);ChangedEquipment();}
                 }
-            } else if(tab==1) {
-                for(int i=0;i<GarageEquipmentConfig.Countries.Length;i++)if(GUI.Button(new Rect(0,i*row,rw,row-3),GarageEquipmentConfig.Countries[i].ToUpperInvariant()+(i==config.Flag?"  ✓":""),config.Flag==i?selected:button)){config.SetFlag(i);ChangedEquipment();}
-            } else {
-                string[] names={"ENGINE","SUSPENSION","TYRES","BRAKES"};
-                for(int i=0;i<4;i++){int level=tuning.Level(i);if(GUI.Button(new Rect(0,row*i,rw,row-3),names[i]+"  "+level+"/3"+(level<3?"   +":"   MAX"),level==3?selected:button)&&tuning.Upgrade(i))ChangedTuning();}
-                GUI.Label(new Rect(0,row*4,rw,row*.48f),"TYRE PRESSURE "+Mathf.RoundToInt(tuning.Pressure*100)+"%",label);
-                float pressure=GUI.HorizontalSlider(new Rect(8,row*4.53f,rw-16,row*.34f),tuning.Pressure,.55f,1);
+            }else if(tab==1){
+                for(int i=0;i<GarageEquipmentConfig.Countries.Length;i++){
+                    bool chosenFlag=config.Flag==i;
+                    if(Option(new Rect(0,i*row,rw,row-sp),GarageEquipmentConfig.Countries[i],chosenFlag?"FITTED":"FIT",chosenFlag)){config.SetFlag(i);ChangedEquipment();}
+                }
+            }else{
+                for(int i=0;i<4;i++){
+                    int level=tuning.Level(i);
+                    if(Option(new Rect(0,row*i,rw,row-sp),UpgradeNames[i],LevelNames[level],level==3)&&tuning.Upgrade(i))ChangedTuning();
+                }
+                HudSkin.TextLabel(new Rect(4,row*4,rw-8,row*.46f),"TYRE PRESSURE "+Mathf.RoundToInt(tuning.Pressure*100)+"%",label,row*.30f,8);
+                float pressure=HudSkin.Slider(new Rect(10,row*4.48f,rw-20,row*.43f),tuning.Pressure,.55f,1);
                 if(Mathf.Abs(pressure-tuning.Pressure)>=.025f){tuning.SetPressure(pressure);ChangedTuning();}
-                GUI.Label(new Rect(0,row*5,rw,row*.42f),"BODY PAINT",label);
-                for(int i=0;i<CarTuning.Paints.Length;i++){float sz=Mathf.Min(rw/9,row*.50f);var r=new Rect((i%9)*rw/9,row*5.43f+(i/9)*sz,sz-2,sz-2);ColorUtility.TryParseHtmlString(CarTuning.Paints[i],out Color c);HudSkin.Fill(r,c);if(GUI.Button(r,i==tuning.Paint?"✓":"",GUI.skin.label)){tuning.SetPaint(i);ChangedTuning();}}
-                GUI.Label(new Rect(0,row*7,rw,row*.42f),"WHEEL RIMS",label);
-                for(int i=0;i<CarTuning.Rims.Length;i++){float sz=Mathf.Min(rw/6,row*.60f);var r=new Rect(i*rw/6,row*7.47f,sz-2,sz-2);ColorUtility.TryParseHtmlString(CarTuning.Rims[i],out Color c);HudSkin.Fill(r,c);if(GUI.Button(r,i==tuning.Rim?"✓":"",GUI.skin.label)){tuning.SetRim(i);ChangedTuning();}}
+                HudSkin.TextLabel(new Rect(4,row*5,rw-8,row*.46f),"BODY PAINT",title,row*.29f,8);
+                for(int i=0;i<paints.Length;i++)if(Swatch(new Rect((i%cols)*gridStep,paintStart+(i/cols)*gridStep,cell,cell),paints[i],i==tuning.Paint)){tuning.SetPaint(i);ChangedTuning();}
+                HudSkin.TextLabel(new Rect(4,rimHeading,rw-8,row*.46f),"WHEEL RIMS",title,row*.29f,8);
+                for(int i=0;i<rims.Length;i++)if(Swatch(new Rect((i%cols)*gridStep,rimStart+(i/cols)*gridStep,cell,cell),rims[i],i==tuning.Rim)){tuning.SetRim(i);ChangedTuning();}
             }
             GUI.EndScrollView();
-            return GUI.Button(new Rect(x+gap,y+h*.891f,inner,h*.075f),"DONE  /  BACK",selected);
+            Rect badge=new Rect(safe.xMax-w*.235f,safe.y+h*.032f,w*.205f,h*.060f);
+            HudSkin.Chip(badge,"LIVE PREVIEW");
+            return HudSkin.TextButton(new Rect(x+gap,y+h*.875f,inner,h*.086f),"SAVE  /  BACK",true,h*.032f);
         }
         public void Dispose(){if(root){if(previewCamera)previewCamera.enabled=false;root.SetActive(false);UnityEngine.Object.Destroy(root);}}
     }
