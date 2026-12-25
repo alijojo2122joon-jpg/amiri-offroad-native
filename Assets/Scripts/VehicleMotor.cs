@@ -113,7 +113,7 @@ namespace AmiriOffroad.Native {
             foreach(var w in wheels){Vector3 pt=rotation*w.at;y+=Ground(p.x+pt.x,p.z+pt.z)+w.radius-pt.y;}
             p.y=y/Mathf.Max(1,wheels.Count)+.035f;body.position=p;body.rotation=rotation;
         }
-        public void ToggleEngine(){EngineOn=!EngineOn;autoReverse=false;reverseHold=0;if(EngineOn)PlayEffect("r_start",.45f);}
+        public void ToggleEngine(){EngineOn=!EngineOn;autoReverse=false;reverseHold=0;if(EngineOn)PlayEffect("r_start",.45f);UpdateLamps();}
         public void Horn(){PlayEffect("horn",.42f);}
         void PlayEffect(string name,float volume){if(!effects||NativeUpdateGate.IsBlocked)return;var clip=Resources.Load<AudioClip>("Audio/"+name);if(clip)effects.PlayOneShot(clip,volume);}
         void CreateTireSpray(){
@@ -208,22 +208,28 @@ namespace AmiriOffroad.Native {
         }
         public void ToggleLights(){LightsOn=!LightsOn;UpdateLamps();}
         void UpdateLamps(){
-            bool braking=Brake>.12f&&Gear!=2&&!InputSuspended;bool reverse=Gear==-1;
-            int next=(LightsOn?1:0)|(braking?2:0)|(reverse?4:0);
+            // Rear visibility is independent of the headlight switch and weather.
+            // Auto-reverse swaps the two pedal inputs in FixedUpdate; display the
+            // applied brake, not the pedal that has become reverse acceleration.
+            bool running=EngineOn;
+            float brakeInput=Gear==-1&&autoReverse?Throttle:Brake;
+            bool braking=running&&brakeInput>.12f&&Gear!=2&&!InputSuspended;
+            bool reverse=running&&Gear==-1;
+            int next=(LightsOn?1:0)|(braking?2:0)|(reverse?4:0)|(running?8:0);
             if(lampState!=next){
                 lampState=next;if(headlights!=null)foreach(var l in headlights)if(l)l.enabled=LightsOn;
                 foreach(var lamp in lamps){
                     if(!lamp.Renderer)continue;
                     Color c=Color.black;
                     if(lamp.Kind==1&&LightsOn)c=new Color(2.7f,2.35f,1.7f);
-                    else if(lamp.Kind==2)c=braking?new Color(3.1f,.055f,.025f):LightsOn?new Color(.84f,.035f,.018f):Color.black;
+                    else if(lamp.Kind==2)c=braking?new Color(3.1f,.055f,.025f):running?new Color(.84f,.035f,.018f):Color.black;
                     else if(lamp.Kind==3)c=reverse?new Color(2.25f,2.12f,1.9f):Color.black;else if(lamp.Kind==4)c=braking?new Color(3.1f,.055f,.025f):Color.black;
                     lamp.Renderer.GetPropertyBlock(lampBlock,lamp.Slot);lampBlock.SetColor(Emission,c);lamp.Renderer.SetPropertyBlock(lampBlock,lamp.Slot);lampBlock.Clear();
                 }
                 foreach(var lens in rearLens){
-                    if(!lens.Renderer)continue;bool active=lens.Kind==3?reverse:lens.Kind==4?braking:LightsOn||braking;
+                    if(!lens.Renderer)continue;bool active=lens.Kind==3?reverse:lens.Kind==4?braking:running;
                     lens.Renderer.enabled=active;if(!active)continue;
-                    Color c=lens.Kind==3?new Color(.97f,.92f,.77f):braking?new Color(1,.055f,.025f):new Color(.67f,.016f,.009f);
+                    Color c=lens.Kind==3?new Color(.97f,.92f,.77f):braking?new Color(1,.055f,.025f):new Color(.34f,.012f,.006f);
                     lens.Renderer.GetPropertyBlock(lampBlock);lampBlock.SetColor("_Color",c);lens.Renderer.SetPropertyBlock(lampBlock);lampBlock.Clear();
                 }
             }
