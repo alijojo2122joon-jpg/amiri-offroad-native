@@ -186,7 +186,9 @@ Shader "Amiri/MobileVertexColor" {
     half3 earth=lerp(half3(.604,.353,.227),half3(.769,.529,.353),macro.r);
     half3 canyonRock=lerp(half3(.525,.271,.173),half3(.698,.376,.227),macro.g)*band;
     half3 canyon=lerp(earth,canyonRock,wr);
-    canyon=lerp(canyon,half3(.65,.38,.23)*(.82+.18*macro.r),roadMix);
+    float canyonMaskSize=_SkyTrailMaskSize;
+    half canyonRoad=smoothstep(.08,.29,SAMPLE_TEXTURE2D(_RoadMask,sampler_RoadMask,(i.uv*(canyonMaskSize-2.0)+1.0)/canyonMaskSize).r);
+    canyon=lerp(canyon,half3(.65,.38,.23)*(.82+.18*macro.r),canyonRoad);
     half canyonGrain=clamp(dot(rel,half3(.25,.60,.15)),.52,1.55);
     dc=lerp(dc,canyon,_RedCanyon);rel=lerp(rel,canyonGrain.xxx,_RedCanyon*.85);
    }
