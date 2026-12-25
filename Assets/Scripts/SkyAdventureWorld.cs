@@ -24,6 +24,8 @@ namespace AmiriOffroad.Native {
         float streamRetryAt,appearanceRetryAt;
         int bridgePhase,checkpointPhase,mudPhase;float precisionHold;
         bool driverKnown;Vector3 lastDriver;
+        readonly Vector2[] mudContactPrevious=new Vector2[4];readonly bool[] mudContactPrior=new bool[4];
+        MeshRenderer targetBeacon;readonly List<Mesh> targetMeshes=new List<Mesh>();
         public int StageCount=>Count;
         public static bool IsRedCanyon(int stage)=>stage>=6&&stage<=15;
         public bool RedCanyon=>IsRedCanyon(CurrentStage);
@@ -77,19 +79,41 @@ namespace AmiriOffroad.Native {
                 return (Point(CurrentStage,z+1)-Point(CurrentStage,z-1)).normalized;
             }
         }
-        public Vector3 Exit {
+        // Actual pending gate/bridge target, separate from the nearby safe
+        // steering cue. Distances should never report the 6m lookahead as though
+        // it were the remaining distance to a missed checkpoint.
+        public Vector3 Target {
             get {
-                if(MudTargetFirst(CurrentStage))return GuideTo(Point(CurrentStage,islands[CurrentStage].MudGates[mudPhase]));
-                if(checkpointPhase<CheckpointCount(CurrentStage))return GuideTo(CheckpointPoint(CurrentStage,checkpointPhase));
+                if(MudTargetFirst(CurrentStage))return Point(CurrentStage,islands[CurrentStage].MudGates[mudPhase]);
+                if(checkpointPhase<CheckpointCount(CurrentStage))return CheckpointPoint(CurrentStage,checkpointPhase);
                 if(CurrentStage<Count-1){
                     float start=CenterZ(CurrentStage)+Gate,end=CenterZ(CurrentStage+1)-Gate;
-                    if(bridgePhase==0)return GuideTo(BridgePoint(CurrentStage,start+8f));
-                    if(bridgePhase==1)return GuideTo(BridgePoint(CurrentStage,(start+end)*.5f));
-                    if(bridgePhase==2)return GuideTo(BridgePoint(CurrentStage,end-8f));
-                    return GuideTo(Point(CurrentStage+1,end+8f));
+                    if(bridgePhase==0)return BridgePoint(CurrentStage,start+8f);
+                    if(bridgePhase==1)return BridgePoint(CurrentStage,(start+end)*.5f);
+                    if(bridgePhase==2)return BridgePoint(CurrentStage,end-8f);
+                    return Point(CurrentStage+1,end+8f);
                 }
-                return GuideTo(Point(CurrentStage,CenterZ(CurrentStage)+68f));
+                return Point(CurrentStage,CenterZ(CurrentStage)+68f);
             }
+        }
+        public Vector3 Exit=>GuideTo(Target);
+        void LateUpdate(){
+            if(!initialized||!RouteReady||Completed){if(targetBeacon)targetBeacon.enabled=false;return;}
+            if(!targetBeacon&&deckMaterial){
+                // Double-sided, crossed downward chevrons are legible from
+                // either direction without collisions or invisible barriers.
+                var p=new List<Vector3>();var t=new List<int>();var c=new List<Color>();
+                for(int plane=0;plane<2;plane++){
+                    Vector3 side=plane==0?Vector3.right:Vector3.forward;
+                    int k=p.Count;
+                    p.Add(Vector3.up*.70f);p.Add(Vector3.up*2.05f-side*.68f);p.Add(Vector3.up*1.66f);
+                    p.Add(Vector3.up*.70f);p.Add(Vector3.up*1.66f);p.Add(Vector3.up*2.05f+side*.68f);
+                    for(int j=0;j<6;j++)c.Add(j==0||j==3?new Color(1f,.89f,.24f,0):new Color(1f,.57f,.10f,0));
+                    t.AddRange(new[]{k,k+1,k+2,k,k+2,k+1,k+3,k+4,k+5,k+3,k+5,k+4});
+                }
+                targetBeacon=MakeMesh(transform,"Active route checkpoint - visual arrow only",deckMaterial,p,t,c,null,targetMeshes);
+            }
+            if(targetBeacon){targetBeacon.enabled=true;targetBeacon.transform.position=Target;}
         }
         // Use intermediate points on the actual lane instead of an arrow through
         // a mountain or the abyss. The exact checkpoint remains the final target.
@@ -104,9 +128,9 @@ namespace AmiriOffroad.Native {
             // When a driver goes off the winding trail, reacquire its closest
             // actual section first. A straight arrow to a distant gate otherwise
             // points across the cliff or mountain on the switchbacks.
-            Vector3 nearest=RoutePoint(i,lastDriver.z);
-            float best=(new Vector2(nearest.x-lastDriver.x,nearest.z-lastDriver.z)).sqrMagnitude;
             float minZ=CenterZ(i)-Gate,maxZ=i<Count-1?CenterZ(i+1)+Gate:CenterZ(i)+Gate;
+            Vector3 nearest=RoutePoint(i,Mathf.Clamp(lastDriver.z,minZ,maxZ));
+            float best=(new Vector2(nearest.x-lastDriver.x,nearest.z-lastDriver.z)).sqrMagnitude;
             for(float z=Mathf.Max(minZ,lastDriver.z-18f);z<=Mathf.Min(maxZ,lastDriver.z+18f);z+=1.5f){
                 Vector3 p=RoutePoint(i,z);float d=(new Vector2(p.x-lastDriver.x,p.z-lastDriver.z)).sqrMagnitude;
                 if(d<best){best=d;nearest=p;}
@@ -149,6 +173,11 @@ namespace AmiriOffroad.Native {
         static float MudBegin(int i)=>CenterZ(i)+(i==0?-24f:i==4?6f:SkyStageLayout.MudBegin(i));
         static float MudEnd(int i)=>CenterZ(i)+(i==0?-8f:i==4?25f:SkyStageLayout.MudEnd(i));
         bool MudPending(int i)=>islands[i]!=null&&mudPhase<islands[i].MudGates.Count;
+        int MudCompletedCount(int i){
+            var contacts=islands[i]?.MudContacts;if(contacts==null)return 0;
+            int completed=0;foreach(byte mask in contacts)if(mask==3)completed++;
+            return completed;
+        }
         bool MudTargetFirst(int i){
             if(!MudPending(i))return false;
             // Earlier regular flags can still guide the driver to the mud entry.
@@ -174,8 +203,8 @@ namespace AmiriOffroad.Native {
             get {
                 if(!RouteReady)return !IslandReady(CurrentStage)?"LOADING STAGE "+(CurrentStage+1)+" - WAIT":!BridgeReady(CurrentStage)?"LOADING BRIDGE TO STAGE "+(CurrentStage+2)+" - WAIT":"LOADING STAGE "+(CurrentStage+2)+" - WAIT";
                 if(MudTargetFirst(CurrentStage)){
-                    bool back=driverKnown&&lastDriver.z>islands[CurrentStage].MudGates[mudPhase]+2.5f;
-                    return (back?"RETURN - ":"")+"DRIVE THROUGH MUD "+(mudPhase+1)+"/"+islands[CurrentStage].MudGates.Count;
+                    bool back=driverKnown&&lastDriver.z>islands[CurrentStage].MudGates[mudPhase]+3.8f;
+                    return (back?"RETURN TO YELLOW MARKER - ":"DRIVE THROUGH MUD - ")+MudCompletedCount(CurrentStage)+"/"+islands[CurrentStage].MudGates.Count+" PASSED";
                 }
                 int step=checkpointPhase-TrailGateCount(CurrentStage);
                 if(step<0)return "FOLLOW TRAIL - CHECKPOINT "+(checkpointPhase+1)+"/"+TrailGateCount(CurrentStage);
@@ -408,12 +437,49 @@ namespace AmiriOffroad.Native {
             var a=islands[CandidateIsland(z)];if(a!=null&&a.Mud&&a.Mud.Sample(x,z,out depth,out support,out stoneMix))return true;
             return false;
         }
-        public void PressMud(int wheel,float x,float z,float loadFraction,float dt){
+        public void PressMud(int wheel,float x,float z,float loadFraction,float dt,int sideBit){
             foreach(var a in islands)if(a!=null&&a.Mud){
                 if(a.Mud.Sample(x,z,out _,out _,out _))a.Mud.Press(wheel,x,z,loadFraction,dt);else a.Mud.Release(wheel);
             }
+            // Called only for real loaded, grounded wheel contacts in the
+            // motor's FixedUpdate. No guessed offsets or render-frame chassis
+            // center can reject a valid tire path.
+            RecordMudContact(wheel,x,z,sideBit);
         }
-        public void ReleaseMudWheel(int wheel){foreach(var a in islands)if(a!=null&&a.Mud)a.Mud.Release(wheel);}
+        public void ReleaseMudWheel(int wheel){
+            if(wheel>=0&&wheel<mudContactPrior.Length)mudContactPrior[wheel]=false;
+            foreach(var a in islands)if(a!=null&&a.Mud)a.Mud.Release(wheel);
+        }
+        void ResetMudEvidence(){
+            Array.Clear(mudContactPrior,0,mudContactPrior.Length);
+            var contacts=islands[CurrentStage]?.MudContacts;
+            if(contacts!=null)Array.Clear(contacts,0,contacts.Length);
+            mudPhase=0;
+        }
+        void RecordMudContact(int wheel,float x,float z,int sideBit){
+            if(wheel<0||wheel>=mudContactPrior.Length||!MudPending(CurrentStage))return;
+            Island a=islands[CurrentStage];
+            if(a.MudContacts==null||a.Mud==null||!a.Mud.SampleDepth(x,z,out float depth)||depth<.055f){mudContactPrior[wheel]=false;return;}
+            Vector2 to=new Vector2(x,z),from=mudContactPrior[wheel]?mudContactPrevious[wheel]:to;
+            float distance=Vector2.Distance(from,to);
+            // Never credit a teleport, airborne interval or extrapolation over
+            // grass. Sweep loaded tire contacts across the actual mud mesh only.
+            if(distance>3f){from=to;distance=0;}
+            mudContactPrevious[wheel]=to;mudContactPrior[wheel]=true;
+            int steps=Mathf.Max(1,Mathf.CeilToInt(distance/.28f));
+            for(int n=0;n<=steps;n++){
+                Vector2 p=Vector2.Lerp(from,to,n/(float)steps);
+                if(!a.Mud.SampleDepth(p.x,p.y,out float d)||d<.055f)continue;
+                for(int gate=mudPhase;gate<a.MudGates.Count;gate++){
+                    if(a.MudContacts[gate]==3||Mathf.Abs(p.y-a.MudGates[gate])>1.35f)continue;
+                    a.MudContacts[gate]|=(byte)sideBit;
+                }
+            }
+            // Each section needs real muddy contact from both physical sides.
+            // Preserve evidence of later sections already driven, so returning
+            // for one missed section does not invalidate the rest of the strip.
+            while(mudPhase<a.MudGates.Count&&a.MudContacts[mudPhase]==3)mudPhase++;
+        }
         public IslandTerrainPhysics.Surface DrivingSurface(float x,float z){
             if(TryMud(x,z,out float mudDepth,out _,out _)&&mudDepth>.035f)return IslandTerrainPhysics.Surface.Mud;
             int bridge=CandidateBridge(z);if(bridges[bridge]!=null&&bridges[bridge].Sample(x,z,out _,out _))return IslandTerrainPhysics.Surface.Rock;
@@ -438,7 +504,7 @@ namespace AmiriOffroad.Native {
             // dispose unrelated stages before generating a newly selected pair.
             RetireUnused();
             streamRetryAt=appearanceRetryAt=0;
-            MaintainRoutePair();
+            MaintainRoutePair();ResetMudEvidence();
         }
         bool IslandReady(int i)=>i>=0&&i<Count&&islands[i]!=null&&islands[i].Ready&&islands[i].Root&&islands[i].Root.activeSelf&&islands[i].DriveRenderer&&islands[i].DriveRenderer.enabled;
         bool BridgeReady(int i)=>i>=0&&i<Count-1&&bridges[i]!=null&&bridges[i].Ready&&bridges[i].Root&&bridges[i].Root.activeSelf&&bridges[i].DriveRenderer&&bridges[i].DriveRenderer.enabled;
@@ -507,13 +573,7 @@ namespace AmiriOffroad.Native {
                     if(MudFootprint(a,RoadX(a.Index,z),z)){a.MudGates.Add(z);break;}
                 }
             }
-        }
-        void MudGateAt(Vector3 p,VehicleMotor vehicle){
-            int i=CurrentStage;Island a=islands[i];
-            if(!vehicle||vehicle.GroundedWheels<2||!MudPending(i))return;
-            if(!a.Sample(p.x,p.z,out float ground,out _)||Mathf.Abs(p.y-ground)>=3f)return;
-            while(MudPending(i)&&Mathf.Abs(p.z-a.MudGates[mudPhase])<1.35f
-                &&Mathf.Abs(p.x-RoadX(i,p.z))<1.15f*LaneProjection(i,p.z)&&MudFootprint(a,p.x,p.z))mudPhase++;
+            a.MudContacts=new byte[a.MudGates.Count];
         }
         void BridgeGateAt(Bridge b,Vector3 player){
             if(player.z<b.Start-5f){bridgePhase=0;return;}
@@ -545,7 +605,7 @@ namespace AmiriOffroad.Native {
             // contact and parking hold are still required for every precision gate.
             for(int k=1;k<=steps;k++){
                 Vector3 p=Vector3.Lerp(previous,player,k/(float)steps);
-                TrailGateAt(p);MudGateAt(p,vehicle);
+                TrailGateAt(p);
             }
             if(!MudPending(i)&&checkpointPhase>=TrailGateCount(i)&&checkpointPhase<CheckpointCount(i)){
                 Vector3 cp=CheckpointPoint(i,checkpointPhase);
@@ -572,7 +632,7 @@ namespace AmiriOffroad.Native {
                 // 20m trigger window. Require the three actual deck zones first.
                 if(bridgePhase==3&&p.z>=b.End+4f&&p.z<=CenterZ(i+1)+48f&&OnLane(i+1,p,1.6f)){
                     CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;mudPhase=0;precisionHold=0;RetireUnused();
-                    streamRetryAt=0;MaintainRoutePair();
+                    streamRetryAt=0;MaintainRoutePair();ResetMudEvidence();
                     break;
                 }
             }
@@ -629,7 +689,7 @@ namespace AmiriOffroad.Native {
             public bool[] V;
             public GameObject Root;
             public Texture2D Mask;
-            public SkyRidgeFeature.Boardwalk Deck;public SkyMudField Mud;public readonly List<float> MudGates=new List<float>();
+            public SkyRidgeFeature.Boardwalk Deck;public SkyMudField Mud;public readonly List<float> MudGates=new List<float>();public byte[] MudContacts;
             public readonly List<Mesh> Meshes=new List<Mesh>();
             bool WetVertex(int vertex,bool ford,float level){
                 if(H[vertex]>=level)return false;
@@ -1183,6 +1243,7 @@ namespace AmiriOffroad.Native {
         void OnDestroy(){
             foreach(var a in islands)if(a!=null)a.Dispose();
             foreach(var b in bridges)if(b!=null)b.Dispose();
+            foreach(var mesh in targetMeshes)if(mesh)Destroy(mesh);
             if(landMaterial)Destroy(landMaterial);
             if(deckMaterial)Destroy(deckMaterial);
             if(stoneMaterial)Destroy(stoneMaterial);
