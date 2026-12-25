@@ -224,7 +224,7 @@ namespace AmiriOffroad.Native {
             float offset=(stage%3-1)*.067f;
             float a=stage==1?.86f:.43f+offset,b=Mathf.PI+.49f-offset;
             AddFall(a,0);AddFall(b,1);
-            for(int k=0;k<2;k++){
+            if(!SkyAdventureWorld.IsRedCanyon(stage))for(int k=0;k<2;k++){
                 float ang=k==0?a:b;
                 foreach(float d in new[]{-.16f,-.095f,.095f,.16f})AddVine(ang+d,stage*15+k*7+Mathf.RoundToInt(d*100+16));
             }
