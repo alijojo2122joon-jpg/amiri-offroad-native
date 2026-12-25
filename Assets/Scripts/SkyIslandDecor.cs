@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 namespace AmiriOffroad.Native {
     // All geometry attaches to the floating island root; there is deliberately
-    // no collider, terrain plane or sea level below these scenic hanging falls.
+    // no terrain plane or sea level below these scenic hanging falls; only solid source rocks have contact.
     public sealed class SkyIslandDecor : MonoBehaviour {
         readonly List<Mesh> owned=new List<Mesh>();
         Material mistMaterial;readonly List<Vector3> spray=new List<Vector3>(48);readonly List<Vector2> su=new List<Vector2>(48);readonly List<Color> sc=new List<Color>(48);readonly List<int> st=new List<int>(72);
@@ -13,12 +13,12 @@ namespace AmiriOffroad.Native {
         readonly List<Vector3> ln=new List<Vector3>(480);
         readonly List<int> wt=new List<int>(3300),rt=new List<int>(2500),lt=new List<int>(800),pt=new List<int>(400);
         const int Cols=5,FeederRows=8,FallRows=34;
-        Vector3 center; float radius;int stage;Func<float,float,bool> onIsland;Func<float,float,float> topHeight;
+        Vector3 center; float radius;int stage;bool solidRocks;Func<float,float,bool> onIsland;Func<float,float,float> topHeight;
         public static void Populate(Transform parent,int stage,Vector3 center,float radius,Material terrain,Func<float,float,bool> onIsland,Func<float,float,float> topHeight){
             if(!parent||onIsland==null||topHeight==null)return;
             var o=new GameObject("Hanging falls and rim vines");o.transform.SetParent(parent,false);
             var d=o.AddComponent<SkyIslandDecor>();d.stage=stage;d.center=center;d.radius=radius;d.onIsland=onIsland;d.topHeight=topHeight;
-            d.Build(terrain);
+            d.solidRocks=terrain!=null;d.Build(terrain);
             // Do not retain world callbacks after build; island/decor lifecycle is
             // managed by the parent stage's streaming root.
             d.onIsland=null;d.topHeight=null;
@@ -168,6 +168,7 @@ namespace AmiriOffroad.Native {
         void PoolV(Vector2 p,float level,float alpha){pools.Add(Local(p,level));pu.Add(p*.25f);pc.Add(new Color(1,.3f,.6f,alpha));}
         void Rock(Vector2 p,float baseY,float r,float h,int seed){
             const int n=7;int start=rocks.Count;
+            if(solidRocks)SkyScenicCollision.RimRock(transform,new Vector3(p.x,baseY,p.y),r,h);
             for(int tier=0;tier<3;tier++)for(int j=0;j<n;j++){
                 float a=j*2*Mathf.PI/n,rad=r*(tier==0?.8f:tier==1?1:.40f)*(1+.12f*Mathf.Sin(seed*2.7f+j*4.2f+tier));
                 Vector2 q=p+Dir(a)*rad;float y=baseY+(tier==0?-.22f*h:tier==1?.40f*h:h);
