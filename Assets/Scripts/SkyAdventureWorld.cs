@@ -91,19 +91,50 @@ namespace AmiriOffroad.Native {
         }
         // Use intermediate points on the actual lane instead of an arrow through
         // a mountain or the abyss. The exact checkpoint remains the final target.
-        Vector3 GuideTo(Vector3 target){
-            if(!driverKnown||Mathf.Abs(target.z-lastDriver.z)<=10f)return target;
-            float z=Mathf.MoveTowards(lastDriver.z,target.z,10f);
-            int i=CurrentStage;
+        Vector3 RoutePoint(int i,float z){
             if(i<Count-1&&z>=CenterZ(i)+Gate&&z<=CenterZ(i+1)-Gate)return BridgePoint(i,z);
             if(i<Count-1&&z>CenterZ(i+1)-Gate)return Point(i+1,z);
             return Point(i,z);
         }
+        Vector3 GuideTo(Vector3 target){
+            if(!driverKnown)return target;
+            int i=CurrentStage;
+            // When a driver goes off the winding trail, reacquire its closest
+            // actual section first. A straight arrow to a distant gate otherwise
+            // points across the cliff or mountain on the switchbacks.
+            Vector3 nearest=RoutePoint(i,lastDriver.z);
+            float best=(new Vector2(nearest.x-lastDriver.x,nearest.z-lastDriver.z)).sqrMagnitude;
+            float minZ=CenterZ(i)-Gate,maxZ=i<Count-1?CenterZ(i+1)+Gate:CenterZ(i)+Gate;
+            for(float z=Mathf.Max(minZ,lastDriver.z-18f);z<=Mathf.Min(maxZ,lastDriver.z+18f);z+=1.5f){
+                Vector3 p=RoutePoint(i,z);float d=(new Vector2(p.x-lastDriver.x,p.z-lastDriver.z)).sqrMagnitude;
+                if(d<best){best=d;nearest=p;}
+            }
+            if(best>6.25f)return nearest;
+            if(Mathf.Abs(target.z-lastDriver.z)<=5f)return target;
+            return RoutePoint(i,Mathf.MoveTowards(nearest.z,target.z,6f));
+        }
         static float BridgeCurve(int i)=>SkyStageLayout.Added(i)?SkyStageLayout.BridgeCurve(i):i==0?1.9f:i==1?-2.3f:i%2==0?2.8f:-3.1f;
-        Vector3 BridgePoint(int i,float z){
-            float u=Mathf.Clamp01((z-CenterZ(i)-Gate)/(300f-2f*Gate));
-            float wave=Mathf.Sin(Mathf.PI*u);wave*=wave;
-            return new Vector3(BridgeCurve(i)*wave,Mathf.Lerp(Y[i]+Rise[i],Y[i+1],u)+1.4f*wave,z);
+        const float BridgeLength=300f-2f*Gate;
+        static readonly int BridgeRows=Mathf.CeilToInt(BridgeLength/1.8f)+1;
+        static Vector3 BridgeRow(int i,int row){
+            float u=row/(BridgeRows-1f),wave=Mathf.Sin(Mathf.PI*u);wave*=wave;
+            return new Vector3(BridgeCurve(i)*wave,Mathf.Lerp(Y[i]+Rise[i],Y[i+1],u)+1.4f*wave,CenterZ(i)+Gate+BridgeLength*u);
+        }
+        static Vector3 BridgePoint(int i,float z){
+            // Exactly the same linear row interpolation as Bridge.Sample and the
+            // two rendered triangles, including the portions buried into each cap.
+            float f=Mathf.Clamp01((z-CenterZ(i)-Gate)/BridgeLength)*(BridgeRows-1);
+            int row=Mathf.Min(BridgeRows-2,Mathf.FloorToInt(f));
+            Vector3 p=Vector3.Lerp(BridgeRow(i,row),BridgeRow(i,row+1),Mathf.Clamp01(f-row));
+            p.z=z;return p;
+        }
+        static float BridgeLandingHeight(int i,float z){
+            // Extrapolate the first/last deck row onto the inner cap so the
+            // 2.5m ground grid also matches the exact join, rather than linearly
+            // interpolating a flat vertex to a sloping one across the deck edge.
+            float f=(z-CenterZ(i)-Gate)/BridgeLength*(BridgeRows-1);
+            int row=Mathf.Clamp(Mathf.FloorToInt(f),0,BridgeRows-2);
+            return Mathf.LerpUnclamped(BridgeRow(i,row).y,BridgeRow(i,row+1).y,f-row);
         }
         static float CenterZ(int i)=>i*300f;
         // Add authored driving-school maneuvers after the original route gates,
@@ -175,6 +206,9 @@ namespace AmiriOffroad.Native {
         static float S(float a,float b,float x){float t=Mathf.Clamp01((x-a)/(b-a));return t*t*(3-2*t);}
         static float RoadX(int i,float z){
             float d=z-CenterZ(i);
+            // Follow the deck center even on the cap's overlap/landing.
+            if(i>0&&d< -Gate)return BridgePoint(i-1,z).x;
+            if(i<Count-1&&d>Gate)return BridgePoint(i,z).x;
             if(SkyStageLayout.Added(i))return SkyStageLayout.RoadX(i,d);
             if(Mathf.Abs(d)>=70f)return 0;
             float t=(d+70f)/140f,window=Mathf.Sin(Mathf.PI*t);
@@ -183,13 +217,15 @@ namespace AmiriOffroad.Native {
             return RoadBend[i]*Mathf.Sin(t*Mathf.PI*cycles)*window*window;
         }
         static float RoadY(int i,float z){
-            // Destination cap overlaps the incoming deck. Blend its south gate
-            // to the same ramp rather than introduce a step at the cap's first triangle.
-            if(i>0&&z<CenterZ(i)-Gate){
-                float rampT=Mathf.Clamp01((z-(CenterZ(i-1)+Gate))/(300f-2f*Gate));
-                float si=Mathf.Sin(Mathf.PI*rampT);
-                return Mathf.Lerp(Y[i-1]+Rise[i-1],Y[i],rampT)+1.4f*si*si;
-            }
+            // Both cap landings overlap each bridge. Formerly only the incoming
+            // cap followed the deck, leaving the flat northern cap hanging over
+            // a descending bridge. Its abrupt lip could be over 4m above the
+            // invisible deck from stage 7 onward. Sample the exact shared ramp
+            // on both ends; a few centimeters of clearance keeps the visible
+            // deck from z-fighting without adding a suspension-sized step.
+            float start=CenterZ(i)+Gate,end=CenterZ(i)-Gate;
+            if(i>0&&z<end+7f)return Mathf.Lerp(Y[i],BridgeLandingHeight(i-1,z)-.055f,1-S(end+2.5f,end+7f,z));
+            if(i<Count-1&&z>start-7f)return Mathf.Lerp(Y[i]+Rise[i],BridgeLandingHeight(i,z)-.055f,S(start-7f,start-2.5f,z));
             if(SkyStageLayout.Added(i))return SkyStageLayout.RoadY(i,z-CenterZ(i));
             if(i>=2)return Y[i]+Rise[i]*S(-25f,40f,z-CenterZ(i));
             float u=Mathf.Clamp01((z-CenterZ(i)+70f)/140f);
@@ -399,6 +435,9 @@ namespace AmiriOffroad.Native {
             // a long campaign can never accumulate a third loaded cap.
             RetireUnused(false);
             EnsureIsland(CurrentStage);
+            // The lightweight connector is visible from the start; only the
+            // expensive destination island is streamed on approach.
+            EnsureBridge(CurrentStage);
         }
         void RetireUnused(bool keepNext=true){
             for(int i=0;i<Count;i++)
@@ -480,7 +519,7 @@ namespace AmiriOffroad.Native {
             else previous=player;
             lastDriver=player;driverKnown=true;
             int i=CurrentStage;
-            if(i<Count-1&&player.z>CenterZ(i)-34f){EnsureBridge(i);EnsureIsland(i+1);}
+            if(i<Count-1&&player.z>CenterZ(i)-48f){EnsureBridge(i);EnsureIsland(i+1);}
             // Sweep ordinary gates only. Actual signed speed, alignment, wheel
             // contact and parking hold are still required for every precision gate.
             for(int k=1;k<=steps;k++){
@@ -511,7 +550,7 @@ namespace AmiriOffroad.Native {
                 // Use the entire supported incoming road rather than a fragile
                 // 20m trigger window. Require the three actual deck zones first.
                 if(bridgePhase==3&&p.z>=b.End+4f&&p.z<=CenterZ(i+1)+48f&&OnLane(i+1,p,1.6f)){
-                    CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;mudPhase=0;precisionHold=0;RetireUnused();
+                    CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;mudPhase=0;precisionHold=0;RetireUnused();EnsureBridge(CurrentStage);
                     break;
                 }
             }
@@ -732,6 +771,7 @@ namespace AmiriOffroad.Native {
             if(!IsSnowy(i)&&!IsRedCanyon(i))CreateTrailGrass(a);
             if(IsRedCanyon(i))CreateCanyonBirds(a);
             CreateCheckpoints(a);
+            if(SkyStageLayout.Added(i))CreateTrailBreadcrumbs(a);
             SkyIslandDecor.Populate(root.transform,i,Center(i),RX[i],
                 landMaterial,(x,z)=>a.SampleTerrain(x,z,out _,out _),
                 (x,z)=>a.SampleTerrain(x,z,out float h,out _)?h:float.NaN);
@@ -961,6 +1001,29 @@ namespace AmiriOffroad.Native {
             }
             if(p.Count>0)MakeMesh(a.Root.transform,"Natural central grass and trail margins",grass,p,t,c,null,a.Meshes,normals);
         }
+        // Low, non-colliding painted trail stones delineate the driveable
+        // winding lane in the canyon, fog or snow. They are sampled from the
+        // existing surface, never placed on thin air or the bridge deck.
+        void CreateTrailBreadcrumbs(Island a){
+            var p=new List<Vector3>();var t=new List<int>();var c=new List<Color>();int i=a.Index;
+            for(float d=-68;d<=82;d+=9f){
+                float z=CenterZ(i)+d,x=RoadX(i,z),w=TrailWidth(i,z);
+                if(MudStage(i)&&z>=MudBegin(i)-1f&&z<=MudEnd(i)+1f)continue;
+                for(int side=-1;side<=1;side+=2){
+                    float px=x+side*(w+.36f);
+                    if(!a.Sample(px,z,out float h,out _))continue;
+                    const float r=.115f;float H=(d>76||d< -60)?.90f:.62f;int k=p.Count;
+                    p.Add(new Vector3(px-r,h-.03f,z-r));p.Add(new Vector3(px+r,h-.03f,z-r));
+                    p.Add(new Vector3(px+r,h-.03f,z+r));p.Add(new Vector3(px-r,h-.03f,z+r));
+                    p.Add(new Vector3(px-r*.7f,h+H,z-r*.7f));p.Add(new Vector3(px+r*.7f,h+H,z-r*.7f));
+                    p.Add(new Vector3(px+r*.7f,h+H,z+r*.7f));p.Add(new Vector3(px-r*.7f,h+H,z+r*.7f));
+                    Color baseColor=new Color(.29f,.20f,.12f,0),tip=new Color(.99f,.67f,.17f,0);
+                    for(int m=0;m<4;m++)c.Add(baseColor);for(int m=0;m<4;m++)c.Add(tip);
+                    t.AddRange(new[]{k,k+4,k+1,k+1,k+4,k+5,k+1,k+5,k+2,k+2,k+5,k+6,k+2,k+6,k+3,k+3,k+6,k+7,k+3,k+7,k,k,k+7,k+4,k+4,k+7,k+5,k+5,k+7,k+6});
+                }
+            }
+            if(p.Count>0&&deckMaterial)MakeMesh(a.Root.transform,"Painted low trail-edge waymarkers",deckMaterial,p,t,c,null,a.Meshes);
+        }
         void CreateCheckpoints(Island a){
             var p=new List<Vector3>();var t=new List<int>();var c=new List<Color>();
             int regular=CheckpointCount(a.Index),mudMarkers=a.MudGates.Count>1?2:a.MudGates.Count;
@@ -993,13 +1056,11 @@ namespace AmiriOffroad.Native {
             if(i<0||i>=Count-1||bridges[i]!=null)return;
             Bridge b=new Bridge();b.Index=i;b.Start=CenterZ(i)+Gate;b.End=CenterZ(i+1)-Gate;
             b.HalfWidth=SkyStageLayout.Added(i)?SkyStageLayout.BridgeHalfWidth(i):i==0?2.75f:i==1?1.72f:i==2?1.95f:i==3?1.72f:i==4?1.60f:1.72f;
-            int rows=Mathf.CeilToInt((b.End-b.Start)/1.8f)+1;b.Step=(b.End-b.Start)/(rows-1);
+            int rows=BridgeRows;b.Step=BridgeLength/(rows-1);
             b.X=new float[rows];b.H=new float[rows];
             b.Root=new GameObject("Driveable suspended bridge "+(i+1));b.Root.transform.SetParent(transform,false);bridges[i]=b;
             for(int j=0;j<rows;j++){
-                float u=j/(rows-1f),sin=Mathf.Sin(Mathf.PI*u);
-                b.X[j]=BridgeCurve(i)*sin*sin;
-                b.H[j]=Mathf.Lerp(Y[i]+Rise[i],Y[i+1],u)+1.4f*sin*sin;
+                Vector3 point=BridgeRow(i,j);b.X[j]=point.x;b.H[j]=point.y;
             }
             var p=new List<Vector3>();var t=new List<int>();var c=new List<Color>();
             for(int j=0;j<rows-1;j++){
