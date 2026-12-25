@@ -10,6 +10,7 @@ namespace AmiriOffroad.Native {
         const string Prefix="amiri.native.settings.";
         public float Volume=Mathf.Clamp01(PlayerPrefs.GetFloat(Prefix+"volume",1));
         public float Sensitivity=Mathf.Clamp(PlayerPrefs.GetFloat(Prefix+"steering",1),.6f,1.6f);
+        public float GasScale=Mathf.Clamp(PlayerPrefs.GetFloat(Prefix+"gasScale",1),.85f,1.4f),BrakeScale=Mathf.Clamp(PlayerPrefs.GetFloat(Prefix+"brakeScale",1),.85f,1.4f);
         public bool Sound=PlayerPrefs.GetInt(Prefix+"sound",1)!=0,Fps=PlayerPrefs.GetInt(Prefix+"fps",1)!=0,Mph=PlayerPrefs.GetInt(Prefix+"mph",0)!=0;
         public int Weather=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"weather",0),0,5),Hour=Mathf.Clamp(PlayerPrefs.GetInt(Prefix+"hour",0),0,5);
         public bool WeatherLocked{get;set;}
@@ -19,23 +20,69 @@ namespace AmiriOffroad.Native {
         public Panel Page;Panel settingsBack=Panel.Pause;
         readonly Dictionary<string,Vector2> centers=new();
         readonly Dictionary<string,Rect> rectangles=new();
+        readonly HashSet<string> customCenters=new();
+        bool packControls;
+        public void BeginControls(){rectangles.Clear();packControls=true;}
+        public void EndControls(){if(PlayerPrefs.GetInt(Prefix+"pedal-layout-v2",0)==0){PlayerPrefs.SetInt(Prefix+"pedal-layout-v2",1);PlayerPrefs.Save();}}
         string moving;int finger=-1;Vector2 delta;
         public bool IsBlocking=>Page!=Panel.Drive;
         public bool IsControlPoint(Vector2 p){foreach(var a in rectangles.Values)if(a.Contains(p))return true;return false;}
         public void OpenSettings(Panel from){settingsBack=from;Page=Panel.Settings;}
         public void Save(){
-            PlayerPrefs.SetFloat(Prefix+"volume",Volume);PlayerPrefs.SetFloat(Prefix+"steering",Sensitivity);
+            PlayerPrefs.SetFloat(Prefix+"volume",Volume);PlayerPrefs.SetFloat(Prefix+"steering",Sensitivity);PlayerPrefs.SetFloat(Prefix+"gasScale",GasScale);PlayerPrefs.SetFloat(Prefix+"brakeScale",BrakeScale);
             PlayerPrefs.SetInt(Prefix+"sound",Sound?1:0);PlayerPrefs.SetInt(Prefix+"fps",Fps?1:0);PlayerPrefs.SetInt(Prefix+"mph",Mph?1:0);PlayerPrefs.SetInt(Prefix+"quality",Quality);PlayerPrefs.SetInt(Prefix+"fpscap",FrameCap);if(!WeatherLocked){PlayerPrefs.SetInt(Prefix+"weather",Weather);PlayerPrefs.SetInt(Prefix+"hour",Hour);}
-            foreach(var p in centers){PlayerPrefs.SetFloat(Prefix+"layout."+p.Key+".x",p.Value.x);PlayerPrefs.SetFloat(Prefix+"layout."+p.Key+".y",p.Value.y);}PlayerPrefs.Save();
+            foreach(var p in centers){if(!customCenters.Contains(p.Key))continue;PlayerPrefs.SetFloat(Prefix+"layout."+p.Key+".x",p.Value.x);PlayerPrefs.SetFloat(Prefix+"layout."+p.Key+".y",p.Value.y);}PlayerPrefs.Save();
         }
-        public Rect Control(string id,Rect def){
-            if(!centers.TryGetValue(id,out var p)){
-                p=new Vector2(PlayerPrefs.GetFloat(Prefix+"layout."+id+".x",def.center.x/Screen.width),PlayerPrefs.GetFloat(Prefix+"layout."+id+".y",def.center.y/Screen.height));centers[id]=p;
+        static Vector2 Normalized(Vector2 p)=>new Vector2(p.x/Mathf.Max(1,Screen.width),p.y/Mathf.Max(1,Screen.height));
+        static Rect At(Rect r,Vector2 p,Rect safe){
+            r.width=Mathf.Min(r.width,safe.width);r.height=Mathf.Min(r.height,safe.height);
+            r.center=new Vector2(Mathf.Clamp(p.x,safe.xMin+r.width/2,safe.xMax-r.width/2),Mathf.Clamp(p.y,safe.yMin+r.height/2,safe.yMax-r.height/2));return r;
+        }
+        bool Fits(Rect r,float gap){
+            foreach(var placed in rectangles.Values){Rect padded=new Rect(placed.x-gap,placed.y-gap,placed.width+2*gap,placed.height+2*gap);if(r.Overlaps(padded))return false;}return true;
+        }
+        Rect FindFree(Rect wanted,Rect safe){
+            float gap=safe.height*.007f;if(Fits(wanted,gap))return wanted;
+            Vector2 origin=wanted.center;
+            for(int attempt=0;attempt<8;attempt++){
+                var xs=new List<float>{origin.x,safe.xMin+wanted.width/2,safe.xMax-wanted.width/2};
+                var ys=new List<float>{origin.y,safe.yMin+wanted.height/2,safe.yMax-wanted.height/2};
+                foreach(var placed in rectangles.Values){
+                    xs.Add(placed.xMin-wanted.width/2-gap-.1f);xs.Add(placed.xMax+wanted.width/2+gap+.1f);
+                    ys.Add(placed.yMin-wanted.height/2-gap-.1f);ys.Add(placed.yMax+wanted.height/2+gap+.1f);
+                }
+                Rect best=wanted;float distance=float.PositiveInfinity;
+                foreach(float x in xs)foreach(float y in ys){
+                    Rect candidate=At(wanted,new Vector2(x,y),safe);
+                    if(!Fits(candidate,gap))continue;float d=(candidate.center-origin).sqrMagnitude;
+                    if(d<distance){distance=d;best=candidate;}
+                }
+                if(!float.IsPositiveInfinity(distance))return best;
+                wanted.width*=.85f;wanted.height*=.85f;
             }
-            Rect safe=SafeRect();def.width=Mathf.Min(def.width,safe.width);def.height=Mathf.Min(def.height,safe.height);def.center=new Vector2(Mathf.Clamp(p.x*Screen.width,safe.xMin+def.width/2,safe.xMax-def.width/2),Mathf.Clamp(p.y*Screen.height,safe.yMin+def.height/2,safe.yMax-def.height/2));
+            return At(wanted,origin,safe);
+        }
+        public Rect Control(string id,Rect def,Rect? oldDefault=null){
+            if(!centers.TryGetValue(id,out Vector2 p)){
+                Vector2 fallback=Normalized(def.center);
+                string key=Prefix+"layout."+id;
+                bool saved=PlayerPrefs.HasKey(key+".x")&&PlayerPrefs.HasKey(key+".y");
+                p=saved?new Vector2(PlayerPrefs.GetFloat(key+".x"),PlayerPrefs.GetFloat(key+".y")):fallback;
+                if(saved&&oldDefault.HasValue&&PlayerPrefs.GetInt(Prefix+"pedal-layout-v2",0)==0&&(p-Normalized(oldDefault.Value.center)).sqrMagnitude<.0001f){
+                    PlayerPrefs.DeleteKey(key+".x");PlayerPrefs.DeleteKey(key+".y");saved=false;p=fallback;
+                }
+                if(saved){customCenters.Add(id);centers[id]=p;}
+            }
+            Rect safe=SafeRect();def=At(def,new Vector2(p.x*Screen.width,p.y*Screen.height),safe);
+            if(packControls)def=FindFree(def,safe);
             rectangles[id]=def;return def;
         }
-        public void ResetLayout(){foreach(string k in rectangles.Keys){PlayerPrefs.DeleteKey(Prefix+"layout."+k+".x");PlayerPrefs.DeleteKey(Prefix+"layout."+k+".y");}centers.Clear();PlayerPrefs.Save();}
+        public void ResetLayout(){foreach(string k in rectangles.Keys){PlayerPrefs.DeleteKey(Prefix+"layout."+k+".x");PlayerPrefs.DeleteKey(Prefix+"layout."+k+".y");}centers.Clear();customCenters.Clear();PlayerPrefs.Save();}
+        void ResetControls(){GasScale=BrakeScale=1;ResetLayout();Save();}
+        void PedalSlider(Rect r,float row,ref float scale){
+            scale=GUI.HorizontalSlider(new Rect(r.x,r.y+row*.42f,r.width,Mathf.Max(8,row*.20f)),scale,.85f,1.4f);
+            GUI.Label(new Rect(r.x,r.y,r.width,row*.32f),Mathf.RoundToInt(scale*100)+"%",menuSub);
+        }
         GUIStyle labelFallback;
         public void Label(Rect r,int i,string fallback){
             if(labels){Color old=GUI.color;GUI.color=HudSkin.Text;AtlasLabelBounds.Draw(labels,r,i,true);GUI.color=old;}
@@ -65,7 +112,7 @@ namespace AmiriOffroad.Native {
             Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.86f,.86f,.82f,.98f));
             Label(new Rect(safe.center.x-w*.16f,safe.y+h*.015f,w*.32f,h*.095f),5,"Settings");
             float gap=h*.035f,pw=(w-3*m-gap)*.5f,left=safe.x+m,right=left+pw+gap;
-            float top=safe.y+h*.16f,row=h*.133f;
+            float top=safe.y+h*.16f,row=h*.110f;
             HudSkin.DrawCard(new Rect(left,top,pw,h*.68f));HudSkin.DrawCard(new Rect(right,top,pw,h*.68f));
             float lw=pw*.48f,cw=pw*.44f;
             Rect L(int i)=>new Rect(left+m*.6f,top+i*row,lw,row*.86f);
@@ -76,13 +123,15 @@ namespace AmiriOffroad.Native {
             Label(L(1),9,"Volume");var vol=LC(1);Volume=GUI.HorizontalSlider(new Rect(vol.x,vol.y+row*.42f,vol.width,Mathf.Max(8,row*.20f)),Volume,0,1);GUI.Label(new Rect(vol.x,vol.y,vol.width,row*.32f),Mathf.RoundToInt(Volume*100)+"%",menuSub);
             Label(L(2),10,"Steering sensitivity");var steer=LC(2);Sensitivity=GUI.HorizontalSlider(new Rect(steer.x,steer.y+row*.42f,steer.width,Mathf.Max(8,row*.20f)),Sensitivity,.6f,1.6f);GUI.Label(new Rect(steer.x,steer.y,steer.width,row*.32f),Sensitivity.ToString("0.0"),menuSub);
             Label(L(3),12,"Speed units");if(GUI.Button(LC(3),Mph?"mph":"km/h",menuAction))Mph=!Mph;
-            if(Button(new Rect(left+m*.6f,top+4*row,pw-1.2f*m,row*.82f),6,"Move controls"))Page=Panel.Layout;
+            Label(L(4),0,"Gas pedal size");PedalSlider(LC(4),row,ref GasScale);
+            if(Button(new Rect(left+m*.6f,top+5*row,pw-1.2f*m,row*.82f),6,"Move controls"))Page=Panel.Layout;
             Label(R(0),11,"Graphics quality");if(Button(RC(0),Quality<0?19:16+Quality,Quality<0?"Auto":Quality==0?"Low":Quality==1?"Medium":"High")){Quality=Quality>=2?-1:Quality+1;quality(Quality);}
             Label(R(1),13,"FPS display");if(Button(RC(1),Fps?14:15,Fps?"On":"Off"))Fps=!Fps;
             Label(R(2),44,"FPS limit");if(GUI.Button(RC(2),FrameCap+" FPS",menuAction)){FrameCap=FrameCap==60?30:60;apply();}
             if(WeatherLocked){if(GUI.Button(new Rect(right+m*.6f,top+3*row,pw-1.2f*m,row*.82f),"Time of day",menuAction))Page=Panel.Environment;}
             else if(Button(new Rect(right+m*.6f,top+3*row,pw-1.2f*m,row*.82f),28,"Weather & time"))Page=Panel.Environment;
-            if(Button(new Rect(right+m*.6f,top+4*row,pw-1.2f*m,row*.82f),22,"Reset controls"))ResetLayout();
+            Label(R(4),0,"Brake pedal size");PedalSlider(RC(4),row,ref BrakeScale);
+            if(Button(new Rect(right+m*.6f,top+5*row,pw-1.2f*m,row*.82f),22,"Reset controls"))ResetControls();
             if(garage!=null&&Button(new Rect(safe.x+w*.12f,safe.y+h*.865f,w*.34f,h*.105f),4,"Garage")){Save();apply();garage();}
             if(Button(garage!=null?new Rect(safe.x+w*.54f,safe.y+h*.865f,w*.34f,h*.105f):new Rect(safe.center.x-w*.19f,safe.y+h*.865f,w*.38f,h*.105f),20,"Save & close")){Save();apply();Page=settingsBack;}
         }
@@ -145,7 +194,7 @@ namespace AmiriOffroad.Native {
         void Drag(int id,Vector2 p,bool start,bool end){
             if(end){if(id==finger){finger=-1;moving=null;}return;}
             if(start&&finger==-1)foreach(var a in rectangles){if(!a.Value.Contains(p))continue;finger=id;moving=a.Key;delta=a.Value.center-p;break;}
-            if(id==finger&&moving!=null){var q=p+delta;centers[moving]=new Vector2(Mathf.Clamp01(q.x/Screen.width),Mathf.Clamp01(q.y/Screen.height));}
+            if(id==finger&&moving!=null){var q=p+delta;customCenters.Add(moving);centers[moving]=new Vector2(Mathf.Clamp01(q.x/Screen.width),Mathf.Clamp01(q.y/Screen.height));}
         }
         public void LayoutInput(){
 #if ENABLE_LEGACY_INPUT_MANAGER
