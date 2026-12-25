@@ -24,7 +24,7 @@ namespace AmiriOffroad.Native {
         float submergedTime;
         public string SurfaceName { get; private set; }="Gravel";
         readonly List<Wheel> wheels=new();readonly List<VisualWheel> visuals=new();
-        sealed class Wheel {public string key;public Vector3 at,contact,contactNormal=Vector3.up;public float radius,compression,spin,sprayBudget,load;public bool supported;}
+        sealed class Wheel {public string key;public Vector3 at,contact,contactNormal=Vector3.up;public float radius,compression,spin,sprayBudget,dustBudget,dustCooldown,dustEnvelope,load;public bool supported,dustHeavyLast;}
         sealed class VisualWheel {public Wheel wheel; public Transform steer,roll;public Vector3 neutralAt;public Quaternion neutral;public bool front;}
         public Vector3 DriverCamera{get;private set;}=new Vector3(-.40f,1.52f,.05f);public Vector3 HoodCamera{get;private set;}=new Vector3(0,1.38f,1.10f);
         public float WeatherGrip=1;public float BodyWetness;int effectsQuality=1;public int EffectsQuality{get=>effectsQuality;set{effectsQuality=value;if(tracks)tracks.SetVisible(value>=2);if(tireSpray&&value==0)tireSpray.Clear();}}public bool EngineOn{get;private set;}=true;public bool LightsOn{get;private set;}
@@ -104,7 +104,7 @@ namespace AmiriOffroad.Native {
             }
         }
         public void SetLowDetail(bool low){int lod=low?1:-1;if(detailGroup&&forcedLOD!=lod){detailGroup.ForceLOD(lod);forcedLOD=lod;}}
-        public void ResetAt(Vector3 p,float yaw=0){Settle(p,yaw);Speed=0;steer=0;steeringDemand=0;reverseHold=0;autoReverse=false;Gear=1;foreach(var w in wheels){w.compression=0;w.spin=0;w.supported=false;w.contactNormal=Vector3.up;w.load=0;}if(tracks)tracks.ResetAll();if(Snow)Snow.ResetTracks();if(Sky)for(int i=0;i<4;i++)Sky.ReleaseMudWheel(i);}
+        public void ResetAt(Vector3 p,float yaw=0){Settle(p,yaw);Speed=0;steer=0;steeringDemand=0;reverseHold=0;autoReverse=false;Gear=1;foreach(var w in wheels){w.compression=0;w.spin=0;w.supported=false;w.contactNormal=Vector3.up;w.load=0;w.sprayBudget=w.dustBudget=w.dustEnvelope=w.dustCooldown=0;w.dustHeavyLast=false;}if(tireSpray)tireSpray.Clear();if(tracks)tracks.ResetAll();if(Snow)Snow.ResetTracks();if(Sky)for(int i=0;i<4;i++)Sky.ReleaseMudWheel(i);}
         void Settle(Vector3 p,float yaw){
             submergedTime=0;
             body.isKinematic=true;body.useGravity=false;Vector3 n=Normal(p.x,p.z);Vector3 f=Quaternion.Euler(0,yaw,0)*Vector3.forward;
@@ -139,16 +139,76 @@ namespace AmiriOffroad.Native {
             tracks.Mark(wi,contact,right,c);
         }
         float SprayRand(){unchecked{sprayRandom=1664525u*sprayRandom+1013904223u;return (sprayRandom>>8)/16777216f;}}
-        void EmitSurface(Wheel w,Vector3 contact,Vector3 forward,Vector3 side,float speed,float lateral,IslandTerrainPhysics.Surface surface,float gas,float dt){
+        // One shared world-space billboard system, hard-limited to 150
+        // particles by Unity. Practical budgets are lower for each tier.
+        bool SprayRoom()=>tireSpray&&tireSpray.particleCount<(EffectsQuality>=2?132:80);
+        void EmitDryDust(Wheel w,Vector3 contact,Vector3 forward,Vector3 side,float speed,float lateral,IslandTerrainPhysics.Surface surface,float gas,float torque,float slip,float dry,float dt){
+            bool rear=w.key.Contains("_r"),high=EffectsQuality>=2;
+            float absSpeed=Mathf.Abs(speed),density=surface==IslandTerrainPhysics.Surface.Sand?1f:surface==IslandTerrainPhysics.Surface.Gravel?.82f:surface==IslandTerrainPhysics.Surface.Grass?.28f:.12f;
+            density*=dry;
+            // Use the existing drive force relative to tyre grip and the
+            // unsatisfied traction demand; these are visual inputs only.
+            float spin=Mathf.Clamp01(slip),driveLoad=Mathf.Clamp01(torque);
+            bool driving=gas>.12f&&driveLoad>.06f;
+            float moving=Mathf.Clamp01(absSpeed/11f),scrub=Mathf.Clamp01(Mathf.Abs(lateral)/3.2f);
+            float push=driving?gas*Mathf.Clamp01(driveLoad*.85f+spin*.9f):0;
+            bool hard=rear&&gas>.72f&&(driveLoad>.20f||spin>.08f)&&absSpeed<7f&&density>.20f;
+            if(hard&&!w.dustHeavyLast&&w.dustCooldown<=0){
+                w.dustCooldown=.85f;w.dustEnvelope=1f;
+                // A handful of broad overlapping soft puffs replaces a
+                // particle storm: the launch can grow to 3–4m behind the SUV.
+                int burst=high?3:2;for(int i=0;i<burst&&SprayRoom();i++)
+                    EmitDustPuff(contact,forward,side,speed,surface,true,true,density,1f);
+            }
+            w.dustHeavyLast=hard;
+            w.dustEnvelope=Mathf.Max(0,w.dustEnvelope-dt*1.25f);
+            float strength=Mathf.Clamp01(moving*.43f+scrub*.30f+push*.75f+w.dustEnvelope*.50f);
+            if(strength<.045f){w.dustBudget=0;return;}
+            float maxRate=rear?(high?23f:14f):(high?6f:4f);
+            w.dustBudget=Mathf.Min(2f,w.dustBudget+density*strength*maxRate*dt);
+            int count=Mathf.Min(2,(int)w.dustBudget);w.dustBudget-=count;
+            for(int i=0;i<count&&SprayRoom();i++)
+                EmitDustPuff(contact,forward,side,speed,surface,rear,hard||w.dustEnvelope>.15f,density,strength);
+        }
+        void EmitDustPuff(Vector3 contact,Vector3 forward,Vector3 side,float speed,IslandTerrainPhysics.Surface surface,bool rear,bool launch,float density,float intensity){
+            float jitter=SprayRand()-.5f,variation=SprayRand(),travelSign=Mathf.Abs(speed)>.22f?Mathf.Sign(speed):Gear<0?-1f:1f;
+            Color color=surface==IslandTerrainPhysics.Surface.Sand?new Color(.74f,.61f,.43f):surface==IslandTerrainPhysics.Surface.Gravel?new Color(.59f,.49f,.37f):surface==IslandTerrainPhysics.Surface.Grass?new Color(.53f,.47f,.35f):new Color(.59f,.55f,.49f);
+            float tone=Mathf.Lerp(.87f,1.07f,variation);color.r*=tone;color.g*=tone;color.b*=tone;
+            color.a=(rear&&launch?.31f:rear?.23f:.14f)*Mathf.Lerp(.48f,1f,intensity)*Mathf.Lerp(.4f,1f,density);
+            // The existing size-over-life curve expands the large rear puff to
+            // about 3m; low upward drift raises the full cloud near 3–4m.
+            float startSize=rear&&launch?Mathf.Lerp(1.55f,2.15f,variation):Mathf.Lerp(.38f,rear?1.18f:.76f,intensity)*Mathf.Lerp(.85f,1.12f,variation);
+            float life=(rear&&launch?Mathf.Lerp(1.05f,1.35f,variation):Mathf.Lerp(.52f,.96f,variation))*(EffectsQuality>=2?1f:.88f);
+            var emit=new ParticleSystem.EmitParams{
+                position=contact+Vector3.up*(rear&&launch?.16f:.08f)-forward*travelSign*(.14f+variation*.18f)+side*jitter*.42f,
+                velocity=-forward*travelSign*(.85f+intensity*1.15f+variation*.6f)+Vector3.up*(.36f+intensity*.66f+variation*.24f)+side*jitter*(rear?1.2f:.6f),
+                startColor=color,startLifetime=life,startSize=startSize,rotation=SprayRand()*360f
+            };
+            tireSpray.Emit(emit,1);
+        }
+        void EmitSurface(Wheel w,Vector3 contact,Vector3 forward,Vector3 side,float speed,float lateral,IslandTerrainPhysics.Surface surface,float gas,float torque,float slip,float fordDepth,float dt){
+            w.dustCooldown=Mathf.Max(0,w.dustCooldown-dt);
             bool muddy=surface==IslandTerrainPhysics.Surface.Mud;
-            if(!tireSpray||EffectsQuality==0||InputSuspended||Mathf.Abs(speed)<1&&(!muddy||gas<.40f))return;
-            bool powder=surface==IslandTerrainPhysics.Surface.Snow,wet=surface==IslandTerrainPhysics.Surface.Water||BodyWetness>.63f;
-            float rate=muddy?1.4f:surface==IslandTerrainPhysics.Surface.Gravel||surface==IslandTerrainPhysics.Surface.Sand?1:powder?1:surface==IslandTerrainPhysics.Surface.Grass?.35f:wet?.5f:0;
+            bool powder=surface==IslandTerrainPhysics.Surface.Snow;
+            // A real ford/contact depth overrides the underlying gravel.
+            // Body wetness is also used to fade out dry dust in rain.
+            bool wet=surface==IslandTerrainPhysics.Surface.Water||fordDepth>.015f||BodyWetness>.63f;
+            float dry=1f-Mathf.InverseLerp(.35f,.63f,BodyWetness);
+            bool looseDry=surface==IslandTerrainPhysics.Surface.Gravel||surface==IslandTerrainPhysics.Surface.Sand||surface==IslandTerrainPhysics.Surface.Grass||surface==IslandTerrainPhysics.Surface.Rock;
+            if(!tireSpray||EffectsQuality==0||InputSuspended){w.dustBudget=w.dustEnvelope=0;w.dustHeavyLast=false;return;}
+            if(looseDry&&!wet&&dry>.02f){
+                w.sprayBudget=0;EmitDryDust(w,contact,forward,side,speed,lateral,surface,gas,torque,slip,dry,dt);return;
+            }
+            // Preserve the existing mud/snow/water sprays instead of
+            // recoloring dry dust or adding another emitter.
+            w.dustBudget=w.dustEnvelope=0;w.dustHeavyLast=false;
+            if(Mathf.Abs(speed)<1&&(!muddy||gas<.40f))return;
+            float rate=muddy?1.4f:powder?1f:wet?.5f:0;
             if(rate<=0)return;
             float intensity=Mathf.Clamp01(Mathf.Abs(speed)/14+Mathf.Abs(lateral)*.16f+gas*.18f);
-            w.sprayBudget+=rate*intensity*(EffectsQuality==2?10f:7f)*dt;
-            if(w.sprayBudget<1)return;w.sprayBudget-=1;
-            Color c=muddy?new Color(.30f,.18f,.09f,.77f):powder?new Color(.90f,.94f,.97f,.43f):wet?new Color(.52f,.65f,.70f,.34f):surface==IslandTerrainPhysics.Surface.Grass?new Color(.45f,.45f,.26f,.25f):new Color(.67f,.55f,.38f,.34f);
+            w.sprayBudget=Mathf.Min(2f,w.sprayBudget+rate*intensity*(EffectsQuality==2?10f:7f)*dt);
+            if(w.sprayBudget<1)return;w.sprayBudget-=1;if(!SprayRoom())return;
+            Color c=muddy?new Color(.30f,.18f,.09f,.77f):powder?new Color(.90f,.94f,.97f,.43f):new Color(.52f,.65f,.70f,.34f);
             float jitter=(SprayRand()-.5f);
             var emit=new ParticleSystem.EmitParams{
                 position=contact+Vector3.up*.07f+side*jitter*.16f,
@@ -355,8 +415,12 @@ namespace AmiriOffroad.Native {
                     float slip=Mathf.Clamp01((Mathf.Abs(body.mass*wheelDrive)-Mathf.Abs(f.x))/Mathf.Max(1,gripBudget));
                     treadSpeed+=Mathf.Sign(wheelDrive)*gas*(.36f+slip*2.7f)*Mathf.Clamp01(mudDepth/.24f);
                 }
-                w.spin=(w.spin+treadSpeed*dt/Mathf.Max(.3f,w.radius)*Mathf.Rad2Deg)%360;EmitSurface(w,contact,fw,rt,fwd,side,surface,gas,dt);MarkTrail(wi,contact,rt,surface,fwd,side);
+                w.spin=(w.spin+treadSpeed*dt/Mathf.Max(.3f,w.radius)*Mathf.Rad2Deg)%360;
+                float driveDemand=Mathf.Abs(body.mass*wheelDrive)/Mathf.Max(1,gripBudget);
+                float driveSlip=Mathf.Clamp01((Mathf.Abs(body.mass*wheelDrive)-Mathf.Abs(f.x))/Mathf.Max(1,gripBudget));
+                EmitSurface(w,contact,fw,rt,fwd,side,surface,gas,driveDemand,driveSlip,fordDepth,dt);MarkTrail(wi,contact,rt,surface,fwd,side);
             }
+            foreach(var w in wheels)if(!w.supported){w.dustBudget=w.dustEnvelope=0;w.dustHeavyLast=false;w.dustCooldown=Mathf.Max(0,w.dustCooldown-dt);w.sprayBudget=0;}
             // Sample body corners to prevent nose/roof tunnelling without building a vast collider world.
             foreach(Vector3 q in (IsBMW?BmwHull:Hull)){
                 Vector3 h=p+rot*q;float dep=Ground(h.x,h.z)-h.y;if(dep<=0||(Sky&&dep>2f))continue;
