@@ -802,6 +802,7 @@ namespace AmiriOffroad.Native {
                     yaw=Mathf.Atan2(0,RoadX(a.Index,z)-x);
                 }
                 cards.Add(new Vector3(x,h-.16f,z),species,s,yaw,tint);trees++;
+                SkyScenicCollision.Tree(a.Root.transform,new Vector3(x,h-.16f,z),species,s);
                 if(!IsRedCanyon(a.Index))canopy.Add(new SkyCanopyShafts.Tree(new Vector3(x,h-.16f,z),s,species));
                 if(species==7&&vines.Count<6)vines.Add(new SkyRidgeFeature.VineTree(new Vector3(x,h-.16f,z),s,yaw,tint));
                 if(!IsRedCanyon(a.Index)&&under<45&&Rand(ref seed)<.68f){
@@ -893,6 +894,7 @@ namespace AmiriOffroad.Native {
                     float px=x+side*(precision?1.65f:a.Deck!=null?a.Deck.HalfWidth-.20f:TrailWidth(a.Index,z)+.9f);
                     if(!a.Sample(px,z,out float h,out _))continue;
                     float h0=h-.04f,h1=h+(precision?1.25f:3.4f),half=precision?.18f:.13f;
+                    if(deckMaterial)SkyScenicCollision.Box(a.Root.transform,new Vector3(px,(h0+h1)*.5f,z),new Vector3(half*2,h1-h0,half*2));
                     int k=p.Count;
                     p.Add(new Vector3(px-half,h0,z-half));p.Add(new Vector3(px+half,h0,z-half));p.Add(new Vector3(px+half,h0,z+half));p.Add(new Vector3(px-half,h0,z+half));
                     p.Add(new Vector3(px-half,h1,z-half));p.Add(new Vector3(px+half,h1,z-half));p.Add(new Vector3(px+half,h1,z+half));p.Add(new Vector3(px-half,h1,z+half));
