@@ -9,7 +9,7 @@ namespace AmiriOffroad.Native {
     // Cohesive mud is shallower/stickier than snow, with real embedded stones.
     public sealed class SkyMudField : MonoBehaviour {
         const float Cell=.28f;
-        SkyAdventureWorld world;Func<float,float> roadCenter;
+        SkyAdventureWorld world;Func<float,float> roadCenter,roadHalfWidth;
         float minX,minZ,begin,end,halfWidth;int nx,nz;
         float[] bed,baseDepth,rut,height;Vector3[] vertices,normals;Color[] colors;
         readonly Vector2[] previous=new Vector2[4];readonly bool[] prior=new bool[4];
@@ -34,8 +34,8 @@ namespace AmiriOffroad.Native {
         }
         static float S(float a,float b,float x)=>Mathf.SmoothStep(0,1,Mathf.InverseLerp(a,b,x));
         static float Rand(ref uint s){unchecked{s=s*1664525u+1013904223u;return (s>>8)/16777216f;}}
-        public void Init(SkyAdventureWorld owner,Material terrain,float start,float finish,float width,Func<float,float> center,int seed){
-            world=owner;roadCenter=center;begin=start;end=finish;halfWidth=width;
+        public void Init(SkyAdventureWorld owner,Material terrain,float start,float finish,float width,Func<float,float> center,int seed,Func<float,float> projectedHalfWidth=null){
+            world=owner;roadCenter=center;roadHalfWidth=projectedHalfWidth;begin=start;end=finish;halfWidth=width;
             var template=Resources.Load<Material>("Materials/VolumeSnow");if(!template||!terrain)return;
             mudMaterial=new Material(template){name="Wet compacted brown mud"};
             mudMaterial.SetFloat("_MudMode",1);
@@ -46,9 +46,11 @@ namespace AmiriOffroad.Native {
                 }
             }
             float lo=float.PositiveInfinity,hi=float.NegativeInfinity;
-            for(float z=begin;z<=end+.1f;z+=.5f){float x=roadCenter(z);lo=Mathf.Min(lo,x);hi=Mathf.Max(hi,x);}
-            minX=Mathf.Floor((lo-halfWidth-1)/Cell)*Cell;minZ=Mathf.Floor((begin-.6f)/Cell)*Cell;
-            nx=Mathf.CeilToInt((hi+halfWidth+1-minX)/Cell)+1;nz=Mathf.CeilToInt((end+.6f-minZ)/Cell)+1;
+            for(float z=begin;z<=end+.1f;z+=.5f){float x=roadCenter(z),w=WidthAt(z);lo=Mathf.Min(lo,x-w);hi=Mathf.Max(hi,x+w);}
+            // Each sampled width is tangent-projected, and margins cover the
+            // maximum curve movement between bounds samples.
+            minX=Mathf.Floor((lo-1)/Cell)*Cell;minZ=Mathf.Floor((begin-.6f)/Cell)*Cell;
+            nx=Mathf.CeilToInt((hi+1-minX)/Cell)+1;nz=Mathf.CeilToInt((end+.6f-minZ)/Cell)+1;
             int count=nx*nz;bed=new float[count];baseDepth=new float[count];rut=new float[count];height=new float[count];
             vertices=new Vector3[count];normals=new Vector3[count];colors=new Color[count];
             var indices=new List<int>((nx-1)*(nz-1)*6);
@@ -56,8 +58,8 @@ namespace AmiriOffroad.Native {
             for(int j=0;j<nz;j++)for(int i=0;i<nx;i++){
                 int k=j*nx+i;float x=minX+i*Cell,z=minZ+j*Cell;
                 bool found=world.Sample(x,z,out float h,out Vector3 normal);valid[k]=found;bed[k]=found?h:0;
-                float lateral=Mathf.Abs(x-roadCenter(z));
-                float shape=S(begin,begin+1.7f,z)*(1-S(end-1.7f,end,z))*(1-S(halfWidth-.65f,halfWidth,lateral));
+                float lateral=Mathf.Abs(x-roadCenter(z)),localWidth=WidthAt(z);
+                float shape=S(begin,begin+1.7f,z)*(1-S(end-1.7f,end,z))*(1-S(localWidth-.65f,localWidth,lateral));
                 if(!found||normal.y<.77f||world.TryWater(x,z,out _,out _))shape=0;
                 float texture=.87f+.09f*Mathf.Sin(x*1.15f+z*.71f)+.09f*Mathf.Cos(z*.49f-x*.88f);
                 baseDepth[k]=Mathf.Clamp(.32f*shape*texture,0,.35f);
@@ -73,6 +75,7 @@ namespace AmiriOffroad.Native {
             renderer.shadowCastingMode=ShadowCastingMode.Off;renderer.receiveShadows=false;
             built=true;Rebuild();CreateStones(terrain,unchecked((uint)seed));
         }
+        float WidthAt(float z)=>roadHalfWidth!=null?Mathf.Max(halfWidth,roadHalfWidth(z)):halfWidth;
         bool Locate(float x,float z,out int k,out float u,out float v){
             k=0;u=v=0;if(!built)return false;float gx=(x-minX)/Cell,gz=(z-minZ)/Cell;
             if(gx<0||gz<0||gx>=nx-1||gz>=nz-1)return false;
@@ -134,7 +137,7 @@ namespace AmiriOffroad.Native {
             // tread-sized rocks across the two wheel paths and the center.
             for(int n=0;n<65;n++){
                 float z=Mathf.Lerp(begin+1.6f,end-1.6f,Rand(ref seed));
-                float x=roadCenter(z)+Mathf.Lerp(-halfWidth*.76f,halfWidth*.76f,Rand(ref seed));
+                float w=WidthAt(z),x=roadCenter(z)+Mathf.Lerp(-w*.76f,w*.76f,Rand(ref seed));
                 if(!Locate(x,z,out int k,out float u,out float v))continue;
                 float d=Interp(baseDepth,k,u,v);if(d<.11f)continue;
                 float radius=Mathf.Lerp(.055f,.16f,Rand(ref seed)),baseY=Interp(bed,k,u,v);
