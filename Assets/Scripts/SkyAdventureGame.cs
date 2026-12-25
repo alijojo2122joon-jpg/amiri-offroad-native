@@ -203,7 +203,7 @@ namespace AmiriOffroad.Native {
             HudSkin.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.025f,.05f,.055f,.60f));
             float pw=Mathf.Min(w*.6f,h*1.05f),x=safe.center.x-pw*.5f,y=safe.y;
             HudSkin.DrawCard(new Rect(x,y+h*.12f,pw,h*.76f));GUI.Label(new Rect(x,y+h*.16f,pw,h*.11f),finished?"JOURNEY COMPLETE":"SKY JOURNEY  /  PAUSED",title);
-            GUI.Label(new Rect(x,y+h*.27f,pw,h*.08f),finished?"Three floating worlds crossed.":"Checkpoint on stage "+(stage+1),text);
+            GUI.Label(new Rect(x,y+h*.27f,pw,h*.08f),finished?world.StageCount+" floating worlds crossed.":"Checkpoint on stage "+(stage+1),text);
             if(Action(new Rect(x+pw*.12f,y+h*.37f,pw*.76f,h*.12f),finished?"NEW JOURNEY":"CONTINUE",true)){
                 if(finished){world.ResetStage(0);stage=0;motor.RescueSky(false);finished=false;ShowStage();}paused=false;ClearPointers();return;}
             if(!finished&&Action(new Rect(x+pw*.12f,y+h*.51f,pw*.76f,h*.105f),"RESTART STAGE")){world.ResetStage(stage);motor.RescueSky(false);paused=false;ClearPointers();ShowStage();return;}
