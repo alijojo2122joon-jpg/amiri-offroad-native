@@ -10,8 +10,8 @@ namespace AmiriOffroad.Native {
         int stage=-1,camMode,quality=1,steerFinger=-1,gasFinger=-1,brakeFinger=-1,fastWindows;
         bool paused,finished,settings;float wheelAngle,lastAngle,gas,brake,fps,frameAverage=1f/60f,qualityAt,noticeUntil;
         string notice="";
-        Vector3 followFocus,focusVelocity,cameraVelocity,lastCarPosition;
-        float followHeading,headingVelocity,orbitYaw,orbitPitch,yawVelocity,pitchVelocity;
+        Vector3 lastCarPosition;
+        float followHeading,legacyOrbit,cameraHoldAt=-1;
         int lastCameraMode=-1;bool cameraReady;
         Rect wheelRect,gasRect,brakeRect,gearRect,pauseRect,cameraRect,rescueRect,lightRect,engineRect,hornRect;
         const string ProgressKey="amiri.sky.stage";const float WheelLock=390f;
@@ -113,60 +113,43 @@ namespace AmiriOffroad.Native {
         }
         void LateUpdate(){
             if(!motor||!cam||!world)return;var car=motor.transform;Vector3 p=car.position;
-            float dt=Mathf.Clamp(Time.unscaledDeltaTime,.001f,.05f);
+            float dt=Mathf.Clamp(Time.unscaledDeltaTime,.001f,.05f),ck=motor.IsBMW?.92f:1.15f;
             var st=gestures.Get(camMode);
             Vector3 bodyForward=Vector3.ProjectOnPlane(car.forward,Vector3.up).normalized;
             if(bodyForward.sqrMagnitude<.01f)bodyForward=Vector3.forward;
             float bodyYaw=Mathf.Atan2(bodyForward.x,bodyForward.z)*Mathf.Rad2Deg;
             bool reset=!cameraReady||lastCameraMode!=camMode||Vector3.Distance(lastCarPosition,p)>14;
-            if(reset){
-                cameraReady=true;lastCameraMode=camMode;followFocus=p+Vector3.up*1.10f;focusVelocity=cameraVelocity=Vector3.zero;
-                followHeading=bodyYaw;orbitYaw=camMode>=3?Mathf.Clamp(st.Yaw,-115,115):st.Yaw;orbitPitch=camMode>=3?Mathf.Clamp(st.Pitch,-42,45):Mathf.Clamp(st.Pitch,-45,62);headingVelocity=yawVelocity=pitchVelocity=0;
-            }
-            lastCarPosition=p;
-            // Critically damped, frame-rate independent orbit follows the
-            // finger quickly while removing single-frame touch jitter.
-            float orbitTime=gestures.Dragging?.047f:.085f;
-            float targetYaw=camMode>=3?Mathf.Clamp(st.Yaw,-115,115):st.Yaw;
-            float targetPitch=camMode>=3?Mathf.Clamp(st.Pitch,-42,45):Mathf.Clamp(st.Pitch,-45,62);
-            orbitYaw=Mathf.SmoothDampAngle(orbitYaw,targetYaw,ref yawVelocity,orbitTime,720f,dt);
-            orbitPitch=Mathf.SmoothDamp(orbitPitch,targetPitch,ref pitchVelocity,orbitTime,540f,dt);
+            if(reset){cameraReady=true;lastCameraMode=camMode;followHeading=bodyYaw;}
+            lastCarPosition=p;float yaw=st.Yaw*Mathf.Deg2Rad,pitch=st.Pitch*Mathf.Deg2Rad,fov;
+            // Match the original browser game's five camera equations and controls.
             if(camMode>=3){
-                // Driver's eye stays inside the actual cabin; attenuate only
-                // the small chassis roll/pitch oscillations, not position.
-                Vector3 seat=camMode==4?motor.DriverCamera:motor.HoodCamera;
-                Quaternion level=Quaternion.LookRotation(bodyForward,Vector3.up);
-                Quaternion cabinPose=Quaternion.Slerp(level,car.rotation,camMode==4?.88f:.94f);
-                Quaternion targetRotation=cabinPose*Quaternion.Euler(orbitPitch,orbitYaw,0);
-                cam.transform.position=car.TransformPoint(seat);cam.transform.rotation=reset?targetRotation:Quaternion.Slerp(cam.transform.rotation,targetRotation,1-Mathf.Exp(-dt*25f));
-                cam.nearClipPlane=.055f;
-                float insideFov=Mathf.Clamp(64/Mathf.Max(.55f,st.Zoom),48,85);
-                cam.fieldOfView=reset?insideFov:Mathf.Lerp(cam.fieldOfView,insideFov,1-Mathf.Exp(-dt*12f));
-                return;
+                bool cabin=camMode==4;
+                Vector3 seat=cabin?motor.DriverCamera:motor.HoodCamera;
+                seat+=new Vector3(st.Side*(cabin?.5f:1f),st.Up*(cabin?.25f:.5f),(1-st.Zoom)*(cabin?.8f:2f));
+                float yw=yaw+(cabin?motor.Steering*.16f:0),dist=cabin?10:12,cp=Mathf.Cos(pitch);
+                Vector3 look=seat+new Vector3(Mathf.Sin(yw)*dist*cp,(cabin?-.3f:-.4f)+Mathf.Sin(pitch)*dist,Mathf.Cos(yw)*dist*cp);
+                cam.transform.position=car.TransformPoint(seat);cam.transform.LookAt(car.TransformPoint(look),car.up);
+                cam.nearClipPlane=cabin?.12f:.30f;fov=cabin?74:72;followHeading=bodyYaw;
+            } else {
+                cam.nearClipPlane=.30f;Vector3 target,look,focus;float blend;
+                if(camMode==2){
+                    legacyOrbit+=dt*.08f;float angle=bodyYaw*Mathf.Deg2Rad+Mathf.PI*.62f+Mathf.Sin(legacyOrbit)*.9f+yaw,r=10.5f*ck*st.Zoom;
+                    target=p+new Vector3(Mathf.Sin(angle)*r,(2.4f+st.Up+Mathf.Sin(pitch)*r*.6f)*ck,Mathf.Cos(angle)*r);
+                    focus=p+Vector3.up*1.3f*ck;look=p+Vector3.up*(1.1f*ck+st.Up*.4f);blend=1-Mathf.Exp(-dt*3);fov=50;followHeading=bodyYaw;
+                } else {
+                    followHeading+=Mathf.DeltaAngle(followHeading,bodyYaw)*Mathf.Min(1,dt*3.2f);
+                    bool far=camMode==1;float baseD=far?15:8.8f,baseH=far?7:3.6f;
+                    float cyw=followHeading*Mathf.Deg2Rad+yaw,pa=Mathf.Clamp(Mathf.Atan2(baseH,baseD)+pitch,-.2f,1.45f);
+                    float dist=baseD*ck*st.Zoom*Mathf.Cos(pa)/Mathf.Cos(Mathf.Atan2(baseH,baseD)),ht=Mathf.Sqrt(baseD*baseD+baseH*baseH)*ck*st.Zoom*Mathf.Sin(pa)+st.Up;
+                    Vector3 side=new Vector3(Mathf.Cos(cyw)*st.Side,0,-Mathf.Sin(cyw)*st.Side);
+                    target=p+new Vector3(-Mathf.Sin(cyw)*dist,ht,-Mathf.Cos(cyw)*dist)+side;
+                    focus=p+Vector3.up*1.6f*ck;look=p+bodyForward*3+Vector3.up*(1.5f*ck+st.Up*.5f)+side;blend=1-Mathf.Exp(-dt*5);fov=58+Mathf.Min(Mathf.Abs(motor.Speed),36)*.33f;
+                }
+                target=CameraClear(focus,target);
+                cam.transform.position=reset?target:CameraClear(focus,Vector3.Lerp(cam.transform.position,target,blend));
+                if((look-cam.transform.position).sqrMagnitude>.01f)cam.transform.LookAt(look);
             }
-            cam.nearClipPlane=.15f;
-            followHeading=Mathf.SmoothDampAngle(followHeading,bodyYaw,ref headingVelocity,.115f,360f,dt);
-            Vector3 forward=Quaternion.Euler(0,followHeading,0)*Vector3.forward;
-            Vector3 right=Vector3.Cross(Vector3.up,forward);
-            Vector3 focus=p+Vector3.up*1.10f;
-            followFocus=Vector3.SmoothDamp(followFocus,focus,ref focusVelocity,.095f,70f,dt);
-            float dist=(camMode==1?12.5f:camMode==2?16f:7.6f)*Mathf.Clamp(st.Zoom,.55f,2.2f);
-            float elevation=Mathf.Clamp((camMode==2?24:15)+orbitPitch*.72f,-5,63)*Mathf.Deg2Rad;
-            Vector3 back=Quaternion.AngleAxis(orbitYaw,Vector3.up)*(-forward);
-            Vector3 target=followFocus+back*(Mathf.Cos(elevation)*dist)+Vector3.up*(Mathf.Sin(elevation)*dist+.85f+st.Up)+right*st.Side;
-            target=CameraClear(focus,target);
-            if(reset)cam.transform.position=target;
-            else{
-                Vector3 proposed=Vector3.SmoothDamp(cam.transform.position,target,ref cameraVelocity,gestures.Dragging?.052f:.11f,100f,dt);
-                Vector3 safe=CameraClear(focus,proposed);
-                if((safe-proposed).sqrMagnitude>.012f)cameraVelocity=Vector3.zero;
-                cam.transform.position=safe;
-            }
-            float forwardLook=Mathf.Clamp(Mathf.Abs(motor.Speed)*.10f,.25f,1.55f)*Mathf.Max(0,Mathf.Cos(orbitYaw*Mathf.Deg2Rad));
-            Vector3 look=followFocus+forward*forwardLook;
-            Vector3 ray=look-cam.transform.position;
-            if(ray.sqrMagnitude>.01f){Quaternion desired=Quaternion.LookRotation(ray,Vector3.up);cam.transform.rotation=reset?desired:Quaternion.Slerp(cam.transform.rotation,desired,1-Mathf.Exp(-dt*(gestures.Dragging?24:15)));}
-            float fov=camMode==2?55:64;cam.fieldOfView=reset?fov:Mathf.Lerp(cam.fieldOfView,fov,1-Mathf.Exp(-dt*12f));
+            cam.fieldOfView=reset?fov:Mathf.Lerp(cam.fieldOfView,fov,Mathf.Min(1,dt*4));
         }
         void Styles(float h){
             if(title==null){title=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=HudSkin.Text},alignment=TextAnchor.MiddleCenter};text=new GUIStyle(GUI.skin.label){normal={textColor=HudSkin.Muted},alignment=TextAnchor.MiddleCenter};centerText=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=HudSkin.Text},alignment=TextAnchor.MiddleCenter};}
@@ -190,7 +173,13 @@ namespace AmiriOffroad.Native {
             Pedal(gasRect,gas,22,"GAS",new Color(.27f,.65f,.47f));Pedal(brakeRect,brake,7,"BRAKE",new Color(.85f,.30f,.24f));
             int[] gears={2,-1,0,1};string[] names={"P","R","N","D"};float gw=gearRect.width/4;HudSkin.DrawCard(gearRect);for(int i=0;i<4;i++)if(Action(new Rect(gearRect.x+i*gw+2,gearRect.y+2,gw-4,gearRect.height-4),names[i],motor.Gear==gears[i]))motor.SelectGear(gears[i]);
             if(ui.Icon(pauseRect,0,"Pause")){paused=true;ClearPointers();}
-            if(ui.Icon(cameraRect,1,"Camera")){camMode=(camMode+1)%5;ApplyQuality(quality);}
+            // The old game's short press cycles; a 650ms hold restores this mode.
+            if(Event.current.type==EventType.MouseDown&&cameraRect.Contains(Event.current.mousePosition))cameraHoldAt=Time.unscaledTime;
+            if(ui.Icon(cameraRect,1,"Camera")){
+                if(cameraHoldAt>=0&&Time.unscaledTime-cameraHoldAt>=.65f){gestures.ResetMode(camMode);cameraReady=false;notice="CAMERA RESET";noticeUntil=Time.unscaledTime+2;}
+                else {camMode=(camMode+1)%5;ApplyQuality(quality);}
+                cameraHoldAt=-1;
+            }
             if(ui.Icon(rescueRect,2,"Rescue")){motor.RescueSky();ClearPointers();notice="CHECKPOINT";noticeUntil=Time.unscaledTime+2;}
             if(ui.Icon(engineRect,3,"Engine",motor.EngineOn))motor.ToggleEngine();
             if(ui.Icon(lightRect,4,"Lights",motor.LightsOn))motor.ToggleLights();
