@@ -35,7 +35,7 @@ namespace AmiriOffroad.Native {
             var shadowMat=Resources.Load<Material>("Materials/CarShadow");
             if(shadowMat){var obj=Child("Sky journey contact shadow");obj.AddComponent<MeshFilter>();obj.AddComponent<MeshRenderer>();obj.AddComponent<CarContactShadow>().Init(null,motor.transform,shadowMat);}
             cam.transform.position=motor.transform.position-motor.transform.forward*9+Vector3.up*4;cam.transform.LookAt(motor.transform.position+Vector3.up);
-            environment=Child("Sky journey atmosphere").AddComponent<IslandEnvironment>();environment.SkyCampaign=true;environment.SetSkyWeather(world.StageWeather);environment.HourChoice=ui.Hour;environment.Init(sun,sky,terrain,road,water,motor.transform,cam);
+            environment=Child("Sky journey atmosphere").AddComponent<IslandEnvironment>();environment.SkyCampaign=true;environment.SetSkyCanyon(world.RedCanyon);environment.SetSkyWeather(world.StageWeather);environment.HourChoice=ui.Hour;environment.Init(sun,sky,terrain,road,water,motor.transform,cam);
             cloud=Child("Sea of clouds").AddComponent<SkyCloudSea>();cloud.Init(motor.transform,cam,124);cloud.Tint=new Color(.86f,.91f,.94f,1);
             ApplyQuality(ui.Quality<0?1:ui.Quality);ApplySettings();ShowStage();
         }
@@ -45,7 +45,7 @@ namespace AmiriOffroad.Native {
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)urp.renderScale=quality==0?.72f:quality==1?.84f:1f;
         }
         void ApplySettings(){if(ui==null)return;AudioListener.volume=ui.Sound?ui.Volume:0;PodcastGameRadio.SetVolume(AudioListener.volume);Application.targetFrameRate=ui.FrameCap;if(environment){environment.HourChoice=ui.Hour;PlayerPrefs.SetInt("amiri.sky.hour",ui.Hour);}}
-        void ShowStage(){if(environment)environment.SetSkyWeather(world.StageWeather);notice=world.StageName+"  •  "+(stage+1)+"/"+world.StageCount;noticeUntil=Time.unscaledTime+3;}
+        void ShowStage(){if(environment){environment.SetSkyCanyon(world.RedCanyon);environment.SetSkyWeather(world.StageWeather);}notice=world.StageName+"  •  "+(stage+1)+"/"+world.StageCount;noticeUntil=Time.unscaledTime+3;}
         void ReturnToMenu(){
             SkyFriendsSession.Close();
             PodcastGameRadio.Suspend();
