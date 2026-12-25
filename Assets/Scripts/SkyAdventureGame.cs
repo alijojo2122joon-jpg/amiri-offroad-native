@@ -6,20 +6,23 @@ namespace AmiriOffroad.Native {
     // by the same native motor as free-drive, but missing surface means void.
     public sealed class SkyAdventureGame : MonoBehaviour {
         SkyAdventureWorld world;SkyCloudSea cloud;VehicleMotor motor;Camera cam;IslandEnvironment environment;NativeWipers wipers;
-        DrivingUI ui;CameraGestures gestures;Texture2D wheelImage;GUIStyle title,text,centerText;
+        DrivingUI ui;CameraGestures gestures;Texture2D wheelImage;GUIStyle title,text,centerText,speedText,smallText;
+        int shownSpeed=-1,shownStage=-1,shownFps=-1,shownDistance=-1;bool shownMph,shownFpsEnabled;
+        string speedCaption="",stageCaption="",distanceCaption="",flatDistanceCaption="";int shownFlatDistance=-1;
+        static readonly string[] CameraBadges={"CAM 1/5","CAM 2/5","CAM 3/5","CAM 4/5","CAM 5/5"};
         int stage=-1,camMode,quality=1,steerFinger=-1,gasFinger=-1,brakeFinger=-1,fastWindows;
         EquipmentGaragePanel garage;bool paused,finished,settings,onlineDetails;float wheelAngle,lastAngle,gas,brake,fps,frameAverage=1f/60f,qualityAt,noticeUntil;
         string notice="";
         Vector3 lastCarPosition;
         float followHeading,legacyOrbit,cameraHoldAt=-1;
         int lastCameraMode=-1;bool cameraReady;
-        Rect wheelRect,gasRect,brakeRect,gearRect,pauseRect,cameraRect,rescueRect,lightRect,engineRect,hornRect,wiperRect;
+        Rect wheelRect,gasRect,brakeRect,gearRect,pauseRect,cameraRect,rescueRect,lightRect,engineRect,hornRect,wiperRect,telemetryRect,checkpointRect,radioRect,onlineRect;
         const string ProgressKey="amiri.sky.stage";const float WheelLock=390f;
-        int layoutWidth=-1,layoutHeight=-1,layoutRevision=-1;Rect layoutSafe;float layoutGas,layoutBrake;
+        int layoutWidth=-1,layoutHeight=-1,layoutRevision=-1;Rect layoutSafe;float layoutGas,layoutBrake;bool layoutOnline;
         static readonly int[] HudGears={2,-1,0,1};static readonly string[] HudGearNames={"P","R","N","D"};
         GameObject Child(string name){var go=new GameObject(name);go.transform.SetParent(transform,false);return go;}
         void Start(){
-            ui=new DrivingUI{WeatherLocked=true};ui.Hour=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.hour",2),0,5);ui.Page=DrivingUI.Panel.Drive;gestures=new CameraGestures();wheelImage=Resources.Load<Texture2D>("HUD/SteeringWheel");
+            ui=new DrivingUI{WeatherLocked=true};ui.Page=DrivingUI.Panel.Drive;gestures=new CameraGestures();wheelImage=Resources.Load<Texture2D>("HUD/SteeringWheel");
             QualitySettings.vSyncCount=0;Application.targetFrameRate=ui.FrameCap;Time.fixedDeltaTime=1f/50;Screen.sleepTimeout=SleepTimeout.NeverSleep;
             var terrain=Resources.Load<Material>("Materials/Terrain");var road=Resources.Load<Material>("Materials/Road");var water=Resources.Load<Material>("Materials/Water");
             BMWVehiclePack.PickVehicle(out var model,out var low);
@@ -37,7 +40,7 @@ namespace AmiriOffroad.Native {
             var shadowMat=Resources.Load<Material>("Materials/CarShadow");
             if(shadowMat){var obj=Child("Sky journey contact shadow");obj.AddComponent<MeshFilter>();obj.AddComponent<MeshRenderer>();obj.AddComponent<CarContactShadow>().Init(null,motor.transform,shadowMat);}
             cam.transform.position=motor.transform.position-motor.transform.forward*9+Vector3.up*4;cam.transform.LookAt(motor.transform.position+Vector3.up);
-            environment=Child("Sky journey atmosphere").AddComponent<IslandEnvironment>();environment.SkyCampaign=true;environment.SetSkyCanyon(world.RedCanyon);environment.SetSkyWeather(world.StageWeather);environment.HourChoice=ui.Hour;environment.Init(sun,sky,terrain,road,water,motor.transform,cam);
+            environment=Child("Sky journey atmosphere").AddComponent<IslandEnvironment>();environment.SkyCampaign=true;environment.SetSkyCanyon(world.RedCanyon);environment.SetSkyWeather(world.StageWeather);environment.SetSkyHour(world.CurrentStage);environment.Init(sun,sky,terrain,road,water,motor.transform,cam);
             motor.gameObject.AddComponent<SkyBodySnow>().Init(motor,environment);
             wipers=Child("Front windshield wipers").AddComponent<NativeWipers>();wipers.Init(motor.transform,environment);
             Child("Persistent rain and snow on windshield").AddComponent<WindshieldWeather>().Init(motor.transform,environment,wipers);
@@ -49,8 +52,8 @@ namespace AmiriOffroad.Native {
             if(cam)cam.farClipPlane=quality==0?480:quality==1?740:1100;
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)urp.renderScale=quality==0?.72f:quality==1?.84f:1f;
         }
-        void ApplySettings(){if(ui==null)return;AudioListener.volume=ui.Sound?ui.Volume:0;PodcastGameRadio.SetVolume(AudioListener.volume);Application.targetFrameRate=ui.FrameCap;if(environment){environment.HourChoice=ui.Hour;PlayerPrefs.SetInt("amiri.sky.hour",ui.Hour);}}
-        void ShowStage(){if(environment){environment.SetSkyCanyon(world.RedCanyon);environment.SetSkyWeather(world.StageWeather);}notice=world.StageName+"  •  "+(stage+1)+"/"+world.StageCount;noticeUntil=Time.unscaledTime+3;}
+        void ApplySettings(){if(ui==null)return;AudioListener.volume=ui.Sound?ui.Volume:0;PodcastGameRadio.SetVolume(AudioListener.volume);Application.targetFrameRate=ui.FrameCap;}
+        void ShowStage(){if(environment){environment.SetSkyCanyon(world.RedCanyon);environment.SetSkyWeather(world.StageWeather);environment.SetSkyHour(world.CurrentStage);}ui.SkyTimeLabel=SkyIslandClock.LabelForStage(world.CurrentStage);notice=world.StageName+"  •  "+(stage+1)+"/"+world.StageCount;noticeUntil=Time.unscaledTime+3;}
         void ReturnToMenu(){
             if(garage!=null){garage.Dispose();garage=null;}
             SkyFriendsSession.Close();
@@ -65,22 +68,32 @@ namespace AmiriOffroad.Native {
         void Layout(){
             Rect safe=DrivingUI.SafeRect();int swidth=Screen.width,sheight=Screen.height;
             // Identical packing, but only when the screen, scale or saved/dragged centre changes.
-            if(layoutWidth==swidth&&layoutHeight==sheight&&layoutSafe.Equals(safe)&&layoutGas==ui.GasScale&&layoutBrake==ui.BrakeScale&&layoutRevision==ui.LayoutRevision)return;
-            float w=safe.width,h=safe.height,m=h*.032f,k=h*.09f;
+            bool online=SkyFriendsSession.Driving;
+            if(layoutWidth==swidth&&layoutHeight==sheight&&layoutSafe.Equals(safe)&&layoutGas==ui.GasScale&&layoutBrake==ui.BrakeScale&&layoutRevision==ui.LayoutRevision&&layoutOnline==online)return;
+            float w=safe.width,h=safe.height,m=h*.032f,k=h*.10f;
             Rect R(float x,float y,float sw,float sh)=>new Rect(safe.x+x,safe.y+y,sw,sh);
             ui.BeginControls();
+            float telemetryWidth=Mathf.Min(w*.29f,h*.60f),cueWidth=Mathf.Min(h*.22f,w*.25f);
+            telemetryRect=R(h*.025f,h*.025f,telemetryWidth,h*.208f);
+            checkpointRect=R((w-cueWidth)*.5f,h*.025f,cueWidth,h*.100f);
+            ui.Reserve(telemetryRect);ui.Reserve(checkpointRect);
             float wheelSize=Mathf.Min(h*.38f,w*.37f);
             wheelRect=ui.Control("Steering",R(m,h-wheelSize-m,wheelSize,wheelSize));
             float gw=h*.145f*ui.GasScale,bw=h*.145f*ui.BrakeScale,gh=h*.31f*ui.GasScale,bh=h*.26f*ui.BrakeScale,gap=h*.022f;
             float space=Mathf.Max(1f,w-wheelSize-4*m-gap),fit=Mathf.Min(1,space/Mathf.Max(1f,gw+bw));gw*=fit;bw*=fit;
             float group=gw+bw+gap,maxHeight=Mathf.Max(gh,bh),oldPw=h*.12f,oldPh=h*.28f;
+            float shiftWidth=Mathf.Min(w*.50f,Mathf.Max(group,h*.44f));
             gasRect=ui.Control("Gas",R(w-gw-m,h-gh-m,gw,gh),R(w-oldPw-m,h-oldPh-m,oldPw,oldPh));
             brakeRect=ui.Control("Brake",R(w-group-m,h-bh-m,bw,bh),R(w-2.18f*oldPw-m,h-oldPh*.82f-m,oldPw,oldPh*.82f));
-            gearRect=ui.Control("Gear",R(w-group-m,h-maxHeight-m-h*.095f,group,h*.075f),R(w-2.45f*oldPw-m,h-oldPh-m-h*.095f,2.45f*oldPw,h*.075f));
+            gearRect=ui.Control("Gear",R(w-shiftWidth-m,h-maxHeight-m-h*.115f,shiftWidth,h*.094f),R(w-2.45f*oldPw-m,h-oldPh-m-h*.095f,2.45f*oldPw,h*.075f));
             pauseRect=ui.Control("Pause",R(w-k-m,m,k,k));cameraRect=ui.Control("Camera",R(w-2.2f*k-m,m,k,k));rescueRect=ui.Control("Rescue",R(w-3.4f*k-m,m,k,k));
             lightRect=ui.Control("Lights",R(w-k-m,m+k*1.2f,k,k));engineRect=ui.Control("Engine",R(w-2.2f*k-m,m+k*1.2f,k,k));hornRect=ui.Control("Horn",R(w-3.4f*k-m,m+k*1.2f,k,k));
-            wiperRect=ui.Control("Wipers",R(w-3.4f*k-m,m+k*2.4f,3.4f*k,k*.67f));
-            ui.EndControls();layoutWidth=swidth;layoutHeight=sheight;layoutSafe=safe;layoutGas=ui.GasScale;layoutBrake=ui.BrakeScale;layoutRevision=ui.LayoutRevision;
+            wiperRect=ui.Control("Wipers",R(w-3.4f*k-m,m+k*2.4f,3.4f*k,k*.72f));
+#if UNITY_ANDROID && !UNITY_EDITOR
+            radioRect=ui.Control("Radio",R(h*.025f,h*.246f,Mathf.Min(telemetryWidth,h*.30f),h*.093f));
+#endif
+            if(online)onlineRect=ui.Control("Online room",R(h*.025f,h*.350f,telemetryWidth,h*.090f));
+            ui.EndControls();layoutWidth=swidth;layoutHeight=sheight;layoutSafe=safe;layoutGas=ui.GasScale;layoutBrake=ui.BrakeScale;layoutRevision=ui.LayoutRevision;layoutOnline=online;
         }
         float Angle(Vector2 p)=>Mathf.Atan2(p.y-wheelRect.center.y,p.x-wheelRect.center.x)*Mathf.Rad2Deg;
         void Pointer(int id,Vector2 p,bool begin,bool end){
@@ -170,45 +183,75 @@ namespace AmiriOffroad.Native {
             cam.fieldOfView=reset?fov:Mathf.Lerp(cam.fieldOfView,fov,Mathf.Min(1,dt*4));
         }
         void Styles(float h){
-            if(title==null){title=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=HudSkin.Text},alignment=TextAnchor.MiddleCenter};text=new GUIStyle(GUI.skin.label){normal={textColor=HudSkin.Muted},alignment=TextAnchor.MiddleCenter};centerText=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=HudSkin.Text},alignment=TextAnchor.MiddleCenter};}
-            title.fontSize=Mathf.Max(15,Mathf.RoundToInt(h*.042f));text.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.024f));centerText.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.030f));
+            if(title==null){
+                title=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=HudSkin.Text},alignment=TextAnchor.MiddleCenter};
+                text=new GUIStyle(GUI.skin.label){normal={textColor=HudSkin.Muted},alignment=TextAnchor.MiddleCenter};
+                centerText=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,normal={textColor=HudSkin.Text},alignment=TextAnchor.MiddleCenter};
+                speedText=new GUIStyle(centerText){alignment=TextAnchor.MiddleCenter};
+                smallText=new GUIStyle(text){alignment=TextAnchor.MiddleCenter};
+            }
+            title.fontSize=Mathf.Max(10,Mathf.RoundToInt(h*.042f));text.fontSize=Mathf.Max(8,Mathf.RoundToInt(h*.024f));centerText.fontSize=Mathf.Max(8,Mathf.RoundToInt(h*.030f));
         }
-        bool Action(Rect r,string caption,bool active=false){var style=HudSkin.Button(active);style.fontSize=Mathf.Max(12,Mathf.RoundToInt(r.height*.32f));return GUI.Button(r,caption,style);}
-        void Pedal(Rect r,float v,int labelIndex,string fallback,Color accent){GUI.DrawTexture(r,v>.025f?HudSkin.PedalDown:HudSkin.Pedal,ScaleMode.StretchToFill,true);float inset=r.width*.12f,bw=Mathf.Max(3,r.width*.075f),bh=r.height*.54f;HudSkin.Fill(new Rect(r.xMax-inset-bw,r.yMax-inset-bh,bw,bh),new Color(.42f,.49f,.45f,.85f));if(v>0)HudSkin.Fill(new Rect(r.xMax-inset-bw,r.yMax-inset-bh*v,bw,bh*v),accent);OriginalLabels.Draw(new Rect(r.x+inset,r.y+r.height*.06f,r.width-2*inset,r.height*.25f),labelIndex,fallback);}
+        bool Action(Rect r,string caption,bool active=false){return HudSkin.TextButton(r,caption,active,r.height*.32f);}
+        void Pedal(Rect r,float v,int labelIndex,string fallback,Color accent){
+            bool brakePedal=labelIndex==7;
+            GUI.DrawTexture(r,v>.025f?(brakePedal?HudSkin.PedalBrakeDown:HudSkin.PedalDown):HudSkin.Pedal,ScaleMode.StretchToFill,true);
+            float inset=r.width*.15f,bw=Mathf.Max(3,r.width*.075f),bh=r.height*.50f;
+            HudSkin.Fill(new Rect(r.xMax-inset-bw,r.yMax-inset-bh,bw,bh),new Color(.24f,.32f,.27f,.78f));
+            if(v>0)HudSkin.Fill(new Rect(r.xMax-inset-bw,r.yMax-inset-bh*Mathf.Clamp01(v),bw,bh*Mathf.Clamp01(v)),accent);
+            HudSkin.Fill(new Rect(r.x+r.width*.23f,r.y+r.height*.23f,r.width*.54f,Mathf.Max(2,r.height*.012f)),accent);
+            OriginalLabels.Draw(new Rect(r.x+r.width*.12f,r.y+r.height*.055f,r.width*.76f,r.height*.20f),labelIndex,fallback);
+        }
         void DrawHud(){
-            Rect safe=DrivingUI.SafeRect();float h=safe.height,w=safe.width,px=safe.x+h*.025f,py=safe.y+h*.025f,pw=Mathf.Min(w*.29f,h*.60f);
-            HudSkin.DrawCard(new Rect(px,py,pw,h*.19f));GUI.Label(new Rect(px,py+h*.009f,pw,h*.075f),Mathf.RoundToInt(Mathf.Abs(motor.Speed)*(ui.Mph?2.23694f:3.6f))+" "+(ui.Mph?"mph":"km/h")+"  "+motor.GearLabel,title);
-            GUI.Label(new Rect(px,py+h*.085f,pw,h*.045f),"STAGE "+(stage+1)+"/"+world.StageCount+(ui.Fps?"  •  "+fps.ToString("0")+" FPS":""),text);
-            GUI.Label(new Rect(px,py+h*.13f,pw,h*.045f),(Time.unscaledTime<noticeUntil?notice:!string.IsNullOrEmpty(world.ChallengeInstruction)?world.ChallengeInstruction:"Bridge / goal: "+Mathf.RoundToInt(Vector3.Distance(motor.transform.position,world.Target))+" m"),text);
-            // A compact heading cue toward the next real checkpoint, not a
-            // global map that would require loading distant stages.
+            Rect safe=DrivingUI.SafeRect();float h=safe.height;
+            Rect r=telemetryRect;float pw=r.width;
+            int km=Mathf.RoundToInt(Mathf.Abs(motor.Speed)*(ui.Mph?2.23694f:3.6f));
+            if(km!=shownSpeed||ui.Mph!=shownMph){shownSpeed=km;shownMph=ui.Mph;speedCaption=km.ToString();}
+            int shownFrame=Mathf.RoundToInt(fps);
+            if(shownStage!=stage||shownFps!=shownFrame||shownFpsEnabled!=ui.Fps){shownStage=stage;shownFps=shownFrame;shownFpsEnabled=ui.Fps;stageCaption="STAGE "+(stage+1)+"/"+world.StageCount+(ui.Fps?"  •  "+shownFrame+" FPS":"");}
+            int targetMeters=Mathf.RoundToInt(Vector3.Distance(motor.transform.position,world.Target));
+            if(targetMeters!=shownDistance){shownDistance=targetMeters;distanceCaption=targetMeters+" m";}
+            HudSkin.DrawCard(r);
+            Rect speedR=new Rect(r.x+pw*.045f,r.y+h*.014f,pw*.54f,h*.087f);
+            HudSkin.TextLabel(speedR,speedCaption,speedText,h*.068f,9);
+            HudSkin.TextLabel(new Rect(r.x+pw*.045f,r.y+h*.091f,pw*.54f,h*.032f),ui.Mph?"mph":"km/h",smallText,h*.023f,7);
+            HudSkin.Chip(new Rect(r.x+pw*.62f,r.y+h*.020f,pw*.29f,h*.083f),motor.GearLabel,true);
+            HudSkin.TextLabel(new Rect(r.x+pw*.60f,r.y+h*.100f,pw*.33f,h*.024f),"GEAR",smallText,h*.019f,7);
+            HudSkin.SectionLine(new Rect(r.x+pw*.08f,r.y+h*.127f,pw*.84f,1));
+            HudSkin.TextLabel(new Rect(r.x+pw*.04f,r.y+h*.133f,pw*.92f,h*.035f),stageCaption,text,h*.023f,7);
+            string instruction=Time.unscaledTime<noticeUntil?notice:!string.IsNullOrEmpty(world.ChallengeInstruction)?world.ChallengeInstruction:distanceCaption;
+            HudSkin.TextLabel(new Rect(r.x+pw*.04f,r.y+h*.167f,pw*.92f,h*.032f),instruction,centerText,h*.020f,7);
+            // Compact checkpoint cue uses the same original direction math.
             Vector3 goal=Vector3.ProjectOnPlane(world.Exit-motor.transform.position,Vector3.up),head=Vector3.ProjectOnPlane(cam.transform.forward,Vector3.up);
-            Rect cue=new Rect(safe.center.x-h*.11f,safe.y+h*.025f,h*.22f,h*.095f);HudSkin.DrawCard(cue);
-            Rect arrow=new Rect(cue.x+h*.012f,cue.y+h*.01f,h*.075f,h*.075f);var previous=GUI.matrix;
+            Rect cue=checkpointRect;HudSkin.DrawCard(cue);
+            Rect arrow=new Rect(cue.x+cue.width*.07f,cue.y+cue.height*.15f,cue.width*.29f,cue.height*.70f);var previous=GUI.matrix;
             if(goal.sqrMagnitude>.01f&&head.sqrMagnitude>.01f)GUIUtility.RotateAroundPivot(Vector3.SignedAngle(head,goal,Vector3.up),arrow.center);
-            GUI.Label(arrow,"▲",centerText);GUI.matrix=previous;
-            float actualDistance=Vector3.ProjectOnPlane(world.Target-motor.transform.position,Vector3.up).magnitude;
-            GUI.Label(new Rect(cue.x+h*.075f,cue.y+h*.014f,cue.width-h*.084f,h*.068f),Mathf.RoundToInt(actualDistance)+" m",centerText);
+            HudSkin.TextLabel(arrow,"▲",centerText,cue.height*.47f,7);GUI.matrix=previous;
+            Rect cueLabel=new Rect(cue.x+cue.width*.34f,cue.y+cue.height*.07f,cue.width*.61f,cue.height*.34f);
+            HudSkin.TextLabel(cueLabel,"NEXT",smallText,cue.height*.26f,6);
+            int flatDistance=Mathf.RoundToInt(Vector3.ProjectOnPlane(world.Target-motor.transform.position,Vector3.up).magnitude);
+            if(flatDistance!=shownFlatDistance){shownFlatDistance=flatDistance;flatDistanceCaption=flatDistance+" m";}
+            HudSkin.TextLabel(new Rect(cueLabel.x,cue.y+cue.height*.41f,cueLabel.width,cue.height*.43f),flatDistanceCaption,centerText,cue.height*.35f,7);
             if(wheelImage){var old=GUI.matrix;GUIUtility.RotateAroundPivot(wheelAngle,wheelRect.center);GUI.DrawTexture(wheelRect,wheelImage,ScaleMode.ScaleToFit,true);GUI.matrix=old;}
-            Pedal(gasRect,gas,22,"GAS",new Color(.27f,.65f,.47f));Pedal(brakeRect,brake,7,"BRAKE",new Color(.85f,.30f,.24f));
+            Pedal(gasRect,gas,22,"GAS",HudSkin.Gas);Pedal(brakeRect,brake,7,"BRAKE",HudSkin.Brake);
             float gw=gearRect.width/4;HudSkin.DrawCard(gearRect);for(int i=0;i<4;i++)if(Action(new Rect(gearRect.x+i*gw+2,gearRect.y+2,gw-4,gearRect.height-4),HudGearNames[i],motor.Gear==HudGears[i]))motor.SelectGear(HudGears[i]);
             if(ui.Icon(pauseRect,0,"Pause")){paused=true;ClearPointers();}
             // The old game's short press cycles; a 650ms hold restores this mode.
             if(Event.current.type==EventType.MouseDown&&cameraRect.Contains(Event.current.mousePosition))cameraHoldAt=Time.unscaledTime;
-            if(ui.Icon(cameraRect,1,"Camera")){
+            if(ui.Icon(cameraRect,1,"Camera",false,CameraBadges[Mathf.Clamp(camMode,0,4)],camMode+1)){
                 if(cameraHoldAt>=0&&Time.unscaledTime-cameraHoldAt>=.65f){gestures.ResetMode(camMode);cameraReady=false;notice="CAMERA RESET";noticeUntil=Time.unscaledTime+2;}
                 else {camMode=(camMode+1)%5;ApplyQuality(quality);}
                 cameraHoldAt=-1;
             }
             if(ui.Icon(rescueRect,2,"Rescue")){motor.RescueSky();ClearPointers();notice="CHECKPOINT";noticeUntil=Time.unscaledTime+2;}
-            if(ui.Icon(engineRect,3,"Engine",motor.EngineOn))motor.ToggleEngine();
-            if(ui.Icon(lightRect,4,"Lights",motor.LightsOn))motor.ToggleLights();
+            if(ui.Icon(engineRect,3,"Engine",motor.EngineOn,motor.EngineOn?"ENG ON":"ENG OFF"))motor.ToggleEngine();
+            if(ui.Icon(lightRect,4,"Lights",motor.LightsOn,motor.LightsOn?"LIGHT ON":"LIGHT OFF"))motor.ToggleLights();
             if(ui.Icon(hornRect,5,"Horn"))motor.Horn();
             if(wipers&&wipers.Available&&Action(wiperRect,wipers.Label,wipers.Mode!=2))wipers.Cycle();
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if(Action(new Rect(px,py+h*.205f,Mathf.Min(pw,h*.25f),h*.07f),"RADIO"))OpenRadio();
+            bool playing=PodcastGameRadio.Playing;if(Action(radioRect,playing?"RADIO  /  ON":"RADIO",playing))OpenRadio();
 #endif
-            if(SkyFriendsSession.DrawHud(new Rect(px,py+h*.285f,pw,h*.068f))){paused=true;onlineDetails=true;ClearPointers();}
+            if(SkyFriendsSession.Driving&&SkyFriendsSession.DrawHud(onlineRect)){paused=true;onlineDetails=true;ClearPointers();}
         }
         void OnGUI(){
             if(!motor||NativeUpdateGate.IsBlocked)return;Layout();
