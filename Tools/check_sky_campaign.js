@@ -35,3 +35,18 @@ for(let i=6;i<count;i++){let s=spec(i);minY=Math.min(minY,s.y);maxY=Math.max(max
 }
 assert(maxGrade<.43);assert(minRadius>5.9);assert(maxBridge<.32);assert(minWidth>=2.04);
 console.log(JSON.stringify({addedIslands:44,totalIslands:count,bridges:count-1,triangleSupportSamples:samples,minProjectedHalfWidthM:+minWidth.toFixed(3),tightestAnalyticTurnRadiusM:+minRadius.toFixed(2),maxAnalyticCenterGradePercent:+(maxGrade*100).toFixed(1),maxAnalyticBridgeGradePercent:+(maxBridge*100).toFixed(1),elevationRangeM:[+minY.toFixed(1),+maxY.toFixed(1)],scope:"geometric profile + triangle existence; Unity/device play test required"},null,2));
+
+let precisionGates=0,precisionTriangleChecks=0;
+for(let i=6;i<count;i++){
+ const kind=(i-6)%3,zs=kind===0?[54,64,74]:kind===1?[74,59]:[68];
+ for(let k=0;k<zs.length;k++){
+   const z=zs[k],x=roadX(i,z)+(kind===0?(k%2===0?1.2:-1.2):0);
+   precisionGates++;
+   for(const dx of [-1.65,0,1.65])for(const dz of [-1.35,0,1.35]){
+     assert(supported(i,x+dx,z+dz),`Precision gate lacks terrain on island ${i+1}`);
+     precisionTriangleChecks++;
+   }
+ }
+}
+assert.equal(precisionGates,89);assert.equal(precisionTriangleChecks,801);
+console.log(JSON.stringify({precisionGates,precisionTriangleChecks,scope:"geometry only; speed, reversing, parking hold and camera must be tested in Unity"},null,2));
