@@ -166,16 +166,16 @@ namespace AmiriOffroad.Native {
                     m.EnableKeyword("_EMISSION");lamps.Add(new LampSurface{Renderer=r,Slot=i,Kind=kind});
                 }
             }
-            // The dark original lens sits in front of bulb meshes. A dedicated
-            // inexpensive unlit copy of the exact rear bulb geometry guarantees
-            // visible red/white light even when URP strips emission variants.
+            // The inexpensive unlit lens shares the original bulb geometry
+            // and exact transform. Use render-depth bias rather than moving a
+            // lamp into the air; running, reverse and brake still differ.
             var lensMaterial=Resources.Load<Material>("Materials/RearLampLens");
             if(lensMaterial&&primary){
                 foreach(var r in primary.GetComponentsInChildren<MeshRenderer>(true)){
                     string name=r.name.ToLowerInvariant();int kind=name.Contains("taillight_lightback")?3:name.Contains("taillight_rear")?2:name.Contains("taillight_left2")||name.Contains("taillight_right2")?4:0;
                     var mf=r.GetComponent<MeshFilter>();if(kind==0||!mf||!mf.sharedMesh)continue;
                     var lens=new GameObject("Rear lens overlay");lens.transform.SetParent(r.transform,false);
-                    lens.transform.localPosition=r.transform.InverseTransformVector(-transform.forward*.115f);
+                    lens.transform.localPosition=Vector3.zero;
                     lens.AddComponent<MeshFilter>().sharedMesh=mf.sharedMesh;var lr=lens.AddComponent<MeshRenderer>();lr.sharedMaterial=lensMaterial;
                     lr.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;lr.receiveShadows=false;lr.enabled=false;
                     rearLens.Add(new LampSurface{Renderer=lr,Slot=0,Kind=kind});
@@ -196,7 +196,10 @@ namespace AmiriOffroad.Native {
             int step=Mathf.RoundToInt(Mathf.Clamp01(BodyWetness)*10);
             if(step==wetnessStep||tintBlock==null)return;wetnessStep=step;
             foreach(var p in paintedSurfaces){if(!p.Renderer)continue;p.Renderer.GetPropertyBlock(tintBlock,p.Slot);
-                tintBlock.SetFloat("_Smoothness",IsBMW?Mathf.Lerp(.78f,.90f,step/10f):Mathf.Lerp(.62f,.83f,step/10f));p.Renderer.SetPropertyBlock(tintBlock,p.Slot);tintBlock.Clear();}
+                // A wet body becomes modestly glossier, not a warped mirror.
+                tintBlock.SetFloat("_Smoothness",IsBMW?Mathf.Lerp(.44f,.58f,step/10f):Mathf.Lerp(.39f,.54f,step/10f));
+                tintBlock.SetFloat("_BumpScale",0);tintBlock.SetFloat("_Parallax",0);tintBlock.SetFloat("_DetailNormalMapScale",0);
+                p.Renderer.SetPropertyBlock(tintBlock,p.Slot);tintBlock.Clear();}
         }
         public void ToggleLights(){LightsOn=!LightsOn;UpdateLamps();}
         void UpdateLamps(){
