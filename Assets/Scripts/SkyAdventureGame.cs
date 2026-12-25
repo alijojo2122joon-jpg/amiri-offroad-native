@@ -8,7 +8,7 @@ namespace AmiriOffroad.Native {
         SkyAdventureWorld world;SkyCloudSea cloud;VehicleMotor motor;Camera cam;IslandEnvironment environment;
         DrivingUI ui;CameraGestures gestures;Texture2D wheelImage;GUIStyle title,text,centerText;
         int stage=-1,camMode,quality=1,steerFinger=-1,gasFinger=-1,brakeFinger=-1,fastWindows;
-        bool paused,finished,settings;float wheelAngle,lastAngle,gas,brake,fps,frameAverage=1f/60f,qualityAt,noticeUntil;
+        EquipmentGaragePanel garage;bool paused,finished,settings;float wheelAngle,lastAngle,gas,brake,fps,frameAverage=1f/60f,qualityAt,noticeUntil;
         string notice="";
         Vector3 lastCarPosition;
         float followHeading,legacyOrbit,cameraHoldAt=-1;
@@ -47,6 +47,7 @@ namespace AmiriOffroad.Native {
         void ApplySettings(){if(ui==null)return;AudioListener.volume=ui.Sound?ui.Volume:0;PodcastGameRadio.SetVolume(AudioListener.volume);Application.targetFrameRate=ui.FrameCap;if(environment){environment.HourChoice=ui.Hour;PlayerPrefs.SetInt("amiri.sky.hour",ui.Hour);}}
         void ShowStage(){if(environment){environment.SetSkyCanyon(world.RedCanyon);environment.SetSkyWeather(world.StageWeather);}notice=world.StageName+"  •  "+(stage+1)+"/"+world.StageCount;noticeUntil=Time.unscaledTime+3;}
         void ReturnToMenu(){
+            if(garage!=null){garage.Dispose();garage=null;}
             SkyFriendsSession.Close();
             PodcastGameRadio.Suspend();
             if(gestures!=null)gestures.Save();enabled=false;if(cam)cam.enabled=false;if(motor)motor.InputSuspended=true;
@@ -190,8 +191,9 @@ namespace AmiriOffroad.Native {
             SkyFriendsSession.DrawHud(new Rect(px,py+h*.285f,pw,h*.068f));
         }
         void OnGUI(){
-            if(!motor||NativeUpdateGate.IsBlocked)return;Layout();Rect safe=DrivingUI.SafeRect();float h=safe.height,w=safe.width;Styles(h);
-            if(settings){if(ui.Page==DrivingUI.Panel.Settings)ui.SettingsMenu(q=>ApplyQuality(q<0?1:q),ApplySettings);else if(ui.Page==DrivingUI.Panel.Layout)ui.LayoutMenu();else if(ui.Page==DrivingUI.Panel.Environment)ui.EnvironmentMenu(ApplySettings);else{settings=false;ui.Page=DrivingUI.Panel.Drive;}return;}
+            if(!motor||NativeUpdateGate.IsBlocked)return;Layout();
+            if(garage!=null){if(garage.Draw()){garage.Dispose();garage=null;}return;}Rect safe=DrivingUI.SafeRect();float h=safe.height,w=safe.width;Styles(h);
+            if(settings){if(ui.Page==DrivingUI.Panel.Settings)ui.SettingsMenu(q=>ApplyQuality(q<0?1:q),ApplySettings,()=>garage=new EquipmentGaragePanel(motor));else if(ui.Page==DrivingUI.Panel.Layout)ui.LayoutMenu();else if(ui.Page==DrivingUI.Panel.Environment)ui.EnvironmentMenu(ApplySettings);else{settings=false;ui.Page=DrivingUI.Panel.Drive;}return;}
             if(!paused&&!finished){DrawHud();return;}
             HudSkin.Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.025f,.05f,.055f,.60f));
             float pw=Mathf.Min(w*.6f,h*1.05f),x=safe.center.x-pw*.5f,y=safe.y;
@@ -200,8 +202,9 @@ namespace AmiriOffroad.Native {
             if(Action(new Rect(x+pw*.12f,y+h*.37f,pw*.76f,h*.12f),finished?"NEW JOURNEY":"CONTINUE",true)){
                 if(finished){world.ResetStage(0);stage=0;motor.RescueSky(false);finished=false;ShowStage();}paused=false;ClearPointers();return;}
             if(!finished&&Action(new Rect(x+pw*.12f,y+h*.51f,pw*.76f,h*.105f),"RESTART STAGE")){world.ResetStage(stage);motor.RescueSky(false);paused=false;ClearPointers();ShowStage();return;}
-            if(!finished&&Action(new Rect(x+pw*.12f,y+h*.635f,pw*.36f,h*.105f),"SETTINGS")){settings=true;ui.OpenSettings(DrivingUI.Panel.Drive);return;}
-            if(Action(new Rect(x+pw*(finished?.12f:.52f),y+h*.635f,pw*(finished?.76f:.36f),h*.105f),"MAIN MENU"))ReturnToMenu();
+            if(!finished&&Action(new Rect(x+pw*.09f,y+h*.635f,pw*.26f,h*.105f),"SETTINGS")){settings=true;ui.OpenSettings(DrivingUI.Panel.Drive);return;}
+            if(!finished&&Action(new Rect(x+pw*.37f,y+h*.635f,pw*.26f,h*.105f),"GARAGE")){garage=new EquipmentGaragePanel(motor);return;}
+            if(Action(new Rect(x+pw*(finished?.12f:.65f),y+h*.635f,pw*(finished?.76f:.26f),h*.105f),"MAIN MENU"))ReturnToMenu();
         }
     }
 }
