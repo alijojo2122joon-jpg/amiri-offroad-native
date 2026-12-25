@@ -2,7 +2,7 @@ using UnityEngine;
 namespace AmiriOffroad.Native {
     // Sky Journey is the only playable world. The original island is preserved in earlier source revisions only.
     public sealed class WorldModeMenu : MonoBehaviour {
-        Camera backdrop;GUIStyle title,sub,action,active;bool friends;
+        Camera backdrop;GUIStyle title,sub,action,active;bool friends;EquipmentGaragePanel garage;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot(){NativeUpdateGate.CheckThenLaunch(Open);}
         public static void Open(){if(!FindAnyObjectByType<WorldModeMenu>())new GameObject("Amiri world selection").AddComponent<WorldModeMenu>();}
@@ -12,8 +12,10 @@ namespace AmiriOffroad.Native {
             enabled=false;if(backdrop)backdrop.enabled=false;Destroy(gameObject);
             new GameObject("Amiri Sky Journey").AddComponent<SkyAdventureGame>();
         }
+        void OnDestroy(){if(garage!=null)garage.Dispose();}
         void OnGUI(){
             if(NativeUpdateGate.IsBlocked)return;
+            if(garage!=null){if(garage.Draw()){garage.Dispose();garage=null;}return;}
             if(friends){SkyFriendsSession.Open().DrawRoom(()=>Choose(false),()=>friends=false);return;}
             Rect safe=DrivingUI.SafeRect();float w=safe.width,h=safe.height;
             if(title==null){title=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Text}};sub=new GUIStyle(GUI.skin.label){wordWrap=true,alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Muted}};action=new GUIStyle(HudSkin.Button()){alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};active=new GUIStyle(HudSkin.Button(true)){alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};}
@@ -27,13 +29,14 @@ namespace AmiriOffroad.Native {
                 if(BMWVehiclePack.Available)BMWVehiclePack.Select(!BMWVehiclePack.Selected);else BMWVehiclePack.BeginImport();
             }
             GUI.enabled=enabledBefore;
-            if(!string.IsNullOrEmpty(BMWVehiclePack.Status))GUI.Label(new Rect(x+pw*.06f,y+h*.858f,pw*.88f,h*.055f),BMWVehiclePack.Status,sub);
+            if(!string.IsNullOrEmpty(BMWVehiclePack.Status))GUI.Label(new Rect(x+pw*.06f,y+h*.881f,pw*.88f,h*.055f),BMWVehiclePack.Status,sub);
             int saved=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.stage",0),0,SkyStageLayout.Count-1);
             active.fontSize=action.fontSize;
             if(GUI.Button(new Rect(x+pw*.14f,y+h*.365f,pw*.72f,h*.15f),saved>0?"CONTINUE SKY JOURNEY  •  STAGE "+(saved+1):"START SKY JOURNEY",active)){Choose(false);return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.54f,pw*.72f,h*.12f),"RESTART JOURNEY",action)){Choose(true);return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.675f,pw*.72f,h*.09f),"PLAY WITH FRIENDS",action)){friends=true;return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.78f,pw*.72f,h*.075f),"EXIT",action))Application.Quit();
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.53f,pw*.72f,h*.085f),"RESTART JOURNEY",action)){Choose(true);return;}
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.63f,pw*.72f,h*.075f),"PLAY WITH FRIENDS",action)){friends=true;return;}
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.72f,pw*.72f,h*.075f),"GARAGE",action)){garage=new EquipmentGaragePanel();return;}
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.81f,pw*.72f,h*.06f),"EXIT",action))Application.Quit();
         }
     }
 }
