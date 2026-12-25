@@ -73,15 +73,47 @@ namespace AmiriOffroad.Native {
                 foreach(var c in Leaf)Crown(c,new Vector3(0,4.3f,0),new Vector3(2.5f,1.9f,2.5f),6,1.65f,ref r,p,scale,yaw,k,shade);
             }
         }
-        // From the original Red Canyon's bare trunk and five broken branches.
+        // Weather-beaten Red Canyon tree: continuous trunk and genuinely
+        // rooted forked limbs, not disconnected silhouette poles.
         void DeadTree(Vector3 p,float scale,float yaw,float shade){
-            Tube(Vector3.zero,new Vector3(0,4.4f,0),.30f,.14f,p,scale,yaw,1,shade*.78f);
-            Vector3[] centers={new(.9f,3.3f,.2f),new(-.8f,3f,-.3f),new(.3f,4f,-.7f),new(-.2f,4.3f,.6f),new(1.4f,4f,.3f)};
-            Vector3[] angles={new(0,0,-.9f),new(0,0,.85f),new(.9f,0,0),new(-.8f,0,.3f),new(0,0,-.3f)};
-            float[] lengths={1.8f,1.6f,1.4f,1.2f,.9f};
-            for(int i=0;i<5;i++){
-                Vector3 d=Quaternion.Euler(angles[i]*Mathf.Rad2Deg)*Vector3.up*(lengths[i]*.5f);
-                Tube(centers[i]-d,centers[i]+d,.09f,.04f,p,scale,yaw,1,shade*.65f);
+            int first=Vertices.Count;
+            uint seed=unchecked((uint)(1937+Mathf.RoundToInt(shade*7381f)));
+            float phase=Rand(ref seed)*Mathf.PI*2f;
+            Vector3 wind=new Vector3(Mathf.Cos(phase),0,Mathf.Sin(phase));
+            Vector3 cross=new Vector3(-wind.z,0,wind.x);
+            // Keep the old trunk location/radius and physical height. Small
+            // upper bends preserve the conservative centred collision capsule.
+            Vector3 a=Vector3.zero,b=Vector3.up*1.72f;
+            Vector3 c=Vector3.up*3.02f+wind*.075f;
+            Vector3 d=Vector3.up*4.4f+wind*.15f+cross*.043f;
+            Tube(a,b,.30f,.255f,p,scale,yaw,1,shade*.94f);
+            Tube(Vector3.Lerp(b,a,.035f),c,.255f,.18f,p,scale,yaw,1,shade*.92f);
+            Tube(Vector3.Lerp(c,b,.045f),d,.18f,.052f,p,scale,yaw,1,shade*.86f);
+            for(int j=0;j<3;j++){
+                // Alternating off-axis limbs sprout from exact points on the
+                // trunk centreline. Overlap each seam to hide open tube ends.
+                Vector3 root=j==0?Vector3.Lerp(b,c,.34f+.10f*Rand(ref seed)):j==1?Vector3.Lerp(b,c,.72f+.14f*Rand(ref seed)):Vector3.Lerp(c,d,.12f+.10f*Rand(ref seed));
+                float angle=phase+j*2.27f+(Rand(ref seed)-.5f)*.42f;
+                Vector3 dir=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));
+                float span=(j==0?1.18f:j==1?1.02f:.73f)*Mathf.Lerp(.87f,1.04f,Rand(ref seed));
+                float rise=(j==0?.99f:j==1?.87f:.77f)+Rand(ref seed)*.19f;
+                Vector3 elbow=root+dir*(span*.51f)+Vector3.up*(.30f+.14f*Rand(ref seed));
+                Vector3 tip=root+dir*span+Vector3.up*rise;
+                Tube(root,elbow,j==0?.13f:.105f,.066f,p,scale,yaw,1,shade*.88f);
+                Vector3 bend=Vector3.Lerp(elbow,root,.09f);
+                Tube(bend,tip,.070f,.023f,p,scale,yaw,1,shade*.84f);
+                if(j<2){
+                    float forkAngle=angle+(j==0?.88f:-.98f)+(Rand(ref seed)-.5f)*.24f;
+                    Vector3 branch=new Vector3(Mathf.Cos(forkAngle),0,Mathf.Sin(forkAngle));
+                    Vector3 fork=elbow+branch*(span*.39f)+Vector3.up*(.43f+.12f*Rand(ref seed));
+                    Tube(Vector3.Lerp(elbow,root,.06f),fork,.055f,.014f,p,scale,yaw,1,shade*.80f);
+                }
+            }
+            // Muted warm bark with a faint weathered grain, preserving the
+            // existing bark atlas and non-foliage alpha (no extra draw).
+            for(int i=first;i<Colors.Count;i++){
+                Color bark=Colors[i];float grain=.93f+.07f*Mathf.Sin(((i-first)%7)%6*2.13f+phase);
+                Colors[i]=new Color(bark.r*grain*1.03f,bark.g*grain*.94f,bark.b*grain*.84f,0);
             }
         }
         // Curving coastal palm, 170 vertices / 100 triangles including crown.
