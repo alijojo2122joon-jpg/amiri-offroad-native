@@ -156,10 +156,11 @@ namespace AmiriOffroad.Native {
                     Beam(b,inner,outer,.18f,beam);Beam(b,wall,outer,.14f,beam);
                 }
                 // A few low broken posts emphasize the exposed outer edge.
-                // No continuous visual safety barrier or invisible collider.
+                // Only the exact visible post has contact, not the deck or empty edge.
                 if(j%13==6){
                     Vector3 bottom=new Vector3(x0+(stage==3?-1:1)*(w.HalfWidth+.09f),h0-.14f,z0);
                     Beam(b,bottom,bottom+Vector3.up*.62f,.075f,beam);
+                    SkyScenicCollision.Box(parent,bottom+Vector3.up*.31f,new Vector3(.10f,.62f,.10f));
                 }
             }
             b.BuildMesh(parent,"Exposed ancient timber cliff walk",terrain,owned);
