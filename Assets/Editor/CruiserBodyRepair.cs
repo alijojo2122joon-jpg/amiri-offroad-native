@@ -40,7 +40,8 @@ namespace AmiriOffroad.Native.Editor {
                 if(n.Contains("flakka")&&n.Contains("material")&&n.Contains("32"))repair+=RepairDoorNormals(f,frame);
                 bool housing=n.Contains("flakka")&&n.Contains("17")&&n.Contains("ligh_");
                 bool lens=n.Contains("flakka")&&n.Contains("18")&&n.Contains("glass_tail_light");
-                if(housing||lens)seated+=SeatCenterBrake(f,frame,out int sections);
+                int sections=0;
+                if(housing||lens)seated+=SeatCenterBrake(f,frame,out sections);
                 else continue;
                 split+=sections;
             }
