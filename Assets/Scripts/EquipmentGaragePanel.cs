@@ -19,7 +19,7 @@ namespace AmiriOffroad.Native {
             live=motor;BMWVehiclePack.PickVehicle(out GameObject chosen,out _);
             if(live&&(!live.IsBMW))chosen=Resources.Load<GameObject>("CarModels/CruiserMid");
             bmw=live?live.IsBMW:BMWVehiclePack.IsBMW(chosen);config=new GarageEquipmentConfig(bmw);tuning=live?live.Tuning:new CarTuning();
-            root=new GameObject("Garage rotating preview");root.transform.position=new Vector3(0,-8000,0);
+            root=new GameObject("Garage rotating preview");root.transform.position=new Vector3(10000,100,10000);
             if(chosen){
                 model=UnityEngine.Object.Instantiate(chosen,root.transform);model.SetActive(true);
                 Renderer fr=null,rr=null;
