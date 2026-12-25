@@ -368,7 +368,7 @@ namespace AmiriOffroad.Native {
                 if(Sky){
                     if(Sky.TryMud(wc.x,wc.z,out mudDepth,out _,out stoneMix)&&mudDepth>.035f){
                         surface=IslandTerrainPhysics.Surface.Mud;SurfaceName="Mud";
-                        Sky.PressMud(wi,wc.x,wc.z,load/staticLoad,dt);
+                        Sky.PressMud(wi,wc.x,wc.z,load/staticLoad,dt,w.at.x>=0?1:2);
                     }else Sky.ReleaseMudWheel(wi);
                 }
                 float pressure=Tuning!=null?Tuning.Pressure:1;
