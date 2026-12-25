@@ -58,13 +58,20 @@ namespace AmiriOffroad.Native {
         void OnApplicationPause(bool pause){if(pause)PodcastGameRadio.Suspend();}
         void OpenRadio(){paused=true;ClearPointers();PodcastGameRadio.Open();}
         void Layout(){
-            Rect safe=DrivingUI.SafeRect();float w=safe.width,h=safe.height,m=h*.032f,k=h*.09f,pw=h*.12f,ph=h*.28f;
+            Rect safe=DrivingUI.SafeRect();float w=safe.width,h=safe.height,m=h*.032f,k=h*.09f;
             Rect R(float x,float y,float sw,float sh)=>new Rect(safe.x+x,safe.y+y,sw,sh);
-            wheelRect=ui.Control("Steering",R(m,h-h*.38f-m,h*.38f,h*.38f));
-            gasRect=ui.Control("Gas",R(w-pw-m,h-ph-m,pw,ph));brakeRect=ui.Control("Brake",R(w-2.18f*pw-m,h-ph*.82f-m,pw,ph*.82f));
-            gearRect=ui.Control("Gear",R(w-2.45f*pw-m,h-ph-m-h*.095f,2.45f*pw,h*.075f));
+            ui.BeginControls();
+            float wheelSize=Mathf.Min(h*.38f,w*.37f);
+            wheelRect=ui.Control("Steering",R(m,h-wheelSize-m,wheelSize,wheelSize));
+            float gw=h*.145f*ui.GasScale,bw=h*.145f*ui.BrakeScale,gh=h*.31f*ui.GasScale,bh=h*.26f*ui.BrakeScale,gap=h*.022f;
+            float space=Mathf.Max(1f,w-wheelSize-4*m-gap),fit=Mathf.Min(1,space/Mathf.Max(1f,gw+bw));gw*=fit;bw*=fit;
+            float group=gw+bw+gap,maxHeight=Mathf.Max(gh,bh),oldPw=h*.12f,oldPh=h*.28f;
+            gasRect=ui.Control("Gas",R(w-gw-m,h-gh-m,gw,gh),R(w-oldPw-m,h-oldPh-m,oldPw,oldPh));
+            brakeRect=ui.Control("Brake",R(w-group-m,h-bh-m,bw,bh),R(w-2.18f*oldPw-m,h-oldPh*.82f-m,oldPw,oldPh*.82f));
+            gearRect=ui.Control("Gear",R(w-group-m,h-maxHeight-m-h*.095f,group,h*.075f),R(w-2.45f*oldPw-m,h-oldPh-m-h*.095f,2.45f*oldPw,h*.075f));
             pauseRect=ui.Control("Pause",R(w-k-m,m,k,k));cameraRect=ui.Control("Camera",R(w-2.2f*k-m,m,k,k));rescueRect=ui.Control("Rescue",R(w-3.4f*k-m,m,k,k));
             lightRect=ui.Control("Lights",R(w-k-m,m+k*1.2f,k,k));engineRect=ui.Control("Engine",R(w-2.2f*k-m,m+k*1.2f,k,k));hornRect=ui.Control("Horn",R(w-3.4f*k-m,m+k*1.2f,k,k));
+            ui.EndControls();
         }
         float Angle(Vector2 p)=>Mathf.Atan2(p.y-wheelRect.center.y,p.x-wheelRect.center.x)*Mathf.Rad2Deg;
         void Pointer(int id,Vector2 p,bool begin,bool end){
