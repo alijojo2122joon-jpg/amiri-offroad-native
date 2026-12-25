@@ -2,7 +2,7 @@ using UnityEngine;
 namespace AmiriOffroad.Native {
     // Sky Journey is the only playable world. The original island is preserved in earlier source revisions only.
     public sealed class WorldModeMenu : MonoBehaviour {
-        Camera backdrop;GUIStyle title,sub,action,active;
+        Camera backdrop;GUIStyle title,sub,action,active;bool friends;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot(){NativeUpdateGate.CheckThenLaunch(Open);}
         public static void Open(){if(!FindAnyObjectByType<WorldModeMenu>())new GameObject("Amiri world selection").AddComponent<WorldModeMenu>();}
@@ -14,6 +14,7 @@ namespace AmiriOffroad.Native {
         }
         void OnGUI(){
             if(NativeUpdateGate.IsBlocked)return;
+            if(friends){SkyFriendsSession.Open().DrawRoom(()=>Choose(false),()=>friends=false);return;}
             Rect safe=DrivingUI.SafeRect();float w=safe.width,h=safe.height;
             if(title==null){title=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Text}};sub=new GUIStyle(GUI.skin.label){wordWrap=true,alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Muted}};action=new GUIStyle(HudSkin.Button()){alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};active=new GUIStyle(HudSkin.Button(true)){alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};}
             title.fontSize=Mathf.RoundToInt(h*.066f);sub.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.029f));action.fontSize=Mathf.Max(14,Mathf.RoundToInt(h*.033f));
@@ -27,11 +28,12 @@ namespace AmiriOffroad.Native {
             }
             GUI.enabled=enabledBefore;
             if(!string.IsNullOrEmpty(BMWVehiclePack.Status))GUI.Label(new Rect(x+pw*.06f,y+h*.858f,pw*.88f,h*.055f),BMWVehiclePack.Status,sub);
-            int saved=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.stage",0),0,2);
+            int saved=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.stage",0),0,SkyStageLayout.Count-1);
             active.fontSize=action.fontSize;
             if(GUI.Button(new Rect(x+pw*.14f,y+h*.365f,pw*.72f,h*.15f),saved>0?"CONTINUE SKY JOURNEY  •  STAGE "+(saved+1):"START SKY JOURNEY",active)){Choose(false);return;}
             if(GUI.Button(new Rect(x+pw*.14f,y+h*.54f,pw*.72f,h*.12f),"RESTART JOURNEY",action)){Choose(true);return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.68f,pw*.72f,h*.12f),"EXIT",action))Application.Quit();
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.675f,pw*.72f,h*.09f),"PLAY WITH FRIENDS",action)){friends=true;return;}
+            if(GUI.Button(new Rect(x+pw*.14f,y+h*.78f,pw*.72f,h*.075f),"EXIT",action))Application.Quit();
         }
     }
 }
