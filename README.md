@@ -2,6 +2,12 @@
 
 This branch is for development only. Build 21 remains the public test release. Do not enable the mandatory update feed from this candidate.
 
+## Integrated candidate scope
+
+- 50 streamed stages, 49 traversable bridge connectors, 44 new deterministic destinations; original six retained. The offline reference test `node Tools/check_sky_campaign.js` covers 88,836 route and shoulder samples. This is a mathematical reference, not a Unity playtest.
+- Invite-only Internet co-drive pilot with 2–4 total players, Relay join codes, remote vehicle interpolation and independent offline saves. See [README-ONLINE.md](README-ONLINE.md) for project linking, package restore and two-device test instructions. No live rooms have been provisioned and no paid billing enabled. The online pilot uses the Cruiser for all players.
+- The public release remains Build 21. The next step is Unity compile, Play Mode, then independent test APK and real device/network testing.
+
 ## Open and build on your laptop
 
 - Use Unity Hub and Unity 6 LTS matching ProjectSettings/ProjectVersion.txt (6000.0.87f1). Android Build Support, Android SDK & NDK Tools, and OpenJDK are required for Android; Play Mode needs the editor and imported URP packages.
