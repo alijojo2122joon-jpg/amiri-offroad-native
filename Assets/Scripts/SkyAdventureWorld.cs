@@ -22,6 +22,7 @@ namespace AmiriOffroad.Native {
         Material terrainSource,roadSource,landMaterial,deckMaterial,stoneMaterial,crystalMaterial,timberMaterial,snowVolumeMaterial,weatherParticleMaterial;
         bool initialized;
         int bridgePhase,checkpointPhase;float precisionHold;
+        bool driverKnown;Vector3 lastDriver;
         public int StageCount=>Count;
         public static bool IsRedCanyon(int stage)=>stage>=6&&stage<=15;
         public bool RedCanyon=>IsRedCanyon(CurrentStage);
@@ -76,10 +77,32 @@ namespace AmiriOffroad.Native {
         }
         public Vector3 Exit {
             get {
-                if(checkpointPhase<CheckpointCount(CurrentStage))return CheckpointPoint(CurrentStage,checkpointPhase);
-                if(CurrentStage<Count-1)return Point(CurrentStage+1,CenterZ(CurrentStage+1)-Gate+7f);
-                return Point(CurrentStage,CenterZ(CurrentStage)+68f);
+                if(checkpointPhase<CheckpointCount(CurrentStage))return GuideTo(CheckpointPoint(CurrentStage,checkpointPhase));
+                if(CurrentStage<Count-1){
+                    float start=CenterZ(CurrentStage)+Gate,end=CenterZ(CurrentStage+1)-Gate;
+                    if(bridgePhase==0)return GuideTo(BridgePoint(CurrentStage,start+8f));
+                    if(bridgePhase==1)return GuideTo(BridgePoint(CurrentStage,(start+end)*.5f));
+                    if(bridgePhase==2)return GuideTo(BridgePoint(CurrentStage,end-8f));
+                    return GuideTo(Point(CurrentStage+1,end+8f));
+                }
+                return GuideTo(Point(CurrentStage,CenterZ(CurrentStage)+68f));
             }
+        }
+        // Use intermediate points on the actual lane instead of an arrow through
+        // a mountain or the abyss. The exact checkpoint remains the final target.
+        Vector3 GuideTo(Vector3 target){
+            if(!driverKnown||Mathf.Abs(target.z-lastDriver.z)<=10f)return target;
+            float z=Mathf.MoveTowards(lastDriver.z,target.z,10f);
+            int i=CurrentStage;
+            if(i<Count-1&&z>=CenterZ(i)+Gate&&z<=CenterZ(i+1)-Gate)return BridgePoint(i,z);
+            if(i<Count-1&&z>CenterZ(i+1)-Gate)return Point(i+1,z);
+            return Point(i,z);
+        }
+        static float BridgeCurve(int i)=>SkyStageLayout.Added(i)?SkyStageLayout.BridgeCurve(i):i==0?1.9f:i==1?-2.3f:i%2==0?2.8f:-3.1f;
+        Vector3 BridgePoint(int i,float z){
+            float u=Mathf.Clamp01((z-CenterZ(i)-Gate)/(300f-2f*Gate));
+            float wave=Mathf.Sin(Mathf.PI*u);wave*=wave;
+            return new Vector3(BridgeCurve(i)*wave,Mathf.Lerp(Y[i]+Rise[i],Y[i+1],u)+1.4f*wave,z);
         }
         static float CenterZ(int i)=>i*300f;
         // Add authored driving-school maneuvers after the original route gates,
@@ -106,9 +129,13 @@ namespace AmiriOffroad.Native {
         public string ChallengeInstruction {
             get {
                 int step=checkpointPhase-TrailGateCount(CurrentStage);
-                if(step<0||checkpointPhase>=CheckpointCount(CurrentStage))return "";
+                if(step<0)return "FOLLOW TRAIL - CHECKPOINT "+(checkpointPhase+1)+"/"+TrailGateCount(CurrentStage);
+                if(checkpointPhase>=CheckpointCount(CurrentStage))return CurrentStage==Count-1?"FOLLOW TRAIL TO FINISH":"FOLLOW BRIDGE TO STAGE "+(CurrentStage+2);
+                // The actual bridge remains available to turn back if a precision
+                // gate was missed. Do not silently send the player onto a dead end.
+                bool beyond=driverKnown&&lastDriver.z>CenterZ(CurrentStage)+Gate+5f;
                 int kind=PrecisionKind(CurrentStage);
-                return kind==0?"SLOW SLALOM "+(step+1)+"/3":kind==1?(step==0?"DRIVE TO FAR GATE":"REVERSE TO BLUE GATE"):"PARK AND HOLD";
+                return (beyond?"RETURN - ":"")+(kind==0?"SLOW SLALOM "+(step+1)+"/3":kind==1?(step==0?"DRIVE TO FAR GATE":"REVERSE TO BLUE GATE"):"PARK AND HOLD");
             }
         }
         bool PrecisionPassed(Vector3 player,VehicleMotor vehicle,Vector3 cp){
@@ -328,7 +355,7 @@ namespace AmiriOffroad.Native {
         // On normal progression, the following world is prepared on approach.
         public void ResetStage(int index){
             if(!initialized)return;
-            CurrentStage=Mathf.Clamp(index,0,Count-1);bridgePhase=0;checkpointPhase=0;precisionHold=0;Completed=false;
+            CurrentStage=Mathf.Clamp(index,0,Count-1);bridgePhase=0;checkpointPhase=0;precisionHold=0;driverKnown=false;Completed=false;
             // Dispose unrelated islands before creating a reset destination, so
             // a long campaign can never accumulate a third loaded cap.
             RetireUnused(false);
@@ -340,43 +367,79 @@ namespace AmiriOffroad.Native {
             for(int i=0;i<Count-1;i++)
                 if(bridges[i]!=null&&(!keepNext||i!=CurrentStage)){bridges[i].Dispose();bridges[i]=null;}
         }
+        bool OnLane(int i,Vector3 p,float allowance){
+            return islands[i]!=null&&Mathf.Abs(p.x-RoadX(i,p.z))<=TrailWidth(i,p.z)+allowance
+                &&islands[i].Sample(p.x,p.z,out float ground,out _)&&Mathf.Abs(p.y-ground)<6f;
+        }
+        // Interpolate only short frame-to-frame motions, never a reset or a
+        // multiplayer teleport. Thin gates must be crossed even on a slow device.
+        void TrailGateAt(Vector3 player){
+            int i=CurrentStage;
+            while(checkpointPhase<TrailGateCount(i)){
+                Vector3 cp=CheckpointPoint(i,checkpointPhase);
+                if(Mathf.Abs(player.z-cp.z)>=6.5f||!OnLane(i,player,1.25f))break;
+                checkpointPhase++;precisionHold=0;
+            }
+            // Ordinary flags guide the driver; they must not create a hidden
+            // progression lock. A driver who reaches the supported northern apron
+            // may begin its precision task even if a standard flag was missed.
+            if(checkpointPhase<TrailGateCount(i)&&PrecisionCount(i)>0
+                &&player.z>=CenterZ(i)+49f&&player.z<=CenterZ(i)+Gate&&OnLane(i,player,1.25f)){
+                checkpointPhase=TrailGateCount(i);precisionHold=0;
+            }
+        }
+        void BridgeGateAt(Bridge b,Vector3 player){
+            if(player.z<b.Start-5f){bridgePhase=0;return;}
+            if(!b.Sample(player.x,player.z,out float dh,out _)||Mathf.Abs(player.y-dh)>=7f)return;
+            float mid=(b.Start+b.End)*.5f;
+            if(bridgePhase==0&&player.z<=b.Start+18f){
+                bridgePhase=1;
+                if(PrecisionCount(CurrentStage)==0)checkpointPhase=TrailGateCount(CurrentStage);
+            }
+            if(bridgePhase==1&&player.z>=mid-7f&&player.z<=mid+12f)bridgePhase=2;
+            if(bridgePhase==2&&player.z>=b.End-14f)bridgePhase=3;
+        }
         public void Tick(Vector3 player,VehicleMotor vehicle=null){
             if(!initialized)return;
             SyncAppearance();
             if(Completed)return;
-            if(checkpointPhase<CheckpointCount(CurrentStage)){
-                Vector3 cp=CheckpointPoint(CurrentStage,checkpointPhase);
-                bool passed=checkpointPhase>=TrailGateCount(CurrentStage)?PrecisionPassed(player,vehicle,cp):
-                    Mathf.Abs(player.z-cp.z)<6.5f&&Mathf.Abs(player.x-cp.x)<(SkyStageLayout.Added(CurrentStage)?TrailWidth(CurrentStage,cp.z):RoadWidth[CurrentStage])+1.25f
-                    &&islands[CurrentStage].Sample(player.x,player.z,out float ch,out _)&&Mathf.Abs(player.y-ch)<6f;
-                if(passed){checkpointPhase++;precisionHold=0;}
+            Vector3 previous=lastDriver;
+            int steps=1;
+            if(driverKnown&&Vector3.Distance(previous,player)<=25f)steps=Mathf.Max(1,Mathf.CeilToInt(Vector3.Distance(previous,player)/1.5f));
+            else previous=player;
+            lastDriver=player;driverKnown=true;
+            int i=CurrentStage;
+            if(i<Count-1&&player.z>CenterZ(i)-34f){EnsureBridge(i);EnsureIsland(i+1);}
+            // Sweep ordinary gates only. Actual signed speed, alignment, wheel
+            // contact and parking hold are still required for every precision gate.
+            for(int k=1;k<=steps;k++)TrailGateAt(Vector3.Lerp(previous,player,k/(float)steps));
+            if(checkpointPhase>=TrailGateCount(i)&&checkpointPhase<CheckpointCount(i)){
+                Vector3 cp=CheckpointPoint(i,checkpointPhase);
+                if(PrecisionPassed(player,vehicle,cp)){checkpointPhase++;precisionHold=0;}
             }
-            if(CurrentStage==Count-1){
-                if(checkpointPhase<CheckpointCount(CurrentStage))return;
-                Vector3 goal=Exit;
-                if(Mathf.Abs(player.z-goal.z)<7f&&Mathf.Abs(player.x-goal.x)<RoadWidth[CurrentStage]+1.5f
-                    &&islands[CurrentStage].Sample(player.x,player.z,out float h,out _)&&Mathf.Abs(player.y-h)<6f)Completed=true;
+            if(i==Count-1){
+                if(checkpointPhase<CheckpointCount(i))return;
+                Vector3 goal=Point(i,CenterZ(i)+68f);
+                for(int k=1;k<=steps;k++){
+                    Vector3 p=Vector3.Lerp(previous,player,k/(float)steps);
+                    if(Mathf.Abs(p.z-goal.z)<7f&&OnLane(i,p,1.5f)){Completed=true;break;}
+                }
                 return;
             }
-            int i=CurrentStage;
-            if(player.z>CenterZ(i)-34f){EnsureBridge(i);EnsureIsland(i+1);}
-            Bridge b=bridges[i];
-            if(b==null||checkpointPhase<CheckpointCount(CurrentStage))return;
-            float mid=(b.Start+b.End)*.5f;
-            bool onDeck=b.Sample(player.x,player.z,out float dh,out _)&&Mathf.Abs(player.y-dh)<7f;
-            if(player.z<b.Start-5f)bridgePhase=0;
-            if(onDeck){
-                // Need to traverse the whole bridge at consecutive gate regions:
-                // teleporting to a new island or falling beneath the deck cannot advance.
-                if(bridgePhase==0&&player.z<b.Start+18f)bridgePhase=1;
-                if(bridgePhase==1&&player.z>=mid-7f&&player.z<=mid+12f)bridgePhase=2;
-                if(bridgePhase==2&&player.z>=b.End-14f)bridgePhase=3;
-            }
-            if(bridgePhase==3&&player.z>=b.End+4f&&player.z<=b.End+24f
-                &&Mathf.Abs(player.x-RoadX(i+1,player.z))<RoadWidth[i+1]+1.6f
-                &&islands[i+1]!=null&&islands[i+1].Sample(player.x,player.z,out float ah,out _)
-                &&Mathf.Abs(player.y-ah)<7f){
-                CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;precisionHold=0;RetireUnused();
+            Bridge b=bridges[i];if(b==null)return;
+            // A bridge can only be completed by traversing the sampled real deck
+            // end-to-end. Regular flags do not prevent legitimate crossing; added
+            // precision maneuvers remain required before the bridge crossing starts.
+            if(PrecisionCount(i)>0&&checkpointPhase<CheckpointCount(i)){bridgePhase=0;return;}
+            for(int k=1;k<=steps;k++){
+                Vector3 p=Vector3.Lerp(previous,player,k/(float)steps);
+                BridgeGateAt(b,p);
+                // Use the entire supported incoming road rather than a fragile
+                // 20m trigger window. Require the three actual deck zones first.
+                if(bridgePhase==3&&p.z>=b.End+4f&&p.z<=CenterZ(i+1)+48f&&OnLane(i+1,p,1.6f)){
+                    CurrentStage=i+1;bridgePhase=0;checkpointPhase=0;precisionHold=0;RetireUnused();
+                    break;
+                }
             }
         }
         void ApplyLocalWeather(GameObject root,float wet,float snow,float red=0){
@@ -849,7 +912,7 @@ namespace AmiriOffroad.Native {
             b.Root=new GameObject("Driveable suspended bridge "+(i+1));b.Root.transform.SetParent(transform,false);bridges[i]=b;
             for(int j=0;j<rows;j++){
                 float u=j/(rows-1f),sin=Mathf.Sin(Mathf.PI*u);
-                b.X[j]=(SkyStageLayout.Added(i)?SkyStageLayout.BridgeCurve(i):i==0?1.9f:i==1?-2.3f:i%2==0?2.8f:-3.1f)*sin*sin;
+                b.X[j]=BridgeCurve(i)*sin*sin;
                 b.H[j]=Mathf.Lerp(Y[i]+Rise[i],Y[i+1],u)+1.4f*sin*sin;
             }
             var p=new List<Vector3>();var t=new List<int>();var c=new List<Color>();
