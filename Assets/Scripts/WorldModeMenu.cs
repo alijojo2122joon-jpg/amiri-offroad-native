@@ -2,7 +2,8 @@ using UnityEngine;
 namespace AmiriOffroad.Native {
     // Sky Journey is the only playable world. The original island is preserved in earlier source revisions only.
     public sealed class WorldModeMenu : MonoBehaviour {
-        Camera backdrop;GUIStyle title,sub,action,active;bool friends;EquipmentGaragePanel garage;
+        Camera backdrop;GUIStyle title,sub,eyebrow;bool friends;EquipmentGaragePanel garage;
+        int cachedStage=-1;string stageCaption,startCaption;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot(){NativeUpdateGate.CheckThenLaunch(Open);}
         public static void Open(){if(!FindAnyObjectByType<WorldModeMenu>())new GameObject("Amiri world selection").AddComponent<WorldModeMenu>();}
@@ -18,25 +19,34 @@ namespace AmiriOffroad.Native {
             if(garage!=null){if(garage.Draw()){garage.Dispose();garage=null;}return;}
             if(friends){SkyFriendsSession.Open().DrawRoom(()=>Choose(false),()=>friends=false);return;}
             Rect safe=DrivingUI.SafeRect();float w=safe.width,h=safe.height;
-            if(title==null){title=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Text}};sub=new GUIStyle(GUI.skin.label){wordWrap=true,alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Muted}};action=new GUIStyle(HudSkin.Button()){alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};active=new GUIStyle(HudSkin.Button(true)){alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold};}
-            title.fontSize=Mathf.RoundToInt(h*.066f);sub.fontSize=Mathf.Max(12,Mathf.RoundToInt(h*.029f));action.fontSize=Mathf.Max(14,Mathf.RoundToInt(h*.033f));
-            float pw=Mathf.Min(w*.70f,h*1.30f),x=safe.center.x-pw*.5f,y=safe.y;
-            HudSkin.DrawCard(new Rect(x,y+h*.055f,pw,h*.89f));
-            GUI.Label(new Rect(x,y+h*.10f,pw,h*.098f),"AMIRI  /  SKY JOURNEY",title);
-            GUI.Label(new Rect(x+pw*.1f,y+h*.195f,pw*.8f,h*.048f),BMWVehiclePack.Available?BMWVehiclePack.Attribution:"Choose your vehicle • BMW is imported locally",sub);
+            if(title==null){
+                title=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Text}};
+                sub=new GUIStyle(GUI.skin.label){wordWrap=true,alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Muted}};
+                eyebrow=new GUIStyle(GUI.skin.label){fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,normal={textColor=HudSkin.Pine}};
+            }
+            HudSkin.DrawBackdrop(new Rect(0,0,Screen.width,Screen.height));
+            float pw=Mathf.Min(w*.82f,h*1.42f),x=safe.center.x-pw*.5f,y=safe.y;
+            float inner=pw*.74f,left=x+(pw-inner)*.5f;
+            HudSkin.DrawCard(new Rect(x,y+h*.025f,pw,h*.95f));
+            // Brand, current journey progress, then a clear action hierarchy.
+            HudSkin.TextLabel(new Rect(left,y+h*.047f,inner,h*.043f),"AMIRI OFFROAD",eyebrow,h*.028f);
+            HudSkin.TextLabel(new Rect(left,y+h*.085f,inner,h*.084f),"SKY JOURNEY",title,h*.063f);
+            int saved=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.stage",0),0,SkyStageLayout.Count-1);
+            if(cachedStage!=saved){cachedStage=saved;stageCaption="STAGE "+(saved+1)+" / "+SkyStageLayout.Count;startCaption=saved>0?"CONTINUE JOURNEY":"START JOURNEY";}
+            HudSkin.TextLabel(new Rect(left,y+h*.170f,inner,h*.040f),stageCaption,sub,h*.028f);
+            HudSkin.Meter(new Rect(left+inner*.17f,y+h*.217f,inner*.66f,Mathf.Max(2,h*.007f)),(saved+1f)/Mathf.Max(1,SkyStageLayout.Count),HudSkin.Gas);
             bool enabledBefore=GUI.enabled;GUI.enabled=enabledBefore&&!BMWVehiclePack.Busy;
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.246f,pw*.72f,h*.084f),BMWVehiclePack.Available?(BMWVehiclePack.Selected?"BMW M3 GTR  •  CHANGE TO CRUISER":"CRUISER  •  CHANGE TO BMW"):"IMPORT BMW",action)){
+            if(HudSkin.TextButton(new Rect(left,y+h*.247f,inner,h*.080f),BMWVehiclePack.Available?(BMWVehiclePack.Selected?"BMW M3 GTR  /  CHANGE TO CRUISER":"CRUISER  /  CHANGE TO BMW"):"IMPORT BMW",false,h*.031f)){
                 if(BMWVehiclePack.Available)BMWVehiclePack.Select(!BMWVehiclePack.Selected);else BMWVehiclePack.BeginImport();
             }
             GUI.enabled=enabledBefore;
-            if(!string.IsNullOrEmpty(BMWVehiclePack.Status))GUI.Label(new Rect(x+pw*.06f,y+h*.881f,pw*.88f,h*.055f),BMWVehiclePack.Status,sub);
-            int saved=Mathf.Clamp(PlayerPrefs.GetInt("amiri.sky.stage",0),0,SkyStageLayout.Count-1);
-            active.fontSize=action.fontSize;
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.365f,pw*.72f,h*.15f),saved>0?"CONTINUE SKY JOURNEY  •  STAGE "+(saved+1):"START SKY JOURNEY",active)){Choose(false);return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.53f,pw*.72f,h*.085f),"RESTART JOURNEY",action)){Choose(true);return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.63f,pw*.72f,h*.075f),"ONLINE  /  PLAY WITH FRIENDS",action)){friends=true;return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.72f,pw*.72f,h*.075f),"GARAGE",action)){garage=new EquipmentGaragePanel();return;}
-            if(GUI.Button(new Rect(x+pw*.14f,y+h*.81f,pw*.72f,h*.06f),"EXIT",action))Application.Quit();
+            HudSkin.TextLabel(new Rect(x+pw*.065f,y+h*.331f,pw*.87f,h*.046f),BMWVehiclePack.Available?BMWVehiclePack.Attribution:"Choose your vehicle • BMW is imported locally",sub,h*.023f,7);
+            if(HudSkin.TextButton(new Rect(left,y+h*.393f,inner,h*.145f),startCaption,true,h*.042f)){Choose(false);return;}
+            if(HudSkin.TextButton(new Rect(left,y+h*.552f,inner,h*.087f),"ONLINE  /  PLAY WITH FRIENDS",false,h*.030f)){friends=true;return;}
+            if(HudSkin.TextButton(new Rect(left,y+h*.650f,inner,h*.081f),"GARAGE",false,h*.030f)){garage=new EquipmentGaragePanel();return;}
+            if(HudSkin.TextButton(new Rect(left,y+h*.744f,inner,h*.077f),"RESTART JOURNEY",false,h*.027f)){Choose(true);return;}
+            if(HudSkin.TextButton(new Rect(left+inner*.28f,y+h*.833f,inner*.44f,h*.068f),"EXIT",false,h*.026f))Application.Quit();
+            if(!string.IsNullOrEmpty(BMWVehiclePack.Status))HudSkin.TextLabel(new Rect(x+pw*.065f,y+h*.907f,pw*.87f,h*.045f),BMWVehiclePack.Status,sub,h*.021f,7);
         }
     }
 }
